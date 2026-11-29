@@ -636,6 +636,50 @@ function HomeImageSlider() {
   </section>
 }
 
+function HomeScreenInstallButton() {
+  const [installPrompt, setInstallPrompt] = useState(null)
+  const [installed, setInstalled] = useState(false)
+  const [showInstructions, setShowInstructions] = useState(false)
+
+  useEffect(() => {
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
+    setInstalled(Boolean(standalone))
+    const captureInstallPrompt = event => {
+      event.preventDefault()
+      setInstallPrompt(event)
+    }
+    const markInstalled = () => { setInstalled(true); setInstallPrompt(null); setShowInstructions(false) }
+    window.addEventListener('beforeinstallprompt', captureInstallPrompt)
+    window.addEventListener('appinstalled', markInstalled)
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {})
+    }
+    return () => {
+      window.removeEventListener('beforeinstallprompt', captureInstallPrompt)
+      window.removeEventListener('appinstalled', markInstalled)
+    }
+  }, [])
+
+  if (installed) return null
+  const install = async () => {
+    if (!installPrompt) { setShowInstructions(true); return }
+    try {
+      await installPrompt.prompt()
+      const choice = await installPrompt.userChoice
+      if (choice?.outcome === 'accepted') setInstalled(true)
+    } catch {
+      setShowInstructions(true)
+    } finally {
+      setInstallPrompt(null)
+    }
+  }
+
+  return <div className="home-install-action">
+    <button className="button outline" type="button" onClick={install}><ArrowDown size={15}/>{installPrompt ? 'Install Gouri Agency app' : 'Add Gouri Agency to home screen'}</button>
+    {showInstructions && <p className="home-install-help" role="status">Android: open the browser menu and choose “Install app” or “Add to Home screen.” iPhone: in Safari, tap Share, then “Add to Home Screen.”</p>}
+  </div>
+}
+
 const RAZORPAY_PUBLIC_LINK = 'https://razorpay.me/@gouriagency'
 
 function PayOnlinePage() {
@@ -3563,6 +3607,7 @@ function App() {
             <button className="button dark portal-link-action" onClick={() => go(user ? (user.role === 'admin' ? 'admin' : 'client') : 'login')}>{user ? 'Open workspace' : 'Go to sign in'} <ArrowUpRight size={15} /></button>
           </article>
         </section>
+        <HomeScreenInstallButton/>
       </main>}
 
       {page === 'contact' && <main className="inner-page contact-page">

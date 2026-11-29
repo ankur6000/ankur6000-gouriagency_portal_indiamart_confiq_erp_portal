@@ -888,6 +888,9 @@ html,body{overflow-x:clip}
 .client-order-timeline>p{margin:0;color:#79847b;font-size:10px}
 .portal-links .portal-link-action{background:#202b27;color:#fff;border-color:#202b27}
 .portal-links .portal-link-action:hover{background:#415c50;color:#fff;border-color:#415c50}
+.home-install-action{display:flex;flex-direction:column;align-items:center;gap:10px;margin:24px auto 0}
+.home-install-action .button{gap:9px;min-height:42px;font-size:10px}
+.home-install-help{max-width:540px;margin:0;color:#68746c;text-align:center;font-size:11px;line-height:1.7}
 .order-disclaimer-title{display:flex;align-items:center;gap:10px;margin:0 0 20px;color:#a5221a;font:700 26px 'Manrope';letter-spacing:-.7px;animation:order-disclaimer-flash 1s steps(2,end) infinite}
 .order-disclaimer-title>span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#b42318;color:#fff;font:800 18px 'Manrope'}
 .order-disclaimer-copy{grid-template-columns:minmax(0,1fr);margin:0 0 18px}
