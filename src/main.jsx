@@ -901,6 +901,45 @@ function PaymentChargeSummary({ baseAmount, charges }) {
   </div>
 }
 const formatTimestamp = value => new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata' })
+function getClientOrderTimeline(order) {
+  const events = []
+  const add = (id, title, note, at, category = 'order') => {
+    if (!at || !Number.isFinite(Date.parse(at))) return
+    events.push({ id, title, note, at, category })
+  }
+  const statusHistory = Array.isArray(order.statusHistory) ? order.statusHistory : []
+  if (statusHistory.length) {
+    for (const [index, entry] of statusHistory.entries()) add(`status-${index}-${entry.at}`, entry.status || 'Order updated', entry.note || 'Order status updated.', entry.at || entry.createdAt, 'order')
+  } else {
+    add('order-created', 'In progress', 'Order submitted and waiting for review.', order.date || order.createdAt, 'order')
+  }
+  if (order.approvedAt && !statusHistory.some(entry => entry.status === 'Approved')) add('approved', 'Approved', 'The agency approved this order.', order.approvedAt, 'order')
+  if (order.status === 'Cancelled' && order.cancelledAt && !statusHistory.some(entry => entry.status === 'Cancelled')) add('cancelled', 'Cancelled', `Order cancelled${order.cancelledBy ? ` by ${order.cancelledBy.toLowerCase()}` : ''}.`, order.cancelledAt, 'cancelled')
+  if (order.status === 'Rejected' && !statusHistory.some(entry => entry.status === 'Rejected')) add('rejected', 'Rejected', 'The agency rejected this order.', order.updatedAt || order.date, 'rejected')
+  if (order.status === 'Complete' && !statusHistory.some(entry => entry.status === 'Complete')) add('complete', 'Complete', 'Order marked complete.', order.updatedAt || order.date, 'order')
+  for (const payment of order.payments || []) {
+    const provider = payment.provider || payment.originalProvider || 'Payment'
+    const ref = payment.id || payment.razorpayOrderId || payment.cashfreeOrderId || 'attempt'
+    if (payment.status === 'Pending verification') add(`transfer-${ref}`, 'Transfer submitted', `${provider} transfer is waiting for confirmation.`, payment.submittedAt || payment.createdAt, 'payment')
+    else if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment'].includes(payment.status)) add(`checkout-${ref}`, 'Payment started', `${provider} checkout was opened.`, payment.submittedAt || payment.createdAt, 'payment')
+    else if (['Razorpay payment processing', 'Cashfree payment processing'].includes(payment.status)) add(`processing-${ref}`, 'Payment processing', `${provider} is confirming the payment.`, payment.updatedAt || payment.submittedAt, 'payment')
+    if (['Paid', 'Verified'].includes(payment.status)) add(`paid-${ref}`, 'Paid', `${formatMoney(payment.amount || payment.transactionAmount || 0)} received${provider ? ` via ${provider}` : ''}.`, payment.paidAt || payment.reviewedAt || payment.submittedAt, 'paid')
+    if (payment.status === 'Failed') add(`failed-${ref}`, 'Payment failed', payment.failureReason || `${provider} did not confirm this payment.`, payment.failedAt || payment.updatedAt, 'failed')
+    if (payment.status === 'Cancelled') add(`checkout-cancel-${ref}`, 'Payment attempt cancelled', `${provider} checkout was cancelled or expired.`, payment.updatedAt || payment.expiresAt, 'cancelled')
+    for (const [index, refund] of (payment.refunds || []).entries()) {
+      const status = String(refund.status || payment.refundStatus || 'pending').toLowerCase()
+      const title = status === 'processed' ? 'Refund processed' : status === 'failed' ? 'Refund failed' : status === 'manual_review' ? 'Refund needs review' : status === 'partially_refunded' ? 'Partially refunded' : 'Refund processing'
+      const details = `${formatMoney(refund.amount || 0)}${provider ? ` · ${provider}` : ''}${refund.failureReason ? ` · ${refund.failureReason}` : ''}`
+      add(`refund-${ref}-${refund.id || index}-${status}`, title, details, refund.updatedAt || refund.createdAt || payment.cancelledAt, 'refund')
+    }
+    if (payment.refundStatus && !(payment.refunds || []).length) {
+      const status = String(payment.refundStatus).toLowerCase()
+      const title = status === 'processed' ? 'Refund processed' : status === 'failed' ? 'Refund failed' : status === 'manual_review' ? 'Refund needs review' : status === 'partially_refunded' ? 'Partially refunded' : 'Refund processing'
+      add(`refund-${ref}-${status}`, title, `${formatMoney(payment.amountRefunded || payment.amount || 0)} · ${provider}`, payment.updatedAt || order.cancelledAt || payment.paidAt, 'refund')
+    }
+  }
+  return events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+}
 const formatSiteTimestamp = value => new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata', timeZoneName: 'short' }).format(new Date(value))
 const promoDateTimeInputValue = value => {
   if (!value || !Number.isFinite(Date.parse(value))) return ''
@@ -2047,6 +2086,7 @@ function HomeSliderSettings({ token }) {
 }
 
 function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, bankTransferDetails, promoCode, paymentCharges = [], token, onUpdated, onPaymentSuccess, currentTime }) {
+  const [activityOpen, setActivityOpen] = useState(false)
   const [amount, setAmount] = useState('')
   const [promoInput, setPromoInput] = useState('')
   const [promoBusy, setPromoBusy] = useState(false)
@@ -2062,6 +2102,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
   const cancelled = order.status === 'Cancelled'
   const visibleStatus = ['Rejected', 'Cancelled'].includes(order.status) ? order.status : order.approvedAt || order.status === 'Approved' ? 'Approved' : ['In progress', 'Pending approval'].includes(order.status) ? 'In progress' : order.status
   const visibleStatusClass = String(visibleStatus || 'unknown').toLowerCase().replace(/[^a-z]+/g, '-')
+  const orderTimeline = getClientOrderTimeline(order)
   const cancelDisabledReason = getOrderCancellationDisabledReason(order, currentTime)
   const balance = cancelled ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0))
   const paymentHistory = (order.payments || []).filter(payment => ['Paid', 'Verified'].includes(payment.status) && !payment.refundStatus && !(payment.refunds || []).length)
@@ -2251,6 +2292,8 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     <div className="client-order-actions"><button className="button outline cancel-order-button" type="button" disabled={cancelBusy || busy || Boolean(cancelDisabledReason)} title={cancelDisabledReason || undefined} aria-describedby={cancelDisabledReason ? `cancel-locked-${order.id}` : undefined} onClick={cancelOrder}>{cancelled ? 'Order cancelled' : cancelBusy ? <LoadingAction loading label="Cancelling order…"/> : 'Cancel order'}</button>{cancelDisabledReason && !cancelled && <small id={`cancel-locked-${order.id}`} className="cancel-order-locked-note">{cancelDisabledReason}</small>}</div>
     {cancelled && <div className="cancelled-order-note"><strong>Order cancelled</strong><span>{(order.payments || []).some(payment => payment.refundStatus === 'failed') ? 'A refund needs agency review.' : (order.payments || []).some(payment => payment.refundStatus === 'manual_review') ? 'Account credit needs agency review for manual refund or future bill adjustment.' : (order.payments || []).some(payment => payment.refundStatus === 'pending') ? `${order.payments.find(payment => payment.refundStatus === 'pending')?.originalProvider || order.payments.find(payment => payment.refundStatus === 'pending')?.provider || 'The payment provider'} is processing the refund. The status will update automatically.` : (order.payments || []).some(payment => payment.creditMovedAmount > 0) ? `Carry-forward credit was moved to ${(order.payments.find(payment => payment.creditMovedAmount > 0)?.creditMovedTo || []).map(row => row.orderId).join(', ')}.` : (order.payments || []).some(payment => ['processed', 'partially_refunded'].includes(payment.refundStatus)) ? `${order.payments.find(payment => ['processed', 'partially_refunded'].includes(payment.refundStatus))?.originalProvider || order.payments.find(payment => ['processed', 'partially_refunded'].includes(payment.refundStatus))?.provider || 'The payment provider'} has processed the refund.` : 'No successful payment was recorded for this order.'}</span></div>}
     <div className="client-payment-heading"><div><span className="order-title"><strong>{order.id}</strong><DueAgeIndicator order={order}/></span><span className="client-order-status-line"><span className={`order-status-badge client-order-status status-${visibleStatusClass}`}>{visibleStatus}</span><small>Placed {formatTimestamp(order.date)}</small></span></div><span>{formatMoney(balance)} outstanding</span></div>
+    <button type="button" className="client-order-timeline-toggle" aria-expanded={activityOpen} onClick={() => setActivityOpen(open => !open)}>{activityOpen ? 'Hide order progress' : `View order progress · ${orderTimeline.length} update${orderTimeline.length === 1 ? '' : 's'}`}<ChevronDown size={15}/></button>
+    {activityOpen && <section className="client-order-timeline" aria-label={`Order progress for ${order.id}`}><strong>Order progress</strong>{orderTimeline.length ? <ol>{orderTimeline.map((event, index) => <li className={`timeline-${event.category}${index === orderTimeline.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div><b>{event.title}</b>{event.note && <small>{event.note}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol> : <p>There are no status updates yet.</p>}</section>}
     {order.promoApplied && <div className="order-promo-breakdown"><span>Order total before promo <strong>{formatMoney(order.amountDueBeforePromo)}</strong></span><span>{order.promoApplied.emoji || '🎉'} Promo code {order.promoApplied.code} <strong className="promo-discount-value">−{formatMoney(order.promoApplied.discount)}</strong></span><span>Amount due after discount <strong>{formatMoney(order.amountDue)}</strong></span>{!cancelled && <button type="button" className="text-button promo-remove-button" onClick={removePromo} disabled={promoBusy || busy || pending > 0} title={pending > 0 ? 'Wait for pending payments to finish before removing this promo code.' : undefined}>{promoBusy ? <LoadingAction loading label="Removing…"/> : 'Remove code'}</button>}</div>}
     <div className="client-payment-summary"><span>{order.promoApplied ? 'Total after discount' : 'Total'}: {formatMoney(order.amountDue)}</span><span>Paid: {formatMoney(order.amountPaid)}</span>{pending > 0 && <span>Awaiting confirmation: {formatMoney(pending)}</span>}{order.lastPaymentAt && <span>Last payment: {formatTimestamp(order.lastPaymentAt)}</span>}</div>
     {!cancelled && payable > 0 && <div className="client-pay-area payment-choice-area">
@@ -2982,10 +3025,10 @@ function App() {
         return { proof: data.proof }
       } else if (!response.ok || !data.verified) {
         const messages = {
-          not_configured: 'We could not verify this GSTIN automatically. Please enter your shop details manually.',
+          not_configured: 'Automatic GST verification is not configured on this server. Enter your shop details manually or ask the administrator to set GSTIN_API_KEY in Render.',
           not_found: 'We could not find this GSTIN. Please check the number or enter your shop details manually.',
           quota: 'GST verification is temporarily unavailable. Please enter your shop details manually.',
-          configuration: 'GST verification is temporarily unavailable. Please enter your shop details manually.',
+          configuration: 'GST verification credentials are unavailable. Please enter your shop details manually and ask the administrator to check GSTIN_API_KEY in Render.',
           unavailable: 'GST verification is temporarily unavailable. Please enter your shop details manually.'
         }
         setGstVerification(null)

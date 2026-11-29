@@ -867,6 +867,25 @@ html,body{overflow-x:clip}
 .footer-security-message svg{flex-shrink:0;color:#66835e}
 @keyframes footer-security-flow{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 @media(prefers-reduced-motion:reduce){.footer-security-track{width:100%;animation:none}.footer-security-message{flex-basis:100%}.footer-security-message[aria-hidden=true]{display:none}}
+.client-order-timeline-toggle{display:flex;align-items:center;gap:8px;width:100%;padding:12px 0;border:0;border-top:1px solid #e7ebe5;background:transparent;color:#526a58;text-align:left;font-size:11px;font-weight:700}
+.client-order-timeline-toggle svg{transition:transform .2s ease}
+.client-order-timeline-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.client-order-timeline{margin:0 0 17px;padding:15px 17px;border:1px solid #e3e8e1;border-radius:8px;background:#fafbf9}
+.client-order-timeline>strong{display:block;margin-bottom:13px;color:#3c4d41;font-size:11px}
+.client-order-timeline ol{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.client-order-timeline li{position:relative;display:grid;grid-template-columns:14px minmax(0,1fr);gap:9px;min-height:54px;padding:0 0 14px}
+.client-order-timeline li:not(:last-child):before{position:absolute;top:10px;bottom:0;left:5px;width:1px;background:#d9dfd8;content:""}
+.client-timeline-dot{position:relative;z-index:1;width:11px;height:11px;margin-top:2px;border:2px solid #8a78d4;border-radius:50%;background:#fff}
+.client-order-timeline li.timeline-paid .client-timeline-dot{border-color:#4d8060;background:#e7f1e7}
+.client-order-timeline li.timeline-refund .client-timeline-dot{border-color:#7a65c7;background:#f0edfb}
+.client-order-timeline li.timeline-failed .client-timeline-dot,.client-order-timeline li.timeline-rejected .client-timeline-dot{border-color:#bb6258;background:#fff0ed}
+.client-order-timeline li.timeline-cancelled .client-timeline-dot{border-color:#9b766e;background:#f7eeec}
+.client-order-timeline li.is-latest .client-timeline-dot{box-shadow:0 0 0 3px #8a78d422}
+.client-order-timeline li>div{display:grid;gap:4px;min-width:0}
+.client-order-timeline li b{color:#37473b;font-size:10px;text-transform:uppercase}
+.client-order-timeline li small{color:#748076;font-size:9px;line-height:1.5;overflow-wrap:anywhere}
+.client-order-timeline li time{color:#8b938d;font-size:9px}
+.client-order-timeline>p{margin:0;color:#79847b;font-size:10px}
 .portal-links .portal-link-action{background:#202b27;color:#fff;border-color:#202b27}
 .portal-links .portal-link-action:hover{background:#415c50;color:#fff;border-color:#415c50}
 .order-disclaimer-title{display:flex;align-items:center;gap:10px;margin:0 0 20px;color:#a5221a;font:700 26px 'Manrope';letter-spacing:-.7px;animation:order-disclaimer-flash 1s steps(2,end) infinite}

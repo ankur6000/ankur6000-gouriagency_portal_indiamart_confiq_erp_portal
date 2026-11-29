@@ -26,6 +26,8 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      - key: GSTIN_API_KEY
+        sync: false
       - key: CASHFREE_CLIENT_ID
         sync: false
       - key: CASHFREE_CLIENT_SECRET

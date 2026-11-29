@@ -1483,6 +1483,8 @@ async function performOrderCancellation(order, cancelledBy) {
   order.cancelledAt = new Date().toISOString()
   order.cancelledBy = cancelledBy
   order.updatedAt = order.cancelledAt
+  order.statusHistory ||= []
+  order.statusHistory.push({ status: 'Cancelled', at: order.cancelledAt, note: `Order cancelled by ${cancelledBy.toLowerCase()}.` })
   persistPortalState()
   const refundErrors = []
   for (const creditPayment of (order.payments || []).filter(row => row.provider === 'Account credit' && row.status === 'Paid')) {
@@ -2500,19 +2502,19 @@ const server = http.createServer(async (req, res) => {
     const manualEntry = reason => json(res, 200, { verified: false, manualEntry: true, reason })
     if (!GSTIN_API_KEY) return manualEntry('not_configured')
     try {
-      const response = await fetch(`https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}?include=profile`, {
+      const response = await fetch(`https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`, {
         headers: { 'x-api-key': GSTIN_API_KEY, Accept: 'application/json' },
         signal: AbortSignal.timeout(8000)
       })
       const result = await response.json().catch(() => null)
-      const record = result?.data
+      const record = result?.data && typeof result.data === 'object' ? result.data : result
       const registeredName = String(record?.trade_name || record?.legal_name || '').trim()
       const address = String(record?.address || '').trim()
       const pincode = String(record?.pincode || record?.address_details?.pincode || '').trim()
       const city = String(record?.city || record?.address_details?.city || record?.address_details?.district || '').trim()
       const state = String(record?.state || record?.address_details?.state || '').trim()
       const country = 'India'
-      if (!response.ok || result?.success !== true || normalizeGst(result?.gstin) !== gstin || !registeredName || !address) {
+      if (!response.ok || result?.success !== true || normalizeGst(result?.gstin || record?.gstin) !== gstin || !registeredName || !address) {
         if (response.status === 404) return manualEntry('not_found')
         if (response.status === 402 || response.status === 429) return manualEntry('quota')
         if (response.status === 401 || response.status === 403) return manualEntry('configuration')
@@ -3969,6 +3971,8 @@ const server = http.createServer(async (req, res) => {
       const profile = [...profilesByGst.values()].find(item => item.id === order.profileId)
       order.status = 'Rejected'
       order.updatedAt = new Date().toISOString()
+      order.statusHistory ||= []
+      order.statusHistory.push({ status: 'Rejected', at: order.updatedAt, note: 'Order request rejected by the agency.' })
       const emailJob = queueOrderUpdateEmail(profile, order, [['Order status', 'Rejected'], ['Decision', 'Order request rejected and removed from the active order list.']], null)
       order.emailStatus = emailJob.status
       const trashItem = addToTrash({ type: 'order', label: `${order.id} · ${order.shopName}`, profileId: order.profileId, orderId: order.id, deletedBy: 'Admin', reason: 'rejected order', payload: order })
@@ -3994,8 +3998,13 @@ const server = http.createServer(async (req, res) => {
     const changedFields = []
     if (hasStatus) {
       order.status = body.status
-      if (body.status === 'Approved') order.approvedAt ||= new Date().toISOString()
-      if (body.status !== oldStatus) changedFields.push(['Order status', `${oldStatus} → ${body.status}`])
+      if (body.status !== oldStatus) {
+        const changedAt = new Date().toISOString()
+        order.statusHistory ||= []
+        order.statusHistory.push({ status: body.status, at: changedAt, note: body.status === 'Approved' ? 'Order approved by the agency.' : `Order status changed from ${oldStatus} to ${body.status}.` })
+        if (body.status === 'Approved') order.approvedAt ||= changedAt
+        changedFields.push(['Order status', `${oldStatus} → ${body.status}`])
+      }
     }
     if (hasAmountDue) {
       order.amountDue = Math.round(amountDue * 100) / 100
@@ -4216,6 +4225,7 @@ const server = http.createServer(async (req, res) => {
       id: createOrderId(),
       profileId: profile.id,
       indiaMartCustomer: profile.indiaMartCustomer,
+      statusHistory: [{ status: 'In progress', at: now, note: 'Order submitted and waiting for agency review.' }],
       ownerName: data.businessType === 'Sole proprietorship' ? data.ownerName.trim() : '',
       email: data.email.trim(),
       mobile: data.mobile.trim(),
