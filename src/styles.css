@@ -1591,3 +1591,35 @@ p{line-height:1.7}
 .dashboard .empty-state{border-color:#dce7da;border-radius:12px;background:radial-gradient(ellipse at 50% 0%,#e5f2dc66,transparent 55%),#fbfdfa}
 @media(max-width:700px){.dashboard .panel-heading{padding:18px 16px}.dashboard .bank-settings-form,.dashboard .email-delivery-form,.dashboard .admin-access-form,.dashboard .home-slider-settings-form,.dashboard .due-reminder-form,.dashboard .payment-charge-form{padding:16px}.dashboard .client-payment-list{padding:14px}.dashboard .client-transaction-row{margin:0 12px}.dashboard .communication-client-picker,.dashboard .communication-compose,.dashboard .communication-thread{padding:15px}.dashboard .admin-global-orders{padding:0 13px 15px}}
 @media(prefers-reduced-motion:reduce){.dashboard .admin-global-order,.dashboard .client-payment-order,.dashboard .communication-client-result,.dashboard .admin-notice-row,.dashboard .home-slider-file-label{animation:none!important;transition:none!important}.dashboard .admin-global-order:hover,.dashboard .client-payment-order:hover,.dashboard .communication-client-result:hover,.dashboard .admin-notice-row:hover{transform:none}}
+
+/* Admin profile detail grid: clear field labels with a calm, professional hierarchy. */
+.dashboard .profile-heading{display:grid;gap:20px;padding:24px;background:radial-gradient(ellipse at 0% 0%,#e7f2dd 0%,transparent 42%),linear-gradient(135deg,#fbfdfa,#f4f8f2);color:#24372c}
+.dashboard .profile-heading:after{right:24px;left:24px;background:linear-gradient(90deg,transparent,#a5ca8c,#78cbb1,transparent);opacity:.58}
+.dashboard .admin-profile-identity{display:flex;min-width:0;align-items:center;gap:18px}
+.dashboard .admin-profile-identity .profile-avatar{width:76px;height:76px;flex-basis:76px}
+.dashboard .admin-profile-identity .profile-info{gap:7px}
+.dashboard .admin-profile-identity .profile-info>.eyebrow{color:#758579;font-size:8px;letter-spacing:1.4px}
+.dashboard .admin-profile-identity .profile-info>strong{color:#1d3529;font-size:25px;line-height:1.2;overflow-wrap:anywhere}
+.dashboard .admin-profile-identity-badges{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:2px}
+.dashboard .admin-profile-identity-badges>span{display:inline-flex;min-height:27px;align-items:center;padding:4px 9px;border:1px solid #d9e5d6;border-radius:20px;background:#fff;color:#4d6452;font-size:9px;font-weight:700;line-height:1.35}
+.dashboard .admin-profile-identity-badges>.admin-profile-gst-chip{border-color:#cbddc5;background:#f2f8ef;color:#34593c;letter-spacing:.025em}
+.dashboard .admin-profile-identity-badges>.admin-profile-order-chip{background:#f8faf7;color:#69786d}
+.dashboard .admin-profile-identity-badges>.gst-verified-badge{border-color:#c8e2c1;background:#edf7e9;color:#3f7045}
+.dashboard .admin-profile-identity-badges>.profile-license-status{border-color:#edc9c3;background:#fff1ee;color:#a33e34}
+.dashboard .admin-profile-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0;padding:0}
+.dashboard .admin-profile-facts>div{display:flex;min-width:0;min-height:72px;flex-direction:column;justify-content:center;gap:6px;padding:12px 14px;border:1px solid #e0e9de;border-radius:9px;background:linear-gradient(145deg,#fff,#f9fbf8);box-shadow:0 3px 9px #243c2a05;transition:border-color .18s,box-shadow .18s,transform .18s}
+.dashboard .admin-profile-facts>div:hover{transform:translateY(-1px);border-color:#b8d2a9;box-shadow:0 7px 15px #243c2a0d}
+.dashboard .admin-profile-facts>div.admin-profile-fact-wide{grid-column:span 2}
+.dashboard .admin-profile-facts dt{color:#78867b;font-size:8px;font-weight:800;letter-spacing:.085em;text-transform:uppercase}
+.dashboard .admin-profile-facts dd{margin:0;color:#293e31;font-size:11px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
+.dashboard .admin-profile-documents{display:grid;gap:10px;padding-top:17px;border-top:1px solid #e0e9de}
+.dashboard .admin-profile-documents>.eyebrow{color:#718074;font-size:8px}
+.dashboard .admin-profile-documents .document-actions{gap:8px}
+.dashboard .admin-profile-documents .document-actions button,.dashboard .admin-profile-documents .document-actions a{min-height:34px;padding:6px 11px;border-color:#d6e3d2;border-radius:22px;background:#fff;color:#45604a;font-size:9px;box-shadow:0 2px 6px #1c382408;transition:transform .18s,border-color .18s,background .18s,box-shadow .18s}
+.dashboard .admin-profile-documents .document-actions button:hover,.dashboard .admin-profile-documents .document-actions a:hover{transform:translateY(-1px);border-color:#9ec685;background:#f2f8ef;box-shadow:0 4px 12px #7fae5c22}
+.dashboard .admin-profile-documents [role=alert]{color:#9a5144}
+.dashboard .admin-client-access-panel{margin:14px 20px;padding:15px 17px}
+@media(max-width:1000px){.dashboard .admin-profile-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.dashboard .profile-heading{gap:16px;padding:19px 16px}.dashboard .admin-profile-identity{gap:13px}.dashboard .admin-profile-identity .profile-avatar{width:60px;height:60px;flex-basis:60px}.dashboard .admin-profile-identity .profile-info>strong{font-size:21px}.dashboard .admin-profile-facts>div{min-height:66px;padding:11px 12px}}
+@media(max-width:480px){.dashboard .admin-profile-facts{grid-template-columns:1fr}.dashboard .admin-profile-facts>div.admin-profile-fact-wide{grid-column:auto}.dashboard .admin-profile-identity{align-items:flex-start}.dashboard .admin-profile-identity .profile-avatar{width:50px;height:50px;flex-basis:50px}.dashboard .admin-profile-identity .profile-info>strong{font-size:19px}.dashboard .admin-profile-identity-badges>span{font-size:8px}.dashboard .admin-profile-documents .document-actions button,.dashboard .admin-profile-documents .document-actions a{min-height:32px;padding:5px 9px}}
+@media(prefers-reduced-motion:reduce){.dashboard .admin-profile-facts>div,.dashboard .admin-profile-documents .document-actions button,.dashboard .admin-profile-documents .document-actions a{transition:none!important}.dashboard .admin-profile-facts>div:hover,.dashboard .admin-profile-documents .document-actions button:hover,.dashboard .admin-profile-documents .document-actions a:hover{transform:none}}

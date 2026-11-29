@@ -4023,19 +4023,37 @@ function App() {
               </summary>
               <div className="admin-customer-expanded">
             <div className="profile-heading">
-              <ProfileAvatar profile={profile} token={user.token} alt={`${profile.shopName} owner`}/>
-              <div className="profile-info">
-                <strong>{profile.shopName}</strong>
-                <span>GST: {profile.gstNumber} · {profile.orderIds.length} order{profile.orderIds.length === 1 ? '' : 's'}</span>
-                <span>IndiaMART customer: {profile.indiaMartCustomer === false ? 'No' : 'Yes'} · fixed at registration</span>
-                {profile.gstVerifiedAt && <span className="gst-verified-badge">GST details verified · {new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }).format(new Date(profile.gstVerifiedAt))}</span>}
-                {profile.businessType === 'Sole proprietorship' && <span>Owner: {profile.ownerName}</span>}
-                {profile.businessType === 'Partnership' && <span>Partners: {profile.partnerOne} and {profile.partnerTwo}</span>}
-                <span>{profile.email} · {profile.mobile}</span>
-                <small>{profile.shopAddress} · {profile.pincode || 'PIN not recorded'}, {profile.city || ''}{profile.state ? `, ${profile.state}` : ''}{profile.country ? `, ${profile.country}` : ''} · Drug license: {profile.drugLicenseNumber} · Expires: {profile.drugLicenseExpiresAt || 'Not recorded'}</small>
-                {profile.profileFrozen && <span className="profile-license-status" role="status">Profile frozen · {profile.drugLicenseExpiryMissing ? 'expiry date missing' : 'drug license expired'}</span>}
-                {clientProfileTabs[profile.id] === 'profile' && <DocumentLinks attachments={profile.attachments} profileId={profile.id} token={user.token} onView={setPreviewDocument}/>}
+              <div className="admin-profile-identity">
+                <ProfileAvatar profile={profile} token={user.token} alt={`${profile.shopName} owner`}/>
+                <div className="profile-info">
+                  <span className="eyebrow">REGISTERED CLIENT</span>
+                  <strong>{profile.shopName}</strong>
+                  <div className="admin-profile-identity-badges">
+                    <span className="admin-profile-gst-chip">GST · {profile.gstNumber || 'Not recorded'}</span>
+                    <span className="admin-profile-order-chip">{profile.orderIds.length} order{profile.orderIds.length === 1 ? '' : 's'}</span>
+                    {profile.gstVerifiedAt && <span className="gst-verified-badge">GST verified · {new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }).format(new Date(profile.gstVerifiedAt))}</span>}
+                    {profile.profileFrozen && <span className="profile-license-status" role="status">Profile frozen · {profile.drugLicenseExpiryMissing ? 'expiry date missing' : 'drug license expired'}</span>}
+                  </div>
+                </div>
               </div>
+              <dl className="admin-profile-facts">
+                <div><dt>Business type</dt><dd>{profile.businessType || 'Not recorded'}</dd></div>
+                <div><dt>IndiaMART customer</dt><dd>{profile.indiaMartCustomer === false ? 'No' : 'Yes · fixed at registration'}</dd></div>
+                {profile.businessType === 'Partnership' ? <>
+                  <div><dt>Partner 1</dt><dd>{profile.partnerOne || 'Not recorded'}</dd></div>
+                  <div><dt>Partner 2</dt><dd>{profile.partnerTwo || 'Not recorded'}</dd></div>
+                </> : <div><dt>Shop owner</dt><dd>{profile.ownerName || 'Not recorded'}</dd></div>}
+                <div><dt>Registered email</dt><dd>{profile.email || 'Not recorded'}</dd></div>
+                <div><dt>Mobile number</dt><dd>{profile.mobile || 'Not recorded'}</dd></div>
+                <div className="admin-profile-fact-wide"><dt>Shop address</dt><dd>{profile.shopAddress || 'Not recorded'}</dd></div>
+                <div><dt>PIN code</dt><dd>{profile.pincode || 'Not recorded'}</dd></div>
+                <div><dt>City / district</dt><dd>{profile.city || 'Not recorded'}</dd></div>
+                <div><dt>State</dt><dd>{profile.state || 'Not recorded'}</dd></div>
+                <div><dt>Country</dt><dd>{profile.country || 'Not recorded'}</dd></div>
+                <div><dt>Drug license number</dt><dd>{profile.drugLicenseNumber || 'Not recorded'}</dd></div>
+                <div><dt>Drug license expiry</dt><dd>{profile.drugLicenseExpiresAt || 'Not recorded'}</dd></div>
+              </dl>
+              {clientProfileTabs[profile.id] === 'profile' && <div className="admin-profile-documents"><span className="eyebrow">PROFILE DOCUMENTS</span><DocumentLinks attachments={profile.attachments} profileId={profile.id} token={user.token} onView={setPreviewDocument}/></div>}
             </div>
             <div className={`admin-client-access-panel${profile.accessBlocked ? ' is-blocked' : ''}`}>
               <div><strong>{profile.accessBlocked ? 'Client portal access is blocked' : 'Client portal access is active'}</strong><small>{profile.accessBlocked ? 'The client cannot sign in or use portal services. Sign-in displays access denied, error code 603.' : 'Block this profile to prevent the client from signing in or using portal services.'}</small></div>
