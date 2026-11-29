@@ -891,6 +891,14 @@ html,body{overflow-x:clip}
 .home-install-action{display:flex;flex-direction:column;align-items:center;gap:10px;margin:24px auto 0}
 .home-install-action .button{gap:9px;min-height:42px;font-size:10px}
 .home-install-help{max-width:540px;margin:0;color:#68746c;text-align:center;font-size:11px;line-height:1.7}
+.home-install-disclaimer-backdrop{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;overflow-y:auto;padding:20px;background:#12201dda;backdrop-filter:blur(5px)}
+.home-install-disclaimer{width:min(560px,100%);padding:29px;border:1px solid #dce2db;border-radius:9px;background:#f8f9f7;box-shadow:0 28px 90px #06100b55}
+.home-install-disclaimer>.eyebrow{margin-bottom:15px}
+.home-install-disclaimer h2{margin:0 0 17px;color:#202b27;font:600 27px/1.2 'Manrope';letter-spacing:-.7px}
+.home-install-disclaimer-copy{display:grid;gap:12px;margin-bottom:22px}
+.home-install-disclaimer-copy p{margin:0;color:#58665c;font-size:12px;line-height:1.75}
+.home-install-disclaimer-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.home-install-disclaimer-actions .button{min-height:44px}
 .order-disclaimer-title{display:flex;align-items:center;gap:10px;margin:0 0 20px;color:#a5221a;font:700 26px 'Manrope';letter-spacing:-.7px;animation:order-disclaimer-flash 1s steps(2,end) infinite}
 .order-disclaimer-title>span{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#b42318;color:#fff;font:800 18px 'Manrope'}
 .order-disclaimer-copy{grid-template-columns:minmax(0,1fr);margin:0 0 18px}
@@ -900,7 +908,7 @@ html,body{overflow-x:clip}
 .order-disclaimer-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .order-disclaimer-actions .button{min-height:46px}
 @keyframes order-disclaimer-flash{0%,100%{opacity:1}50%{opacity:.36}}
-@media(max-width:600px){.order-disclaimer-backdrop{padding:14px}.order-disclaimer-dialog{padding:22px 18px}.order-disclaimer-title{font-size:22px}.order-disclaimer-copy p{font-size:12px}.order-disclaimer-actions{display:grid;grid-template-columns:1fr}.order-disclaimer-actions .button{width:100%;justify-content:center}}
+@media(max-width:600px){.order-disclaimer-backdrop{padding:14px}.order-disclaimer-dialog{padding:22px 18px}.order-disclaimer-title{font-size:22px}.order-disclaimer-copy p{font-size:12px}.order-disclaimer-actions{display:grid;grid-template-columns:1fr}.order-disclaimer-actions .button{width:100%;justify-content:center}.home-install-disclaimer-backdrop{padding:14px}.home-install-disclaimer{padding:22px 18px}.home-install-disclaimer h2{font-size:23px}.home-install-disclaimer-actions{display:grid;grid-template-columns:1fr}.home-install-disclaimer-actions .button{width:100%;justify-content:center}}
 @media(prefers-reduced-motion:reduce){.order-disclaimer-title{animation:none}}
 .order-page{width:min(100%,760px);min-width:0}
 .order-form,.order-form .form-row{width:100%;min-width:0}

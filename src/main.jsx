@@ -640,6 +640,7 @@ function HomeScreenInstallButton() {
   const [installPrompt, setInstallPrompt] = useState(null)
   const [installed, setInstalled] = useState(false)
   const [showInstructions, setShowInstructions] = useState(false)
+  const [disclaimerOpen, setDisclaimerOpen] = useState(false)
 
   useEffect(() => {
     const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
@@ -661,7 +662,8 @@ function HomeScreenInstallButton() {
   }, [])
 
   if (installed) return null
-  const install = async () => {
+  const continueInstall = async () => {
+    setDisclaimerOpen(false)
     if (!installPrompt) { setShowInstructions(true); return }
     try {
       await installPrompt.prompt()
@@ -675,8 +677,23 @@ function HomeScreenInstallButton() {
   }
 
   return <div className="home-install-action">
-    <button className="button outline" type="button" onClick={install}><ArrowDown size={15}/>{installPrompt ? 'Install Gouri Agency app' : 'Add Gouri Agency to home screen'}</button>
+    <button className="button outline" type="button" onClick={() => setDisclaimerOpen(true)}><ArrowDown size={15}/>{installPrompt ? 'Install Gouri Agency app' : 'Add Gouri Agency to home screen'}</button>
     {showInstructions && <p className="home-install-help" role="status">Android: open the browser menu and choose “Install app” or “Add to Home screen.” iPhone: in Safari, tap Share, then “Add to Home Screen.”</p>}
+    {disclaimerOpen && <div className="home-install-disclaimer-backdrop">
+      <section className="home-install-disclaimer" role="dialog" aria-modal="true" aria-labelledby="home-install-title" aria-describedby="home-install-copy">
+        <div className="eyebrow"><span className="live-dot"/> GOURI AGENCY APP</div>
+        <h2 id="home-install-title">Before installing</h2>
+        <div id="home-install-copy" className="home-install-disclaimer-copy">
+          <p>Adding this app places a shortcut to the Gouri Agency website on your device. It opens the same portal in an app-style window.</p>
+          <p>An internet connection is required to sign in, view account information, place orders, and make payments. Account and payment information is not available offline.</p>
+          <p>Install only on a device you control and keep that device protected.</p>
+        </div>
+        <div className="home-install-disclaimer-actions">
+          <button type="button" className="button outline" onClick={() => setDisclaimerOpen(false)}>Disagree</button>
+          <button type="button" className="button dark" onClick={continueInstall}>Agree and continue <ArrowRight size={15}/></button>
+        </div>
+      </section>
+    </div>}
   </div>
 }
 
