@@ -375,7 +375,7 @@ export function createPaymentReceiptPdf({ profile, order, payment, generatedAt =
     wrap(value || '-', 75).slice(0, 2).forEach((line, index) => text(M, top + 13 + index * 11, line, 9, 'F1', INK))
     rule(top + 38, [0.90, 0.92, 0.89])
   }
-  const paymentReference = payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || '-'
+  const paymentReference = payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || '-'
   const receivedAmount = Number(payment.transactionAmount ?? payment.amount ?? 0)
   const appliedAmount = Number(payment.amountApplied ?? payment.amount ?? 0)
   const chargeAmount = Number(payment.chargeAmount || 0)

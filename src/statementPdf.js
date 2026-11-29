@@ -247,7 +247,7 @@ export function createStatementPdf({ profile, orders = [], fromDate, toDate, gen
       const carrySummary = (payment.allocations || []).filter(allocation => allocation.role === 'carry-forward').map(allocation => `${allocation.orderId} ${pdfMoney(allocation.amount)}`).join(', ')
       const detail = isRefund
         ? `${payment.originalProvider || payment.provider || 'Payment'} refund - ${refund.id || refund.receipt || 'Reference pending'}`
-        : `${payment.provider || 'Payment'} - ${payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || 'No reference'}${payment.allocationKind === 'carry-forward' ? ` · Credit from ${payment.sourceOrderId || 'earlier order'}` : carrySummary ? ` · Carried to ${carrySummary}` : ''}`
+        : `${payment.provider || 'Payment'} - ${payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || 'No reference'}${payment.allocationKind === 'carry-forward' ? ` · Credit from ${payment.sourceOrderId || 'earlier order'}` : carrySummary ? ` · Carried to ${carrySummary}` : ''}`
       const detailLines = wrappedLines(detail, 47, 2)
       const rowHeight = Math.max(30, detailLines.length * 10 + 11)
       ensureSpace(rowHeight + 1)

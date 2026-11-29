@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,6 +73,12 @@ const CASHFREE_ENVIRONMENT = String(process.env.CASHFREE_ENVIRONMENT || 'product
 const CASHFREE_API_VERSION = String(process.env.CASHFREE_API_VERSION || '2025-01-01').trim()
 const CASHFREE_BASE_URL = CASHFREE_ENVIRONMENT === 'sandbox' ? 'https://sandbox.cashfree.com/pg' : 'https://api.cashfree.com/pg'
 const CASHFREE_CONFIGURED = Boolean(CASHFREE_CLIENT_ID && CASHFREE_CLIENT_SECRET)
+const PAYU_MERCHANT_KEY = String(process.env.PAYU_MERCHANT_KEY || '').trim()
+const PAYU_MERCHANT_SALT = String(process.env.PAYU_MERCHANT_SALT || '').trim()
+const PAYU_ENVIRONMENT = String(process.env.PAYU_ENVIRONMENT || 'test').trim().toLowerCase() === 'production' ? 'production' : 'test'
+const PAYU_CONFIGURED = Boolean(PAYU_MERCHANT_KEY && PAYU_MERCHANT_SALT)
+const PAYU_PAYMENT_URL = PAYU_ENVIRONMENT === 'production' ? 'https://secure.payu.in/_payment' : 'https://test.payu.in/_payment'
+const PAYU_SERVICE_URL = PAYU_ENVIRONMENT === 'production' ? 'https://info.payu.in/merchant/postservice.php?form=2' : 'https://test.payu.in/merchant/postservice.php?form=2'
 const PORTAL_PUBLIC_URL = String(process.env.PORTAL_PUBLIC_URL || '').trim().replace(/\/+$/, '')
 const GSTIN_API_KEY = String(process.env.GSTIN_API_KEY || '').trim()
 const GST_VERIFICATION_SIGNING_KEY = randomBytes(32)
@@ -706,7 +712,7 @@ function createOrderId() {
 }
 function reservedPaymentTotal(order) {
   const now = Date.now()
-  return (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment'].includes(payment.status) && Date.parse(payment.expiresAt) > now)).reduce((sum, payment) => sum + payment.amount, 0)
+  return (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status) && Date.parse(payment.expiresAt) > now)).reduce((sum, payment) => sum + payment.amount, 0)
 }
 function paymentRefundedForOrder(payment, orderId) {
   if (payment?.provider === 'Account credit') return Number(payment.amountRefunded || 0)
@@ -864,6 +870,64 @@ async function cashfreeRequest(path, { method = 'GET', body } = {}) {
   }
   return data
 }
+function payuSha512(value) { return createHash('sha512').update(String(value)).digest('hex') }
+async function payuServiceRequest(command, var1, extra = {}) {
+  if (!PAYU_CONFIGURED) throw new Error('PayU merchant credentials are not configured on the server.')
+  const fields = new URLSearchParams({ key: PAYU_MERCHANT_KEY, command, var1: String(var1 || ''), ...extra })
+  fields.set('hash', payuSha512(`${PAYU_MERCHANT_KEY}|${command}|${String(var1 || '')}|${PAYU_MERCHANT_SALT}`))
+  const response = await fetch(PAYU_SERVICE_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: fields })
+  const raw = await response.text()
+  let data
+  try { data = JSON.parse(raw) } catch { data = null }
+  if (!response.ok || !data || typeof data !== 'object') throw new Error('PayU could not process the request. Check the merchant credentials, environment, and enabled API permissions.')
+  return data
+}
+function isValidPayuCallback(callback) {
+  if (String(callback?.key || '') !== PAYU_MERCHANT_KEY || !callback?.hash || !callback?.txnid || !callback?.status) return false
+  const status = String(callback.status)
+  const reversed = `${PAYU_MERCHANT_SALT}|${status}||||||${callback.udf5 || ''}|${callback.udf4 || ''}|${callback.udf3 || ''}|${callback.udf2 || ''}|${callback.udf1 || ''}|${callback.email || ''}|${callback.firstname || ''}|${callback.productinfo || ''}|${callback.amount || ''}|${callback.txnid}|${PAYU_MERCHANT_KEY}`
+  const candidates = [payuSha512(reversed)]
+  if (callback.additionalCharges) candidates.push(payuSha512(`${callback.additionalCharges}|${reversed}`))
+  const received = Buffer.from(String(callback.hash).toLowerCase())
+  return candidates.some(value => {
+    const expected = Buffer.from(value)
+    return expected.length === received.length && timingSafeEqual(expected, received)
+  })
+}
+function payuTransactionFromResponse(response, txnid) {
+  const details = response?.transaction_details
+  if (!details || typeof details !== 'object') return null
+  if (Array.isArray(details)) return details.find(item => String(item.txnid || '') === String(txnid)) || null
+  return details[String(txnid)] || Object.values(details).find(item => String(item.txnid || '') === String(txnid)) || null
+}
+function createPayuTxnId() {
+  let txnid
+  do { txnid = `GA${Date.now().toString(36).toUpperCase()}${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}` }
+  while (orders.some(order => (order.payments || []).some(payment => payment.payuTxnId === txnid)))
+  return txnid.slice(0, 25)
+}
+function payuCheckoutFields(profile, { txnid, amount, productinfo, referenceId }) {
+  const firstname = String(profile?.ownerName || profile?.shopName || 'Gouri Agency Client').replace(/[<>\r\n]/g, ' ').trim().slice(0, 60) || 'Customer'
+  const email = String(profile?.email || '').trim().slice(0, 100)
+  const phone = String(profile?.mobile || '').replace(/\D/g, '').slice(-10)
+  if (!emailAddressPattern.test(email)) throw new Error('A valid registered email address is required for PayU checkout.')
+  if (!/^\d{10}$/.test(phone)) throw new Error('A valid registered 10-digit mobile number is required for PayU checkout.')
+  const fields = {
+    key: PAYU_MERCHANT_KEY,
+    txnid,
+    amount: Number(amount).toFixed(2),
+    productinfo: String(productinfo || 'Gouri Agency order payment').replace(/[<>\r\n]/g, ' ').slice(0, 100),
+    firstname,
+    email,
+    phone,
+    surl: `${PORTAL_PUBLIC_URL}/api/payu/return`,
+    furl: `${PORTAL_PUBLIC_URL}/api/payu/return`,
+    udf1: String(referenceId || '').slice(0, 255),
+    udf2: '', udf3: '', udf4: '', udf5: ''
+  }
+  const hashInput = `${fields.key}|${fields.txnid}|${fields.amount}|${fields.productinfo}|${fields.firstname}|${fields.email}|${fields.udf1}|${fields.udf2}|${fields.udf3}|${fields.udf4}|${fields.udf5}||||||${PAYU_MERCHANT_SALT}`
+  return { paymentUrl: PAYU_PAYMENT_URL, fields: { ...fields, hash: payuSha512(hashInput) } }
+}
 function cashfreeRefundStatus(status) {
   const normalized = String(status || '').toUpperCase()
   if (normalized === 'SUCCESS') return 'processed'
@@ -947,8 +1011,108 @@ async function initiateCashfreeRefund(order, payment, { amount = null, reason = 
     razorpayRefundsInProgress.delete(lockKey)
   }
 }
+function payuRefundStatus(status) {
+  const value = String(status || '').toLowerCase().replace(/[ _-]+/g, '')
+  if (['success', 'successful', 'processed', 'refunded'].includes(value)) return 'processed'
+  if (['failure', 'failed', 'error', 'cancelled', 'rejected'].includes(value)) return 'failed'
+  return 'pending'
+}
+function payuActionRows(response) {
+  const rows = []
+  const visit = (value, depth = 0) => {
+    if (!value || depth > 4) return
+    if (Array.isArray(value)) { for (const item of value) visit(item, depth + 1); return }
+    if (typeof value !== 'object') return
+    if (value.action || value.token || value.request_id || value.requestId) rows.push(value)
+    for (const [key, item] of Object.entries(value)) if (key !== 'transaction_details' || depth > 0) visit(item, depth + 1)
+  }
+  visit(response?.transaction_details)
+  return rows
+}
+function updatePayuRefundRecord(payment, action, refund) {
+  const status = payuRefundStatus(action.status || action.unmappedstatus)
+  Object.assign(refund, {
+    id: String(action.request_id || action.requestId || refund.id || action.token || ''),
+    requestId: String(action.request_id || action.requestId || refund.requestId || ''),
+    payuPaymentId: String(action.mihpayid || payment.payuPaymentId || ''),
+    amount: Number(action.amt ?? action.amount ?? refund.amount ?? 0),
+    status,
+    arn: String(action.bank_arn || action.bank_ref_num || action.UTR_no || refund.arn || ''),
+    updatedAt: new Date().toISOString()
+  })
+  payment.refunds ||= []
+  if (!payment.refunds.includes(refund)) payment.refunds.push(refund)
+  return refund
+}
+async function initiatePayuRefund(order, payment, { amount = null, reason = 'Client order cancellation', suffix = 'cancel', allocationOrderId = '', billCreditAmount = null } = {}) {
+  if (!PAYU_CONFIGURED || payment.provider !== 'PayU' || !payment.payuPaymentId) throw new Error('Only a confirmed PayU payment can be refunded automatically. Confirm the PayU refund API permission is enabled for this merchant account.')
+  const lockKey = `${order.id}/${payment.id}`
+  if (razorpayRefundsInProgress.has(lockKey)) return { status: payment.refundStatus || 'pending', duplicate: true }
+  razorpayRefundsInProgress.add(lockKey)
+  try {
+    const statusResponse = await payuServiceRequest('check_action_status', payment.payuPaymentId, { var2: 'payuid' })
+    for (const action of payuActionRows(statusResponse)) {
+      if (String(action.action || '').toLowerCase() !== 'refund') continue
+      const local = (payment.refunds || []).find(item => item.token && item.token === String(action.token || '') || item.requestId && item.requestId === String(action.request_id || action.requestId || ''))
+      if (local) updatePayuRefundRecord(payment, action, local)
+    }
+    updateRefundTotals(order, payment)
+    const pendingAmount = (payment.refunds || []).filter(refund => ['pending', 'initiating'].includes(refund.status)).reduce((sum, refund) => sum + Number(refund.amount || 0), 0)
+    const refundable = Math.max(0, Number(payment.transactionAmount ?? payment.amount ?? 0) - Number(payment.amountRefunded || 0) - pendingAmount)
+    const refundAmount = Math.round((amount === null ? refundable : Math.min(refundable, Math.max(0, Number(amount)))) * 100) / 100
+    if (refundAmount < 0.01) return { status: payment.refundStatus || 'processed', duplicate: true }
+    const token = `GA${randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`
+    const refund = {
+      id: token,
+      token,
+      amount: refundAmount,
+      status: 'initiating',
+      reason: String(reason || `Order ${order.id} ${suffix}`).slice(0, 100),
+      ...(allocationOrderId ? { allocationOrderId } : {}),
+      ...(billCreditAmount !== null ? { billCreditAmount: Math.round(Number(billCreditAmount) * 100) / 100 } : {}),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+    payment.refunds ||= []
+    payment.refunds.push(refund)
+    updateRefundTotals(order, payment)
+    persistPortalState()
+    try {
+      const result = await payuServiceRequest('cancel_refund_transaction', payment.payuPaymentId, {
+        var2: token,
+        var3: refundAmount.toFixed(2),
+        var5: `${PORTAL_PUBLIC_URL}/api/webhooks/payu/refund`,
+        var9: JSON.stringify({ refundDetails: { remarks: `Client requested refund for order ${order.id}`.slice(0, 180) } })
+      })
+      if (Number(result.status) !== 1 && String(result.error_code || '') !== '102') {
+        throw new Error(result.msg || result.message || 'PayU did not accept the refund request. Confirm refund API access in the merchant account.')
+      }
+      refund.requestId = String(result.request_id || result.requestId || '')
+      refund.id = refund.requestId || token
+      refund.arn = String(result.bank_ref_num || '')
+      refund.status = 'pending'
+      refund.updatedAt = new Date().toISOString()
+      refund.nextReconcileAt = new Date(Date.now() + 60_000).toISOString()
+      payment.refundStatus = 'pending'
+      delete payment.refundFailureReason
+      updateRefundTotals(order, payment)
+      persistPortalState()
+      return { status: payment.refundStatus, refund }
+    } catch (error) {
+      refund.status = 'failed'
+      refund.failureReason = String(error.message || 'PayU could not start the refund.').slice(0, 300)
+      payment.refundFailureReason = refund.failureReason
+      updateRefundTotals(order, payment)
+      persistPortalState()
+      throw error
+    }
+  } finally {
+    razorpayRefundsInProgress.delete(lockKey)
+  }
+}
 async function initiateOnlineRefund(order, payment, options = {}) {
   if (payment.provider === 'Cashfree') return initiateCashfreeRefund(order, payment, options)
+  if (payment.provider === 'PayU') return initiatePayuRefund(order, payment, options)
   return initiateRazorpayRefund(order, payment, options)
 }
 function recomputeOrderPaidAmount(order) {
@@ -1281,7 +1445,7 @@ function queuePaymentConfirmationEmail(profile, order, payment, ledger, receipt)
       title: 'Payment confirmation', greeting: customerName,
       introduction: `A payment for order ${order.id} has been recorded in your Gouri Agency account.`,
       sections: [
-        { title: 'Payment details', fields: [['Order number', order.id], ['Amount before charges', formatINR(payment.amount)], ['Charges', (payment.chargeBreakdown || []).map(item => `${item.reason}: ${formatINR(item.amount)}`).join('; ') || 'None'], ['Transaction amount received', formatINR(payment.transactionAmount ?? payment.amount)], ['Applied to this order', formatINR(payment.amountApplied ?? payment.amount)], ['Carried to other open bills', (payment.allocations || []).filter(row => row.role === 'carry-forward').map(row => `${row.orderId}: ${formatINR(row.amount)}`).join('; ') || 'None'], ['Payment method', payment.provider || 'Payment'], ['Transaction reference', payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || '—'], ['Payment date and time', emailTimestamp(payment.paidAt || payment.reviewedAt)] ] },
+        { title: 'Payment details', fields: [['Order number', order.id], ['Amount before charges', formatINR(payment.amount)], ['Charges', (payment.chargeBreakdown || []).map(item => `${item.reason}: ${formatINR(item.amount)}`).join('; ') || 'None'], ['Transaction amount received', formatINR(payment.transactionAmount ?? payment.amount)], ['Applied to this order', formatINR(payment.amountApplied ?? payment.amount)], ['Carried to other open bills', (payment.allocations || []).filter(row => row.role === 'carry-forward').map(row => `${row.orderId}: ${formatINR(row.amount)}`).join('; ') || 'None'], ['Payment method', payment.provider || 'Payment'], ['Transaction reference', payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || '—'], ['Payment date and time', emailTimestamp(payment.paidAt || payment.reviewedAt)] ] },
         { title: 'Updated order balance', fields: [['Total order due', formatINR(order.amountDue)], ['Total paid', formatINR(order.amountPaid)], ['Outstanding balance', formatINR(balance)], ['Last payment date and time', emailTimestamp(order.lastPaymentAt || payment.paidAt)] ] }
       ],
       attachmentNote: 'Attached are your payment receipt and updated order/customer profile PDF. These documents are also available from your client portal.'
@@ -1361,9 +1525,9 @@ function orderCancellationWindow(order, now = Date.now()) {
   return { eligible: true, reason: '' }
 }
 const orderCancellationsInProgress = new Set()
-const onlinePaymentProviders = new Set(['Razorpay', 'Cashfree'])
+const onlinePaymentProviders = new Set(['Razorpay', 'Cashfree', 'PayU'])
 function isGatewayPayment(payment) { return onlinePaymentProviders.has(payment?.provider) }
-function gatewayDisplayName(payment) { return payment?.provider === 'Cashfree' ? 'Cashfree' : 'Razorpay' }
+function gatewayDisplayName(payment) { return payment?.provider === 'Cashfree' ? 'Cashfree' : payment?.provider === 'PayU' ? 'PayU' : 'Razorpay' }
 async function reallocateCancelledAccountCredit(order, creditPayment) {
   const sourceOrder = orders.find(item => item.id === creditPayment.sourceOrderId && item.profileId === order.profileId)
   const sourcePayment = sourceOrder?.payments?.find(item => item.id === creditPayment.sourcePaymentId)
@@ -1453,13 +1617,17 @@ async function performOrderCancellation(order, cancelledBy) {
     return { statusCode: 409, error: 'This order has a payment balance that cannot be traced to a verified online transaction. Contact the agency to review it before cancelling.' }
   }
   try {
-    for (const payment of (order.payments || []).filter(row => isGatewayPayment(row) && ['Awaiting Razorpay payment', 'Razorpay payment processing', 'Awaiting Cashfree payment', 'Cashfree payment processing', 'Failed', 'Cancelled'].includes(row.status) && (row.razorpayOrderId || row.cashfreeOrderId))) {
-      if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment'].includes(payment.status)) {
+    for (const payment of (order.payments || []).filter(row => isGatewayPayment(row) && ['Awaiting Razorpay payment', 'Razorpay payment processing', 'Awaiting Cashfree payment', 'Cashfree payment processing', 'Awaiting PayU payment', 'PayU payment processing', 'Failed', 'Cancelled'].includes(row.status) && (row.razorpayOrderId || row.cashfreeOrderId || row.payuTxnId))) {
+      if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status)) {
         const collection = payment.provider === 'Cashfree'
           ? await cashfreeRequest(`orders/${encodeURIComponent(payment.cashfreeOrderId)}/payments`)
-          : await razorpayRequest(`orders/${encodeURIComponent(payment.razorpayOrderId)}/payments?count=100`)
-        const attempts = Array.isArray(collection) ? collection : collection.items || collection.payments || []
-        if (!attempts.length) {
+          : payment.provider === 'PayU'
+            ? await payuServiceRequest('verify_payment', payment.payuTxnId)
+            : await razorpayRequest(`orders/${encodeURIComponent(payment.razorpayOrderId)}/payments?count=100`)
+        const attempts = payment.provider === 'PayU'
+          ? (payuTransactionFromResponse(collection, payment.payuTxnId) ? [payuTransactionFromResponse(collection, payment.payuTxnId)] : [])
+          : Array.isArray(collection) ? collection : collection.items || collection.payments || []
+        if (!attempts.length || (payment.provider === 'PayU' && String(attempts[0].status || '').toLowerCase() === 'not found')) {
           payment.status = 'Cancelled'
           payment.cancelledAt = new Date().toISOString()
           payment.reconcileUntil = new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
@@ -1473,7 +1641,7 @@ async function performOrderCancellation(order, cancelledBy) {
   } catch (error) {
     return { statusCode: 502, error: `The latest online payment is still being checked. Please retry cancellation shortly. ${error.message || ''}`.trim() }
   }
-  if ((order.payments || []).some(payment => ['Awaiting Razorpay payment', 'Razorpay payment processing', 'Awaiting Cashfree payment', 'Cashfree payment processing'].includes(payment.status))) {
+  if ((order.payments || []).some(payment => ['Awaiting Razorpay payment', 'Razorpay payment processing', 'Awaiting Cashfree payment', 'Cashfree payment processing', 'Awaiting PayU payment', 'PayU payment processing'].includes(payment.status))) {
     return { statusCode: 409, error: 'An online payment is still being confirmed. Your order has not been cancelled; wait a moment and try again.' }
   }
   // Recheck after network calls so an approval or expired 24-hour window cannot race a refund request.
@@ -1491,7 +1659,7 @@ async function performOrderCancellation(order, cancelledBy) {
     const result = await reallocateCancelledAccountCredit(order, creditPayment)
     if (result.manualReview > 0.005) refundErrors.push(`${formatINR(result.manualReview)} account credit needs agency review.`)
   }
-  for (const payment of (order.payments || []).filter(row => isGatewayPayment(row) && row.status === 'Paid' && (row.razorpayPaymentId || row.cashfreePaymentId))) {
+  for (const payment of (order.payments || []).filter(row => isGatewayPayment(row) && row.status === 'Paid' && (row.razorpayPaymentId || row.cashfreePaymentId || row.payuPaymentId))) {
     const pendingForOrder = (payment.refunds || []).filter(refund => ['pending', 'initiating'].includes(refund.status) && (!refund.allocationOrderId || refund.allocationOrderId === order.id)).reduce((sum, refund) => sum + Number(refund.billCreditAmount ?? refund.amount ?? 0), 0)
     const sourcePaid = Math.max(0, Number(payment.amountApplied ?? payment.amount ?? 0) - paymentRefundedForOrder(payment, order.id) - pendingForOrder)
     const chargeRefund = Math.max(0, paymentChargeAmountForOrder(payment, order.id) - paymentChargesRefundedForOrder(payment, order.id))
@@ -1525,7 +1693,7 @@ async function markRazorpayRefundFailed(order, payment, error, { notify = false 
   const provider = gatewayDisplayName(payment)
   payment.refundFailureReason = String(error?.message || error || `${provider} could not process this refund.`).slice(0, 300)
   persistPortalState()
-  if (notify) await emailPaymentStateChange(order, 'Refund needs agency review', [['Payment provider', provider], ['Payment reference', payment.razorpayPaymentId || payment.cashfreePaymentId], ['Refund status', 'Failed'], ['Reason', payment.refundFailureReason]], `${provider} could not complete the refund for order ${order.id}. The agency has been notified to review the payment.`)
+  if (notify) await emailPaymentStateChange(order, 'Refund needs agency review', [['Payment provider', provider], ['Payment reference', payment.razorpayPaymentId || payment.cashfreePaymentId || payment.payuPaymentId || payment.payuTxnId], ['Refund status', 'Failed'], ['Reason', payment.refundFailureReason]], `${provider} could not complete the refund for order ${order.id}. The agency has been notified to review the payment.`)
 }
 function updateRefundTotals(order, payment) {
   payment.refunds ||= []
@@ -1836,7 +2004,7 @@ async function reconcilePaymentBatch(batchId, providerName) {
   if (!entries.length) return { status: 'not_found', allocations: [] }
   const paymentProvider = entries[0].payment.provider
   if (entries.some(entry => entry.payment.provider !== paymentProvider) || (providerName && paymentProvider !== providerName)) return { status: 'mismatch', allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
-  const configured = paymentProvider === 'Cashfree' ? CASHFREE_CONFIGURED : RAZORPAY_CONFIGURED
+  const configured = paymentProvider === 'Cashfree' ? CASHFREE_CONFIGURED : paymentProvider === 'PayU' ? PAYU_CONFIGURED : RAZORPAY_CONFIGURED
   if (!configured) return { status: 'unavailable', allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
   const lockKey = `${paymentProvider}:${batchId}`
   if (paymentBatchReconciliationsInProgress.has(lockKey)) return { status: 'processing', allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
@@ -1845,7 +2013,7 @@ async function reconcilePaymentBatch(batchId, providerName) {
     const firstPayment = entries[0].payment
     const expectedAmount = Math.round(Number(firstPayment.batchTotalAmount || entries.reduce((sum, entry) => sum + Number(entry.payment.amount || 0), 0)) * 100)
     if (!Number.isFinite(expectedAmount) || expectedAmount <= 0 || entries.some(entry => Math.round(Number(entry.payment.batchTotalAmount || 0) * 100) !== expectedAmount)) {
-      return setPaymentBatchState(entries, paymentProvider === 'Cashfree' ? 'Cashfree payment processing' : 'Razorpay payment processing', paymentProvider, 'The saved multi-order payment allocation does not match the checkout total. Agency review is required.')
+      return setPaymentBatchState(entries, `${paymentProvider} payment processing`, paymentProvider, 'The saved multi-order payment allocation does not match the checkout total. Agency review is required.')
     }
     let providerPayments = []
     let successful = null
@@ -1870,7 +2038,7 @@ async function reconcilePaymentBatch(batchId, providerName) {
       }
       unresolved = matched.some(item => ['created', 'authorized', 'pending'].includes(item.status))
       failed = matched.filter(item => item.status === 'failed').sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0))[0]
-    } else {
+    } else if (paymentProvider === 'Cashfree') {
       if (!firstPayment.cashfreeOrderId) return { status: 'mismatch', allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
       const collection = await cashfreeRequest(`orders/${encodeURIComponent(firstPayment.cashfreeOrderId)}/payments`)
       providerPayments = Array.isArray(collection) ? collection : Array.isArray(collection.payments) ? collection.payments : []
@@ -1881,19 +2049,40 @@ async function reconcilePaymentBatch(batchId, providerName) {
       }
       unresolved = matched.some(item => ['PENDING', 'NOT_ATTEMPTED'].includes(String(item.payment_status || '').toUpperCase()))
       failed = matched.filter(item => ['FAILED', 'USER_DROPPED', 'CANCELLED'].includes(String(item.payment_status || '').toUpperCase())).sort((a, b) => Date.parse(b.payment_time || '') - Date.parse(a.payment_time || ''))[0]
+    } else {
+      if (!firstPayment.payuTxnId) return { status: 'mismatch', allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
+      const response = await payuServiceRequest('verify_payment', firstPayment.payuTxnId)
+      const detail = payuTransactionFromResponse(response, firstPayment.payuTxnId)
+      const state = String(detail?.status || '').toLowerCase()
+      const unmapped = String(detail?.unmappedstatus || detail?.unmapped_status || '').toLowerCase()
+      const transactionAmount = Number(detail?.transaction_amount ?? detail?.amt ?? detail?.amount)
+      if (state === 'success' && (detail?.mihpayid || detail?.mihpayupid)) {
+        providerPayments = [detail]
+        if (String(detail.txnid || firstPayment.payuTxnId) === firstPayment.payuTxnId && Number.isFinite(transactionAmount) && Math.abs(transactionAmount * 100 - expectedAmount) < 0.5 && (!unmapped || ['captured', 'settled', 'success'].includes(unmapped))) successful = detail
+        else return setPaymentBatchState(entries, 'PayU payment processing', paymentProvider, 'PayU reported a successful payment whose transaction ID, amount, or capture status does not match the selected orders.')
+      } else if (['failure', 'failed', 'usercancelled', 'user_cancelled', 'bounced', 'dropped'].includes(state) || ['failed', 'failure', 'usercancelled', 'bounced'].includes(unmapped)) {
+        providerPayments = [detail]
+        failed = detail
+      } else {
+        const notFound = !detail || state === 'not found' || String(detail.mihpayid || '').toLowerCase() === 'not found'
+        providerPayments = notFound ? [] : [detail]
+        unresolved = !notFound
+      }
     }
     if (successful) {
-      const providerPaymentId = paymentProvider === 'Cashfree' ? String(successful.cf_payment_id || '') : String(successful.id || '')
-      const exactAmount = paymentProvider === 'Cashfree' ? Math.abs(Number(successful.payment_amount) * 100 - expectedAmount) < 0.5 && successful.payment_currency === 'INR' : Number(successful.amount) === expectedAmount && successful.currency === 'INR'
+      const providerPaymentId = paymentProvider === 'Cashfree' ? String(successful.cf_payment_id || '') : paymentProvider === 'PayU' ? String(successful.mihpayid || successful.mihpayupid || '') : String(successful.id || '')
+      const exactAmount = paymentProvider === 'Cashfree' ? Math.abs(Number(successful.payment_amount) * 100 - expectedAmount) < 0.5 && successful.payment_currency === 'INR' : paymentProvider === 'PayU' ? Math.abs(Number(successful.transaction_amount ?? successful.amt ?? successful.amount) * 100 - expectedAmount) < 0.5 && String(successful.txnid || firstPayment.payuTxnId) === firstPayment.payuTxnId : Number(successful.amount) === expectedAmount && successful.currency === 'INR'
       if (!providerPaymentId || !exactAmount) return setPaymentBatchState(entries, `${paymentProvider} payment processing`, paymentProvider, 'The confirmed payment ID, amount, or currency could not be verified.')
       for (const { order, payment } of entries) {
-        const alreadyPaid = payment.status === 'Paid' && payment.batchFinalizedAt && (paymentProvider === 'Cashfree' ? payment.cashfreePaymentId === providerPaymentId : payment.razorpayPaymentId === providerPaymentId)
+        const alreadyPaid = payment.status === 'Paid' && payment.batchFinalizedAt && (paymentProvider === 'Cashfree' ? payment.cashfreePaymentId === providerPaymentId : paymentProvider === 'PayU' ? payment.payuPaymentId === providerPaymentId : payment.razorpayPaymentId === providerPaymentId)
         if (!alreadyPaid) {
           await finalizeConfirmedPayment(order, payment, {
             status: 'Paid',
-            reference: paymentProvider === 'Cashfree' ? successful.bank_reference || providerPaymentId : providerPaymentId,
+            reference: paymentProvider === 'Cashfree' || paymentProvider === 'PayU' ? successful.bank_reference || providerPaymentId : providerPaymentId,
             razorpayPaymentId: paymentProvider === 'Razorpay' ? providerPaymentId : '',
-            cashfreePaymentId: paymentProvider === 'Cashfree' ? providerPaymentId : ''
+            cashfreePaymentId: paymentProvider === 'Cashfree' ? providerPaymentId : '',
+            payuPaymentId: paymentProvider === 'PayU' ? providerPaymentId : '',
+            payuTxnId: paymentProvider === 'PayU' ? payment.payuTxnId : ''
           })
           payment.batchFinalizedAt = new Date().toISOString()
         }
@@ -1910,6 +2099,7 @@ async function reconcilePaymentBatch(batchId, providerName) {
     if (failed && !unresolved) {
       for (const { order, payment } of entries) {
         if (paymentProvider === 'Cashfree') await markCashfreePaymentFailed(order, payment, failed, failed.payment_message || '')
+        else if (paymentProvider === 'PayU') await markPayuPaymentFailed(order, payment, failed, failed.field9 || failed.error_Message || '')
         else await markRazorpayPaymentFailed(order, payment, failed, failed.error_description || failed.error_reason || '')
       }
       return { status: 'Failed', provider: paymentProvider, allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
@@ -1918,12 +2108,13 @@ async function reconcilePaymentBatch(batchId, providerName) {
     if (expired) {
       for (const { order, payment } of entries) {
         if (paymentProvider === 'Cashfree') await markCashfreePaymentFailed(order, payment, null, 'The checkout expired before Cashfree recorded a payment.')
+        else if (paymentProvider === 'PayU') await markPayuPaymentFailed(order, payment, null, 'The checkout expired before PayU recorded a payment.')
         else await markRazorpayPaymentFailed(order, payment, null, 'The checkout expired before Razorpay recorded a payment.')
       }
       return { status: 'Failed', provider: paymentProvider, allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
     }
     if (unresolved || (providerPayments.length && !failed)) {
-      return setPaymentBatchState(entries, paymentProvider === 'Cashfree' ? 'Cashfree payment processing' : 'Razorpay payment processing', paymentProvider)
+      return setPaymentBatchState(entries, `${paymentProvider} payment processing`, paymentProvider)
     }
     return { status: firstPayment.status || `Awaiting ${paymentProvider} payment`, provider: paymentProvider, allocations: entries.map(entry => ({ orderId: entry.order.id, payment: entry.payment })) }
   } finally {
@@ -1976,8 +2167,115 @@ async function reconcilePendingCashfreeRefunds() {
     }
   }
 }
+async function markPayuPaymentFailed(order, payment, providerPayment, reason = '') {
+  const changed = payment.status !== 'Failed'
+  payment.status = 'Failed'
+  payment.payuPaymentId = String(providerPayment?.mihpayid || providerPayment?.mihpayupid || payment.payuPaymentId || '')
+  payment.failureReason = String(reason || providerPayment?.field9 || providerPayment?.error_Message || 'PayU did not confirm this payment.').slice(0, 300)
+  payment.failedAt ||= new Date().toISOString()
+  payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  if (changed) await emailPaymentStateChange(order, 'Payment failed', [['Payment provider', 'PayU'], ['Payment status', 'Failed'], ['Reason', payment.failureReason], ['Order balance', formatINR(Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))]], `PayU did not confirm payment for order ${order.id}. The unpaid balance remains due; you can retry from your client portal.`)
+  persistPortalState()
+}
+async function reconcilePayuPayment(order, payment) {
+  if (payment?.batchId) return reconcilePaymentBatch(payment.batchId, 'PayU')
+  if (!PAYU_CONFIGURED || !payment?.payuTxnId) return { status: payment?.status || 'unknown', payment }
+  const response = await payuServiceRequest('verify_payment', payment.payuTxnId)
+  const providerPayment = payuTransactionFromResponse(response, payment.payuTxnId)
+  const providerStatus = String(providerPayment?.status || '').toLowerCase()
+  const unmappedStatus = String(providerPayment?.unmappedstatus || providerPayment?.unmapped_status || '').toLowerCase()
+  const reportedAmount = Number(providerPayment?.transaction_amount ?? providerPayment?.amt ?? providerPayment?.amount)
+  if (providerStatus === 'success' && (providerPayment?.mihpayid || providerPayment?.mihpayupid)) {
+    if (String(providerPayment.txnid || payment.payuTxnId) !== payment.payuTxnId || !Number.isFinite(reportedAmount) || Math.abs(reportedAmount - Number(payment.transactionAmount ?? payment.amount ?? 0)) >= 0.005) {
+      payment.status = 'PayU payment processing'
+      payment.reconciliationError = 'PayU reported a successful payment whose merchant transaction ID or amount does not match the portal checkout. Agency review is required.'
+      payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
+      payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      persistPortalState()
+      return { status: 'mismatch', payment }
+    }
+    if (unmappedStatus && !['captured', 'settled', 'success'].includes(unmappedStatus)) {
+      payment.status = 'PayU payment processing'
+      payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
+      persistPortalState()
+      return { status: payment.status, payment }
+    }
+    const paymentId = String(providerPayment.mihpayid || providerPayment.mihpayupid)
+    const wasPaid = payment.status === 'Paid' && payment.payuPaymentId === paymentId
+    let refundSummary = ''
+    if (!wasPaid) {
+      await finalizeConfirmedPayment(order, payment, { status: 'Paid', reference: providerPayment.bank_ref_num || paymentId, payuPaymentId: paymentId, payuTxnId: payment.payuTxnId })
+      payment.reconcileUntil = ''
+      payment.nextReconcileAt = ''
+      if (order.status === 'Cancelled') {
+        try { await initiatePayuRefund(order, payment, { reason: 'Late payment after client cancellation', suffix: 'late-cancel' }); refundSummary = 'Refund processing' }
+        catch (error) { await markRazorpayRefundFailed(order, payment, error, { notify: true }); refundSummary = 'Refund review required' }
+      }
+    } else if (order.status === 'Cancelled' && !['pending', 'processed'].includes(payment.refundStatus)) {
+      try { await initiatePayuRefund(order, payment, { reason: 'Late payment after client cancellation', suffix: 'late-cancel' }) }
+      catch (error) { await markRazorpayRefundFailed(order, payment, error, { notify: true }) }
+    }
+    if (order.status === 'Cancelled' && !refundSummary) refundSummary = payment.refundStatus === 'processed' ? 'Refund processed' : payment.refundStatus === 'failed' ? 'Refund review required' : 'Refund processing'
+    return { status: 'Paid', payment, refundSummary }
+  }
+  if (['failure', 'failed', 'usercancelled', 'user_cancelled', 'bounced', 'dropped'].includes(providerStatus) || ['failed', 'failure', 'usercancelled', 'bounced'].includes(unmappedStatus)) {
+    await markPayuPaymentFailed(order, payment, providerPayment, providerPayment?.field9 || providerPayment?.error_Message || '')
+    return { status: 'Failed', payment }
+  }
+  const notFound = !providerPayment || providerStatus === 'not found' || String(providerPayment.mihpayid || '').toLowerCase() === 'not found'
+  if (notFound && Date.parse(payment.expiresAt || '') <= Date.now() && payment.status !== 'Cancelled') {
+    await markPayuPaymentFailed(order, payment, null, 'The checkout expired before PayU recorded a payment.')
+    return { status: 'Failed', payment }
+  }
+  payment.status = notFound && payment.status === 'Cancelled' ? 'Cancelled' : 'PayU payment processing'
+  payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  persistPortalState()
+  return { status: payment.status, payment }
+}
+async function reconcilePendingPayuPayments() {
+  if (!PAYU_CONFIGURED) return
+  const now = Date.now()
+  const candidates = orders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'PayU' && payment.payuTxnId && (
+    (payment.status === 'Awaiting PayU payment' && Date.parse(payment.expiresAt || '') <= now) ||
+    (['Failed', 'Cancelled', 'PayU payment processing'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now)
+  )).map(payment => ({ order, payment }))).slice(0, 10)
+  const reconciledBatches = new Set()
+  for (const { order, payment } of candidates) {
+    if (payment.batchId && reconciledBatches.has(payment.batchId)) continue
+    if (payment.batchId) reconciledBatches.add(payment.batchId)
+    try { await reconcilePayuPayment(order, payment) }
+    catch (error) { payment.reconcileError = String(error.message || 'PayU reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString(); persistPortalState() }
+  }
+}
+async function reconcilePendingPayuRefunds() {
+  if (!PAYU_CONFIGURED) return
+  const candidates = orders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'PayU' && payment.payuPaymentId && (payment.refunds || []).some(refund => ['pending', 'initiating'].includes(refund.status) && (!refund.nextReconcileAt || Date.parse(refund.nextReconcileAt) <= Date.now()))).map(payment => ({ order, payment }))).slice(0, 10)
+  for (const { order, payment } of candidates) {
+    try {
+      const previousStatus = payment.refundStatus
+      const response = await payuServiceRequest('check_action_status', payment.payuPaymentId, { var2: 'payuid' })
+      const actions = payuActionRows(response).filter(action => String(action.action || '').toLowerCase() === 'refund')
+      for (const refund of payment.refunds || []) {
+        if (!['pending', 'initiating'].includes(refund.status)) continue
+        const action = actions.find(item => (refund.token && String(item.token || '') === refund.token) || (refund.requestId && String(item.request_id || item.requestId || '') === refund.requestId))
+        if (action) updatePayuRefundRecord(payment, action, refund)
+        refund.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      }
+      updateRefundTotals(order, payment)
+      persistPortalState()
+      if (previousStatus !== payment.refundStatus) await emailPaymentStateChange(order, 'Refund status updated', [['Payment provider', 'PayU'], ['Payment reference', payment.payuPaymentId], ['Refund status', payment.refundStatus], ['Refunded amount', formatINR(payment.amountRefunded)], ['Order balance', formatINR(order.status === 'Cancelled' ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))]], `PayU updated the refund status for order ${order.id}. The current refund details are listed below.`)
+    } catch (error) {
+      payment.refundReconcileError = String(error.message || 'PayU refund status could not be refreshed.').slice(0, 300)
+      for (const refund of payment.refunds || []) if (['pending', 'initiating'].includes(refund.status)) refund.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      persistPortalState()
+    }
+  }
+}
 async function reconcileOnlinePayment(order, payment) {
-  return payment.provider === 'Cashfree' ? reconcileCashfreePayment(order, payment) : reconcileRazorpayPayment(order, payment)
+  return payment.provider === 'Cashfree' ? reconcileCashfreePayment(order, payment) : payment.provider === 'PayU' ? reconcilePayuPayment(order, payment) : reconcileRazorpayPayment(order, payment)
 }
 function validStatementDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -2155,7 +2453,7 @@ function migrateQueuedEmailSerials() {
 }
 migrateQueuedEmailSerials()
 function formatINR(value) { return `INR ${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
-async function finalizeConfirmedPayment(order, payment, { status, reference, razorpayPaymentId = '', cashfreePaymentId = '' }) {
+async function finalizeConfirmedPayment(order, payment, { status, reference, razorpayPaymentId = '', cashfreePaymentId = '', payuPaymentId = '', payuTxnId = '' }) {
   const previouslyPaid = Number(order.amountPaid || 0)
   if (!Number.isFinite(Number(order.paidBalanceAdjustment))) {
     const previouslyRecordedPayments = (order.payments || []).filter(row => ['Paid', 'Verified'].includes(row.status))
@@ -2166,6 +2464,8 @@ async function finalizeConfirmedPayment(order, payment, { status, reference, raz
   payment.reference = reference || payment.reference || ''
   if (razorpayPaymentId) payment.razorpayPaymentId = razorpayPaymentId
   if (cashfreePaymentId) payment.cashfreePaymentId = cashfreePaymentId
+  if (payuPaymentId) payment.payuPaymentId = payuPaymentId
+  if (payuTxnId) payment.payuTxnId = payuTxnId
   payment.paidAt ||= new Date().toISOString()
   payment.dueAtPayment = Number(order.amountDue || 0)
   applyConfirmedPaymentAllocation(order, payment)
@@ -2538,6 +2838,49 @@ const server = http.createServer(async (req, res) => {
       return manualEntry('unavailable')
     }
   }
+  if (req.method === 'POST' && url.pathname === '/api/payu/return') {
+    if (!PAYU_CONFIGURED) return json(res, 503, { error: 'PayU is not configured.' })
+    const rawBody = await readRawBody(req)
+    if (!rawBody) return json(res, 413, { error: 'PayU response is too large.' })
+    const callback = Object.fromEntries(new URLSearchParams(rawBody.toString('utf8')))
+    if (!isValidPayuCallback(callback)) return json(res, 400, { error: 'PayU response signature could not be verified. No payment was marked paid.' })
+    const match = orders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'PayU' && payment.payuTxnId === String(callback.txnid || '')).map(payment => ({ order, payment })))[0]
+    if (!match) return json(res, 404, { error: 'This PayU transaction is not linked to an order in the portal.' })
+    try {
+      await reconcilePayuPayment(match.order, match.payment)
+      res.writeHead(303, { Location: `/?payu_txnid=${encodeURIComponent(callback.txnid)}`, 'Cache-Control': 'no-store' })
+      return res.end()
+    } catch (error) {
+      res.writeHead(303, { Location: `/?payu_txnid=${encodeURIComponent(callback.txnid)}`, 'Cache-Control': 'no-store' })
+      return res.end()
+    }
+  }
+  if (req.method === 'POST' && url.pathname === '/api/webhooks/payu') {
+    if (!PAYU_CONFIGURED) return json(res, 503, { error: 'PayU merchant credentials are not configured.' })
+    const rawBody = await readRawBody(req)
+    if (!rawBody) return json(res, 413, { error: 'PayU webhook is too large.' })
+    const callback = Object.fromEntries(new URLSearchParams(rawBody.toString('utf8')))
+    if (!isValidPayuCallback(callback)) return json(res, 401, { error: 'PayU webhook signature is invalid.' })
+    const match = orders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'PayU' && payment.payuTxnId === String(callback.txnid || '')).map(payment => ({ order, payment })))[0]
+    if (!match) return json(res, 200, { ok: true, ignored: true })
+    try { await reconcilePayuPayment(match.order, match.payment) }
+    catch (error) { return json(res, 503, { error: error.message || 'PayU status could not be reconciled yet. Please retry the webhook.' }) }
+    return json(res, 200, { ok: true })
+  }
+  if (req.method === 'POST' && url.pathname === '/api/webhooks/payu/refund') {
+    if (!PAYU_CONFIGURED) return json(res, 503, { error: 'PayU merchant credentials are not configured.' })
+    const rawBody = await readRawBody(req)
+    if (!rawBody) return json(res, 413, { error: 'PayU refund webhook is too large.' })
+    let event
+    try { event = String(req.headers['content-type'] || '').includes('application/json') ? JSON.parse(rawBody.toString('utf8')) : Object.fromEntries(new URLSearchParams(rawBody.toString('utf8'))) }
+    catch { return json(res, 400, { error: 'PayU refund webhook is invalid.' }) }
+    if (String(event.key || '') !== PAYU_MERCHANT_KEY || String(event.action || '').toLowerCase() !== 'refund' || !event.mihpayid || !event.token) return json(res, 401, { error: 'PayU refund webhook could not be matched to this merchant.' })
+    const match = orders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'PayU' && payment.payuPaymentId === String(event.mihpayid).trim() && (payment.refunds || []).some(refund => refund.token === String(event.token))).map(payment => ({ order, payment })))[0]
+    if (!match) return json(res, 200, { ok: true, ignored: true })
+    for (const refund of match.payment.refunds || []) if (refund.token === String(event.token)) refund.nextReconcileAt = ''
+    await reconcilePendingPayuRefunds()
+    return json(res, 200, { ok: true })
+  }
   if (req.method === 'POST' && url.pathname === '/api/webhooks/razorpay') {
     if (!RAZORPAY_WEBHOOK_SECRET) return json(res, 503, { error: 'Razorpay webhook secret is not configured on the server.' })
     const rawBody = await readRawBody(req)
@@ -2818,7 +3161,7 @@ const server = http.createServer(async (req, res) => {
     const clientOrders = profileId ? orders.filter(order => order.profileId === profileId) : []
     const profile = profileId ? [...profilesByGst.values()].find(item => item.id === profileId) || null : null
     const promoCode = isPromoCodeLive(paymentSettings.promoCode) ? paymentSettings.promoCode : null
-    return json(res, 200, { orders: clientOrders.map(clientOrderForDashboard), profile: dashboardProfile(profile), razorpayKeyId: RAZORPAY_CONFIGURED ? RAZORPAY_KEY_ID : '', cashfreeEnabled: CASHFREE_CONFIGURED, cashfreeEnvironment: CASHFREE_ENVIRONMENT, bankTransferDetails: paymentSettings.bankTransfer, promoCode, paymentCharges: getActivePaymentCharges() })
+    return json(res, 200, { orders: clientOrders.map(clientOrderForDashboard), profile: dashboardProfile(profile), razorpayKeyId: RAZORPAY_CONFIGURED ? RAZORPAY_KEY_ID : '', cashfreeEnabled: CASHFREE_CONFIGURED, cashfreeEnvironment: CASHFREE_ENVIRONMENT, payuEnabled: PAYU_CONFIGURED, bankTransferDetails: paymentSettings.bankTransfer, promoCode, paymentCharges: getActivePaymentCharges() })
   }
   if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/promo')) {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
@@ -2908,10 +3251,11 @@ const server = http.createServer(async (req, res) => {
     const profileId = clientSessions.get(token)
     const body = await readJson(req, res)
     if (!body) return
-    const provider = body.provider === 'Cashfree' ? 'Cashfree' : body.provider === 'Razorpay' ? 'Razorpay' : ''
-    if (!provider) return json(res, 400, { error: 'Choose Razorpay or Cashfree for a combined order payment.' })
+    const provider = ['Razorpay', 'Cashfree', 'PayU'].includes(body.provider) ? body.provider : ''
+    if (!provider) return json(res, 400, { error: 'Choose Razorpay, Cashfree, or PayU for a combined order payment.' })
     if (provider === 'Cashfree' && !CASHFREE_CONFIGURED) return json(res, 503, { error: 'Cashfree checkout is not configured on the server.' })
     if (provider === 'Razorpay' && !RAZORPAY_CONFIGURED) return json(res, 503, { error: 'Razorpay checkout is not configured on the server.' })
+    if (provider === 'PayU' && !PAYU_CONFIGURED) return json(res, 503, { error: 'PayU checkout is not configured on the server. Add PAYU_MERCHANT_KEY and PAYU_MERCHANT_SALT.' })
     const requestedIds = Array.isArray(body.orderIds) ? [...new Set(body.orderIds.map(value => String(value || '').trim()).filter(Boolean))] : []
     if (requestedIds.length < 2 || requestedIds.length > 100) return json(res, 400, { error: 'Select at least two orders, and no more than 100, to make a combined payment.' })
     const selectedOrders = requestedIds.map(id => orders.find(order => order.id === id && order.profileId === profileId))
@@ -2936,7 +3280,7 @@ const server = http.createServer(async (req, res) => {
     const requestHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim()
     const requestProtocol = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim()
     const publicUrl = PORTAL_PUBLIC_URL || `${requestProtocol}://${requestHost}`
-    if (!/^https:\/\//i.test(publicUrl) && provider === 'Cashfree') return json(res, 500, { error: 'Set PORTAL_PUBLIC_URL to the public HTTPS website address.' })
+    if (!/^https:\/\//i.test(publicUrl) && ['Cashfree', 'PayU'].includes(provider)) return json(res, 500, { error: 'Set PORTAL_PUBLIC_URL to the public HTTPS website address.' })
     try {
       let checkoutDetails
       if (provider === 'Razorpay') {
@@ -2949,7 +3293,7 @@ const server = http.createServer(async (req, res) => {
         } })
         if (!razorpayOrder.id || Number(razorpayOrder.amount) !== amountPaise || razorpayOrder.currency !== 'INR') throw new Error('Razorpay did not create a matching combined-payment order.')
         checkoutDetails = { keyId: RAZORPAY_KEY_ID, razorpayOrderId: String(razorpayOrder.id) }
-      } else {
+      } else if (provider === 'Cashfree') {
         const customerPhone = String(profile?.mobile || '').replace(/\D/g, '').slice(-10)
         if (!/^\d{10}$/.test(customerPhone)) return json(res, 400, { error: 'A valid registered 10-digit mobile number is required for Cashfree checkout.' })
         const cashfreeOrderId = `cfb_${randomUUID().replace(/-/g, '').slice(0, 24)}`
@@ -2971,6 +3315,10 @@ const server = http.createServer(async (req, res) => {
         } })
         if (!cashfreeOrder.payment_session_id || !cashfreeOrder.order_id) throw new Error('Cashfree did not return a valid combined payment session.')
         checkoutDetails = { cashfreeOrderId: String(cashfreeOrder.order_id), paymentSessionId: String(cashfreeOrder.payment_session_id), environment: CASHFREE_ENVIRONMENT }
+      } else {
+        const txnid = createPayuTxnId()
+        const checkout = payuCheckoutFields(profile, { txnid, amount: totalAmount, productinfo: `Gouri Agency combined payment ${batchId}`, referenceId: batchId })
+        checkoutDetails = { payuTxnId: txnid, paymentUrl: checkout.paymentUrl, payuFields: checkout.fields }
       }
       for (const [{ order, amount }, charges] of allocations.map((allocation, index) => [allocation, chargeAllocations[index]])) {
         const payment = {
@@ -2982,10 +3330,10 @@ const server = http.createServer(async (req, res) => {
           batchOrderIds: requestedIds,
           reference: `${provider} combined checkout started`,
           provider,
-          status: provider === 'Cashfree' ? 'Awaiting Cashfree payment' : 'Awaiting Razorpay payment',
+          status: `Awaiting ${provider} payment`,
           submittedAt: now,
           expiresAt,
-          ...(provider === 'Cashfree' ? { cashfreeOrderId: checkoutDetails.cashfreeOrderId, cashfreePaymentSessionId: checkoutDetails.paymentSessionId } : { razorpayOrderId: checkoutDetails.razorpayOrderId })
+          ...(provider === 'Cashfree' ? { cashfreeOrderId: checkoutDetails.cashfreeOrderId, cashfreePaymentSessionId: checkoutDetails.paymentSessionId } : provider === 'PayU' ? { payuTxnId: checkoutDetails.payuTxnId } : { razorpayOrderId: checkoutDetails.razorpayOrderId })
         }
         order.payments ||= []
         order.payments.unshift(payment)
@@ -3114,6 +3462,73 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { order: clientOrderForDashboard(order), payment, reconciliationStatus: result.status, refundSummary: result.refundSummary || '', emailStatus: payment.emailStatus || null })
     } catch (error) {
       return json(res, 502, { error: error.message || 'Could not reconcile this Cashfree payment.' })
+    }
+  }
+  if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/payu-checkout')) {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || !clientSessions.has(token)) return json(res, 401, { error: 'Client sign-in required.' })
+    if (!PAYU_CONFIGURED) return json(res, 503, { error: 'PayU checkout is not configured. Add PAYU_MERCHANT_KEY and PAYU_MERCHANT_SALT to the server environment.' })
+    const profileId = clientSessions.get(token)
+    const orderId = decodeURIComponent(url.pathname.slice('/api/client/orders/'.length, -'/payu-checkout'.length))
+    const order = orders.find(item => item.id === orderId && item.profileId === profileId)
+    if (!order) return json(res, 404, { error: 'Order not found in this customer profile.' })
+    if (order.status === 'Cancelled') return json(res, 409, { error: 'This order has been cancelled and cannot accept new payments.' })
+    const body = await readJson(req, res)
+    if (!body) return
+    const amount = Number(body.amount)
+    const availableDue = profileAvailableBalance(profileId)
+    if (!Number.isFinite(amount) || Math.round(amount * 100) < 100 || amount > availableDue + 0.001) return json(res, 400, { error: 'Enter a PayU payment amount of at least INR 1 and no more than this profile’s total outstanding balance.' })
+    const baseAmount = Math.round(amount * 100) / 100
+    const chargeBreakdown = calculatePaymentChargeBreakdown(baseAmount)
+    const chargeAmount = paymentChargeTotal(chargeBreakdown)
+    const transactionAmount = Math.round((baseAmount + chargeAmount) * 100) / 100
+    const profile = [...profilesByGst.values()].find(item => item.id === profileId)
+    const requestHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim()
+    const requestProtocol = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim()
+    const publicUrl = PORTAL_PUBLIC_URL || `${requestProtocol}://${requestHost}`
+    if (!/^https:\/\//i.test(publicUrl)) return json(res, 500, { error: 'Set PORTAL_PUBLIC_URL to the public HTTPS website address before enabling PayU.' })
+    try {
+      const paymentId = `PAY-${randomUUID().slice(0, 8).toUpperCase()}`
+      const txnid = createPayuTxnId()
+      const checkout = payuCheckoutFields(profile || order, { txnid, amount: transactionAmount, productinfo: `Gouri Agency order ${order.id}`, referenceId: order.id })
+      const payment = {
+        id: paymentId,
+        amount: baseAmount,
+        transactionAmount,
+        chargeAmount,
+        chargeBreakdown,
+        reference: 'PayU checkout started',
+        provider: 'PayU',
+        status: 'Awaiting PayU payment',
+        payuTxnId: txnid,
+        submittedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString()
+      }
+      order.payments ||= []
+      order.payments.unshift(payment)
+      persistPortalState()
+      return json(res, 201, { order: clientOrderForDashboard(order), payment, baseAmount, chargeAmount, transactionAmount, chargeBreakdown, paymentUrl: checkout.paymentUrl, payuFields: checkout.fields, environment: PAYU_ENVIRONMENT })
+    } catch (error) {
+      return json(res, 502, { error: error.message || 'Could not start PayU checkout.' })
+    }
+  }
+  if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/payu-reconcile')) {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || !clientSessions.has(token)) return json(res, 401, { error: 'Client sign-in required.' })
+    if (!PAYU_CONFIGURED) return json(res, 503, { error: 'PayU payment reconciliation is not configured.' })
+    const profileId = clientSessions.get(token)
+    const orderId = decodeURIComponent(url.pathname.slice('/api/client/orders/'.length, -'/payu-reconcile'.length))
+    const order = orders.find(item => item.id === orderId && item.profileId === profileId)
+    if (!order) return json(res, 404, { error: 'Order not found in this customer profile.' })
+    const body = await readJson(req, res)
+    if (!body) return
+    const payment = (order.payments || []).find(item => item.provider === 'PayU' && item.payuTxnId === String(body.txnid || '') && ['Awaiting PayU payment', 'PayU payment processing', 'Failed', 'Cancelled', 'Paid'].includes(item.status))
+    if (!payment) return json(res, 404, { error: 'PayU checkout record not found.' })
+    try {
+      const result = payment.status === 'Paid' ? { status: 'Paid', payment } : await reconcilePayuPayment(order, payment)
+      return json(res, 200, { order: clientOrderForDashboard(order), payment, reconciliationStatus: result.status, refundSummary: result.refundSummary || '', emailStatus: payment.emailStatus || null })
+    } catch (error) {
+      return json(res, 502, { error: error.message || 'Could not reconcile this PayU payment.' })
     }
   }
   if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/checkout')) {
@@ -3911,7 +4326,7 @@ const server = http.createServer(async (req, res) => {
       await markRazorpayRefundFailed(order, payment, error, { notify: true })
       return json(res, 502, { error: payment.refundFailureReason, order: orderForDashboard(order), payment })
     }
-    await emailPaymentStateChange(order, 'Refund retry submitted', [['Payment provider', gatewayDisplayName(payment)], ['Payment reference', payment.razorpayPaymentId || payment.cashfreePaymentId], ['Refund status', payment.refundStatus], ['Refund amount submitted', formatINR(retryAmount)], ['Refunded total to date', formatINR(payment.amountRefunded || 0)]], `The agency retried the ${gatewayDisplayName(payment)} refund for order ${order.id}. The updated status is listed below.`)
+    await emailPaymentStateChange(order, 'Refund retry submitted', [['Payment provider', gatewayDisplayName(payment)], ['Payment reference', payment.razorpayPaymentId || payment.cashfreePaymentId || payment.payuPaymentId || payment.payuTxnId], ['Refund status', payment.refundStatus], ['Refund amount submitted', formatINR(retryAmount)], ['Refunded total to date', formatINR(payment.amountRefunded || 0)]], `The agency retried the ${gatewayDisplayName(payment)} refund for order ${order.id}. The updated status is listed below.`)
     return json(res, 200, { order: orderForDashboard(order), payment })
   }
   if (req.method === 'PATCH' && url.pathname.startsWith('/api/orders/') && url.pathname.includes('/payments/')) {
@@ -3965,7 +4380,7 @@ const server = http.createServer(async (req, res) => {
     if (hasStatus && body.status === 'Rejected') {
       const hasUnresolvedPayment = Number(order.amountPaid || 0) > 0 || (order.payments || []).some(payment =>
         ['Paid', 'Verified', 'Pending verification'].includes(payment.status) ||
-        (['Awaiting Razorpay payment', 'Awaiting Cashfree payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())
+        (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())
       )
       if (hasUnresolvedPayment) return json(res, 409, { error: 'This order has payment activity. Resolve or reconcile its payments before rejecting and deleting the order.' })
       const profile = [...profilesByGst.values()].find(item => item.id === order.profileId)
@@ -4311,7 +4726,7 @@ const emailSweep = setInterval(() => { processEmailOutbox().catch(() => {}) }, 1
 emailSweep.unref()
 let razorpayReconciliationInProgress = false
 async function runRazorpayReconciliationSweep() {
-  if ((!RAZORPAY_CONFIGURED && !CASHFREE_CONFIGURED) || razorpayReconciliationInProgress) return
+  if ((!RAZORPAY_CONFIGURED && !CASHFREE_CONFIGURED && !PAYU_CONFIGURED) || razorpayReconciliationInProgress) return
   razorpayReconciliationInProgress = true
   try {
     await refreshPortalStateFromAtlas()
@@ -4319,6 +4734,8 @@ async function runRazorpayReconciliationSweep() {
     await reconcilePendingRazorpayRefunds()
     await reconcilePendingCashfreePayments()
     await reconcilePendingCashfreeRefunds()
+    await reconcilePendingPayuPayments()
+    await reconcilePendingPayuRefunds()
   } catch (error) {
     console.error('Could not refresh payment reconciliation data:', error.message)
   } finally {
