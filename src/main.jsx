@@ -637,64 +637,73 @@ function HomeImageSlider() {
 }
 
 function HomeScreenInstallButton() {
-  const [installPrompt, setInstallPrompt] = useState(null)
+  const [installPrompt, setInstallPrompt] = useState(() => window.__gouriAgencyInstallPrompt || null)
   const [installed, setInstalled] = useState(false)
   const [showInstructions, setShowInstructions] = useState(false)
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
-  const [isSamsungInternet, setIsSamsungInternet] = useState(false)
+  const [installHelp, setInstallHelp] = useState('')
 
   useEffect(() => {
-    const samsungInternet = /SamsungBrowser/i.test(window.navigator.userAgent)
-    setIsSamsungInternet(samsungInternet)
     const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
     setInstalled(Boolean(standalone))
     const captureInstallPrompt = event => {
       event.preventDefault()
+      window.__gouriAgencyInstallPrompt = event
       setInstallPrompt(event)
     }
-    const markInstalled = () => { setInstalled(true); setInstallPrompt(null); setShowInstructions(false) }
+    const syncInstallPrompt = () => setInstallPrompt(window.__gouriAgencyInstallPrompt || null)
+    const markInstalled = () => { window.__gouriAgencyInstallPrompt = null; setInstalled(true); setInstallPrompt(null); setShowInstructions(false) }
     window.addEventListener('beforeinstallprompt', captureInstallPrompt)
     window.addEventListener('appinstalled', markInstalled)
+    window.addEventListener('gouriagencyinstallavailable', syncInstallPrompt)
+    window.addEventListener('gouriagencyappinstalled', markInstalled)
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       navigator.serviceWorker.register('/sw.js').catch(() => {})
     }
     return () => {
       window.removeEventListener('beforeinstallprompt', captureInstallPrompt)
       window.removeEventListener('appinstalled', markInstalled)
+      window.removeEventListener('gouriagencyinstallavailable', syncInstallPrompt)
+      window.removeEventListener('gouriagencyappinstalled', markInstalled)
     }
   }, [])
 
   if (installed) return null
   const continueInstall = async () => {
     setDisclaimerOpen(false)
-    if (isSamsungInternet) {
-      setInstallPrompt(null)
-      setShowInstructions(true)
-      return
-    }
+    const ua = window.navigator.userAgent || ''
+    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    const isAndroid = /Android/i.test(ua)
+    const isSamsungInternet = /SamsungBrowser/i.test(ua)
+    const isFirefox = /Firefox\/|FxiOS/i.test(ua)
+    const fallbackHelp = isIOS
+      ? 'In Safari, tap Share, choose “Add to Home Screen,” then tap Add. If you are using another iPhone browser, open this page in Safari first.'
+      : isSamsungInternet
+        ? 'Open the browser menu, choose “Add page to,” then “Home screen.” If that option is unavailable, open this page in Chrome and choose “Install app” from its menu.'
+        : isAndroid
+          ? 'Open the browser menu (⋮) and choose “Install app” or “Add to Home screen.” If neither option appears, open this page in Chrome and try again.'
+          : isFirefox
+            ? 'This browser does not offer an app-install prompt. Open this page in Chrome or Microsoft Edge and choose “Install Gouri Agency” from the browser menu.'
+            : 'Open this page in Chrome or Microsoft Edge, then choose “Install Gouri Agency” from the browser menu or the install icon in the address bar.'
+    setInstallHelp(fallbackHelp)
     if (!installPrompt) { setShowInstructions(true); return }
     try {
       await installPrompt.prompt()
       const choice = await installPrompt.userChoice
       if (choice?.outcome === 'accepted') setInstalled(true)
+      else setShowInstructions(true)
     } catch {
       setShowInstructions(true)
     } finally {
+      window.__gouriAgencyInstallPrompt = null
       setInstallPrompt(null)
     }
   }
-  const openInChrome = () => {
-    const target = new URL(window.location.href)
-    const fallback = encodeURIComponent(target.href)
-    const intent = `intent://${target.host}${target.pathname}${target.search}${target.hash}#Intent;scheme=${target.protocol.slice(0, -1)};package=com.android.chrome;S.browser_fallback_url=${fallback};end`
-    window.location.assign(intent)
-  }
 
   return <div className="home-install-action">
-    <button className="button outline" type="button" onClick={() => setDisclaimerOpen(true)}><ArrowDown size={15}/>{installPrompt ? 'Install Gouri Agency app' : 'Add Gouri Agency to home screen'}</button>
+    <button className="button outline" type="button" onClick={() => setDisclaimerOpen(true)}><ArrowDown size={15}/>{installPrompt ? 'Install Gouri Agency app' : 'Download / install Gouri Agency app'}</button>
     {showInstructions && <div className="home-install-help" role="status">
-      <p>{isSamsungInternet ? 'Samsung Internet is triggering an outdated-Android warning for its generated app. Open this website in Google Chrome and install it there. If Chrome shows the same warning, cancel the install.' : 'Android: open this website in Chrome, then choose “Install app” or “Add to Home screen.” iPhone: in Safari, tap Share, then “Add to Home Screen.”'}</p>
-      {isSamsungInternet && <button type="button" className="button dark" onClick={openInChrome}>Open this site in Chrome <ArrowUpRight size={14}/></button>}
+      <p>{installHelp || 'Your browser does not support automatic app installation. Use the browser menu to add Gouri Agency to your home screen.'}</p>
     </div>}
     {disclaimerOpen && <div className="home-install-disclaimer-backdrop">
       <section className="home-install-disclaimer" role="dialog" aria-modal="true" aria-labelledby="home-install-title" aria-describedby="home-install-copy">

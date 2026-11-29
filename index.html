@@ -18,6 +18,20 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (() => {
+        window.__gouriAgencyInstallPrompt = null
+        window.addEventListener('beforeinstallprompt', event => {
+          event.preventDefault()
+          window.__gouriAgencyInstallPrompt = event
+          window.dispatchEvent(new Event('gouriagencyinstallavailable'))
+        })
+        window.addEventListener('appinstalled', () => {
+          window.__gouriAgencyInstallPrompt = null
+          window.dispatchEvent(new Event('gouriagencyappinstalled'))
+        })
+      })()
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
