@@ -1502,3 +1502,92 @@ p{line-height:1.7}
 @media(max-width:700px){.dashboard .admin-customer-details>summary{min-height:88px;padding:15px}.dashboard .admin-customer-summary .profile-avatar{width:52px;height:52px;flex-basis:52px}.dashboard .admin-profile-expand{padding:7px 8px}.dashboard .profile-heading{align-items:flex-start;padding:18px 15px}.dashboard .profile-heading .profile-avatar{width:56px;height:56px;flex-basis:56px}.dashboard .profile-info>strong{font-size:20px}.dashboard .client-profile-readonly{padding:17px 15px}.dashboard .client-profile-edit-mode{padding:14px}.dashboard .profile-archive-action{justify-content:flex-start;padding:0 14px 14px}}
 @media(max-width:480px){.dashboard .admin-customer-details>summary{gap:10px}.dashboard .admin-customer-overview strong{font-size:15px}.dashboard .admin-profile-expand{font-size:0}.dashboard .admin-profile-expand svg{width:17px;height:17px}.dashboard .profile-heading{gap:12px}.dashboard .profile-heading .profile-avatar{width:46px;height:46px;flex-basis:46px}.dashboard .profile-info>strong{font-size:18px}.dashboard .profile-info>span,.dashboard .profile-info>small{font-size:10px}.dashboard .profile-editor .file-upload-grid,.dashboard .profile-editor .admin-profile-upload{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.dashboard .profile-card,.dashboard .admin-customer-details>summary,.dashboard .profile-avatar img,.dashboard .admin-profile-expand,.dashboard .profile-info .document-actions button,.dashboard .profile-info .document-actions a,.dashboard .client-profile-masked-grid>div,.dashboard .profile-editor .file-upload{transition:none!important;animation:none!important}.dashboard .profile-card:hover,.dashboard .client-profile-masked-grid>div:hover{transform:none}}
+
+/* Shared finishing details for every client and admin workspace tab. */
+.dashboard .dashboard-tab-panel>.dash-panel,.dashboard .dashboard-tab-panel>.communications-panel,.dashboard .dashboard-tab-panel>.sales-analysis-panel{animation:dashboard-enter .42s ease both}
+.dashboard .panel-heading{padding:23px 25px;border-bottom:1px solid #e3ebe2;background:radial-gradient(ellipse at 0% 0%,#e4f1da58,transparent 44%),linear-gradient(120deg,#fbfdfa,#f7faf6)}
+.dashboard .panel-heading h2{color:#21392d;letter-spacing:-.35px}
+.dashboard .panel-heading p{max-width:680px;color:#738177;line-height:1.65}
+.dashboard .panel-heading>svg,.dashboard .panel-heading-actions>svg{color:#74916e;filter:drop-shadow(0 0 7px #a6d77755)}
+.dashboard .count-pill{border:1px solid #d8e7d4;border-radius:20px;background:#f2f8ee;color:#47684a}
+.dashboard .admin-notice{border-radius:9px;box-shadow:0 4px 12px #99483b0c}
+.dashboard .profile-search-toolbar,.dashboard .profile-order-search{border-color:#e3ebe2;background:linear-gradient(110deg,#f7faf6,#f2f7f0)}
+.dashboard .profile-search-field{color:#4b6151}
+.dashboard .profile-search-field input,.dashboard .sales-analysis-filters select,.dashboard .sales-analysis-filters input[type=date]{border-radius:8px;transition:border-color .2s,box-shadow .2s}
+.dashboard .profile-search-field input:focus{border-color:#8fbd6c;box-shadow:0 0 0 3px #a8d9792a,0 0 12px #9bd66a16}
+.dashboard .admin-global-order{border-color:#dce7da;border-radius:11px;background:linear-gradient(125deg,#fff,#f9fbf8);box-shadow:0 6px 18px #243c2a09;transition:transform .2s,border-color .2s,box-shadow .2s}
+.dashboard .admin-global-order:hover{transform:translateY(-2px);border-color:#aecb9c;box-shadow:0 10px 23px #243c2a12}
+.dashboard .admin-global-order-heading>div strong,.dashboard .client-payment-heading strong{color:#203b2e}
+.dashboard .admin-global-order-items span{border-color:#dce8d9;border-radius:20px;background:#f4f8f1;color:#4c6752}
+.dashboard .admin-global-order-balance{border-top-color:#e3ebe1}
+.dashboard .admin-global-order-balance strong{color:#325a3e}
+.dashboard .client-payment-list{gap:12px;padding:18px 20px 21px}
+.dashboard .client-payment-order{border:1px solid #dce6d9;border-radius:12px;background:linear-gradient(135deg,#fff,#f8fbf7);box-shadow:0 7px 19px #1d39240b;transition:transform .2s,border-color .2s,box-shadow .2s}
+.dashboard .client-payment-order:hover{transform:translateY(-2px);border-color:#aacb96;box-shadow:0 11px 24px #1d392415}
+.dashboard .client-payment-heading>span{color:#365f40}
+.dashboard .client-payment-summary{color:#687a6c}
+.dashboard .client-pay-area,.dashboard .admin-payment-controls{border-color:#dce8d9;border-radius:10px;background:linear-gradient(130deg,#f6faf4,#eef5ec)}
+.dashboard .payment-record{border-top-color:#e3ebe1}
+.dashboard .client-payment-history>strong,.dashboard .payment-history>strong{color:#42604a}
+.dashboard .payment-message{padding:8px 10px;border:1px solid #d9e9d2;border-radius:7px;background:#f2f8ee;color:#45694b}
+.dashboard .payment-message.error{border-color:#efd2cd;background:#fff5f3;color:#9a5144}
+.dashboard .client-payment-batch{border-color:#d8e6d5;border-radius:13px;background:radial-gradient(ellipse at 100% 0%,#dff2d561,transparent 38%),linear-gradient(135deg,#f7faf5,#fff);box-shadow:0 9px 22px #23402c0c}
+.dashboard .client-payment-batch-orders{overflow:hidden;border-color:#dce7d9;border-radius:9px;box-shadow:0 3px 10px #1b382407}
+.dashboard .client-payment-batch-order{transition:background .18s}
+.dashboard .client-payment-batch-order:hover{background:#f2f8ef}
+.dashboard .client-payment-batch-order:last-child{border-bottom:0}
+.dashboard .client-transaction-list{padding-top:4px;padding-bottom:4px}
+.dashboard .client-transaction-row{margin:0 18px;padding:17px 4px;border-bottom-color:#e3ebe2}
+.dashboard .client-transaction-row:hover{background:linear-gradient(90deg,transparent,#f5f9f3 15%,#f5f9f3 85%,transparent)}
+.dashboard .client-transaction-title>strong{color:#243d30}
+.dashboard .client-transaction-status{border:1px solid #e0e7de}
+.dashboard .client-transaction-status.status-processed,.dashboard .client-transaction-status.status-partially-refunded{border-color:#d0e4c9;background:#eff7eb;color:#416c46}
+.dashboard .client-transaction-status.status-failed,.dashboard .client-transaction-status.status-rejected{border-color:#efd4cf;background:#fff3f1;color:#984c42}
+.dashboard .client-transaction-status.status-pending,.dashboard .client-transaction-status.status-initiating{border-color:#eadfbf;background:#fff8e8;color:#80652a}
+.dashboard .statement-download{border-color:#dce7da;border-radius:11px;background:linear-gradient(130deg,#f6faf4,#fff)}
+.dashboard .statement-download-heading strong{color:#263d30}
+.dashboard .statement-controls select,.dashboard .statement-controls input{border-color:#d8e4d6;border-radius:7px;background:#fff}
+.dashboard .statement-controls select:focus,.dashboard .statement-controls input:focus{outline:0;border-color:#8fbd6c;box-shadow:0 0 0 3px #a8d9792a}
+.dashboard .statement-download-message.success{padding:8px 10px;border:1px solid #d9e9d2;border-radius:7px;background:#f2f8ee;color:#45694b}
+.dashboard .communications-panel{gap:15px}
+.dashboard .communication-client-picker,.dashboard .communication-compose,.dashboard .communication-thread{border-color:#dce6da;border-radius:12px;background:linear-gradient(145deg,#fff,#f8fbf7);box-shadow:0 7px 18px #1b38240a}
+.dashboard .communication-client-result{border-color:#e0e9de;border-radius:8px;transition:transform .18s,border-color .18s,background .18s}
+.dashboard .communication-client-result:hover,.dashboard .communication-client-result.selected{transform:translateY(-1px);border-color:#a4c88d;background:#f1f8ed}
+.dashboard .communication-selected-client{border:1px solid #dbe8d7;background:#f2f7ef}
+.dashboard .communication-message{border-color:#e0e8de;border-radius:11px;background:#f8fbf7;box-shadow:0 4px 13px #19362208}
+.dashboard .communication-message.own-message{border-color:#cfe4c7;background:linear-gradient(135deg,#f0f8eb,#f8fbf5)}
+.dashboard .communication-message h3{color:#263d30}
+.dashboard .communication-attachment{border-color:#dce8d8;border-radius:8px;background:#f7faf5;transition:border-color .2s,background .2s}
+.dashboard .communication-attachment:hover{border-color:#a4c98c;background:#eef6e9}
+.dashboard .bank-settings-panel,.dashboard .promo-code-settings-panel,.dashboard .home-slider-settings,.dashboard .email-delivery-settings,.dashboard .admin-access-settings,.dashboard .order-intake-settings,.dashboard .due-reminder-settings,.dashboard .payment-charge-settings{overflow:hidden;border:1px solid #dce7da;border-radius:13px;background:linear-gradient(145deg,#fff,#f8fbf7);box-shadow:0 9px 23px #1b38240a}
+.dashboard .bank-settings-form,.dashboard .email-delivery-form,.dashboard .admin-access-form,.dashboard .home-slider-settings-form,.dashboard .due-reminder-form,.dashboard .payment-charge-form{padding:22px 24px 24px}
+.dashboard .bank-settings-grid input,.dashboard .bank-settings-grid textarea,.dashboard .email-delivery-grid input,.dashboard .email-delivery-grid textarea,.dashboard .admin-access-grid input,.dashboard .home-slider-interval-field input,.dashboard .payment-charge-row input,.dashboard .payment-charge-row select{border-color:#d8e4d6;border-radius:7px;background:#fcfdfb;transition:border-color .2s,box-shadow .2s}
+.dashboard .bank-settings-grid input:focus,.dashboard .bank-settings-grid textarea:focus,.dashboard .email-delivery-grid input:focus,.dashboard .email-delivery-grid textarea:focus,.dashboard .admin-access-grid input:focus,.dashboard .home-slider-interval-field input:focus,.dashboard .payment-charge-row input:focus,.dashboard .payment-charge-row select:focus{outline:0;border-color:#8fbd6c;box-shadow:0 0 0 3px #a8d9792a}
+.dashboard .due-reminder-toggle-row,.dashboard .admin-notice-schedule-toggle{border-color:#dce7d9;border-radius:9px;background:#fbfdfa;transition:border-color .2s,box-shadow .2s}
+.dashboard .due-reminder-toggle-row:hover,.dashboard .admin-notice-schedule-toggle:hover{border-color:#a6c891;box-shadow:0 0 13px #a8d9791a}
+.dashboard .admin-notice-form{border-color:#dce7da;border-radius:12px;background:linear-gradient(135deg,#f8fbf7,#f2f7f0)}
+.dashboard .admin-notice-form textarea,.dashboard .admin-notice-form input,.dashboard .admin-notice-form select{border-color:#d8e4d6;border-radius:7px}
+.dashboard .admin-notice-form textarea:focus,.dashboard .admin-notice-form input:focus,.dashboard .admin-notice-form select:focus{outline:0;border-color:#8fbd6c;box-shadow:0 0 0 3px #a8d9792a}
+.dashboard .admin-notice-row{border-color:#dce6da;border-radius:10px;background:linear-gradient(125deg,#fff,#f9fbf8);transition:transform .18s,border-color .18s,box-shadow .18s}
+.dashboard .admin-notice-row:hover{transform:translateY(-1px);border-color:#a9ca96;box-shadow:0 6px 15px #1b382410}
+.dashboard .trash-bin-list>article,.dashboard .admin-client-due-row{border-color:#e0e9de}
+.dashboard .trash-bin-panel>.panel-heading{background:linear-gradient(120deg,#fff9f8,#fbf7f6)}
+.dashboard .profile-order{border-color:#dce7d9;border-radius:11px;background:linear-gradient(135deg,#fff,#f9fbf8);box-shadow:0 5px 14px #1b382408}
+.dashboard .admin-order-items-table{border-color:#dce7d9;border-radius:8px}
+.dashboard .admin-order-items-header{background:#eff6ec;color:#48634b}
+.dashboard .order-status-badge{box-shadow:0 2px 7px #233d2c0a}
+.dashboard .profile-admin-actions{border-top:1px solid #e2eae0}
+.dashboard .account-delete-box{border-radius:10px;box-shadow:0 5px 15px #793b2d0a}
+.dashboard .payment-charge-table{border-color:#dce7d9;border-radius:10px}
+.dashboard .payment-charge-table-head{background:#eff5ed;color:#526850}
+.dashboard .payment-charge-row{border-top-color:#e4ece2}
+.dashboard .payment-charge-help,.dashboard .client-charge-summary{border-color:#dce8d9;border-radius:9px;background:linear-gradient(120deg,#f4f9f1,#fbfdfa)}
+.dashboard .home-slider-slot{border-color:#dce7da;border-radius:9px;background:#fbfdfa}
+.dashboard .home-slider-slot-preview{border-radius:7px;background:linear-gradient(140deg,#edf4e9,#dce9d6)}
+.dashboard .home-slider-file-label{border-color:#d1e0cc;border-radius:7px;background:#f5faf2;color:#47644a;transition:border-color .2s,box-shadow .2s}
+.dashboard .home-slider-file-label:hover{border-color:#97c47a;background:#edf7e8;box-shadow:0 0 12px #a8d97926}
+.dashboard .dashboard-tab-panel input:not([type=checkbox]):not([type=radio]):not([type=file]):focus,.dashboard .dashboard-tab-panel textarea:focus,.dashboard .dashboard-tab-panel select:focus{outline-color:#8fbd6c}
+.dashboard .dashboard-tab-panel .button{transition:transform .2s,border-color .2s,background .2s,box-shadow .2s}
+.dashboard .empty-state{border-color:#dce7da;border-radius:12px;background:radial-gradient(ellipse at 50% 0%,#e5f2dc66,transparent 55%),#fbfdfa}
+@media(max-width:700px){.dashboard .panel-heading{padding:18px 16px}.dashboard .bank-settings-form,.dashboard .email-delivery-form,.dashboard .admin-access-form,.dashboard .home-slider-settings-form,.dashboard .due-reminder-form,.dashboard .payment-charge-form{padding:16px}.dashboard .client-payment-list{padding:14px}.dashboard .client-transaction-row{margin:0 12px}.dashboard .communication-client-picker,.dashboard .communication-compose,.dashboard .communication-thread{padding:15px}.dashboard .admin-global-orders{padding:0 13px 15px}}
+@media(prefers-reduced-motion:reduce){.dashboard .admin-global-order,.dashboard .client-payment-order,.dashboard .communication-client-result,.dashboard .admin-notice-row,.dashboard .home-slider-file-label{animation:none!important;transition:none!important}.dashboard .admin-global-order:hover,.dashboard .client-payment-order:hover,.dashboard .communication-client-result:hover,.dashboard .admin-notice-row:hover{transform:none}}
