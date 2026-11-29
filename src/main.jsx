@@ -641,8 +641,11 @@ function HomeScreenInstallButton() {
   const [installed, setInstalled] = useState(false)
   const [showInstructions, setShowInstructions] = useState(false)
   const [disclaimerOpen, setDisclaimerOpen] = useState(false)
+  const [isSamsungInternet, setIsSamsungInternet] = useState(false)
 
   useEffect(() => {
+    const samsungInternet = /SamsungBrowser/i.test(window.navigator.userAgent)
+    setIsSamsungInternet(samsungInternet)
     const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
     setInstalled(Boolean(standalone))
     const captureInstallPrompt = event => {
@@ -664,6 +667,11 @@ function HomeScreenInstallButton() {
   if (installed) return null
   const continueInstall = async () => {
     setDisclaimerOpen(false)
+    if (isSamsungInternet) {
+      setInstallPrompt(null)
+      setShowInstructions(true)
+      return
+    }
     if (!installPrompt) { setShowInstructions(true); return }
     try {
       await installPrompt.prompt()
@@ -675,10 +683,19 @@ function HomeScreenInstallButton() {
       setInstallPrompt(null)
     }
   }
+  const openInChrome = () => {
+    const target = new URL(window.location.href)
+    const fallback = encodeURIComponent(target.href)
+    const intent = `intent://${target.host}${target.pathname}${target.search}${target.hash}#Intent;scheme=${target.protocol.slice(0, -1)};package=com.android.chrome;S.browser_fallback_url=${fallback};end`
+    window.location.assign(intent)
+  }
 
   return <div className="home-install-action">
     <button className="button outline" type="button" onClick={() => setDisclaimerOpen(true)}><ArrowDown size={15}/>{installPrompt ? 'Install Gouri Agency app' : 'Add Gouri Agency to home screen'}</button>
-    {showInstructions && <p className="home-install-help" role="status">Android: open the browser menu and choose “Install app” or “Add to Home screen.” iPhone: in Safari, tap Share, then “Add to Home Screen.”</p>}
+    {showInstructions && <div className="home-install-help" role="status">
+      <p>{isSamsungInternet ? 'Samsung Internet is triggering an outdated-Android warning for its generated app. Open this website in Google Chrome and install it there. If Chrome shows the same warning, cancel the install.' : 'Android: open this website in Chrome, then choose “Install app” or “Add to Home screen.” iPhone: in Safari, tap Share, then “Add to Home Screen.”'}</p>
+      {isSamsungInternet && <button type="button" className="button dark" onClick={openInChrome}>Open this site in Chrome <ArrowUpRight size={14}/></button>}
+    </div>}
     {disclaimerOpen && <div className="home-install-disclaimer-backdrop">
       <section className="home-install-disclaimer" role="dialog" aria-modal="true" aria-labelledby="home-install-title" aria-describedby="home-install-copy">
         <div className="eyebrow"><span className="live-dot"/> GOURI AGENCY APP</div>
