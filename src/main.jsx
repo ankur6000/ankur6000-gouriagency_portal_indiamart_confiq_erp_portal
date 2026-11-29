@@ -2590,6 +2590,39 @@ function OrderRequestDisclaimer({ onAgree, onDisagree }) {
   </div>
 }
 
+function getClientTransactionProgress({ order, payment, refund, isRefunds }) {
+  const events = []
+  const add = (title, detail, at, state = 'complete') => {
+    if (at && !Number.isFinite(Date.parse(at))) at = ''
+    events.push({ title, detail, at, state })
+  }
+  if (!isRefunds) {
+    const attemptedAt = payment.submittedAt || payment.createdAt || payment.paidAt
+    const failedAt = payment.failedAt || payment.reviewedAt || payment.updatedAt || attemptedAt
+    if (attemptedAt) add('Payment attempt', `${payment.provider || payment.originalProvider || 'Payment gateway'} checkout was submitted.`, attemptedAt)
+    const rejected = String(payment.status || '').toLowerCase() === 'rejected'
+    add(rejected ? 'Marked not received' : 'Payment failed', payment.failureReason || (rejected ? 'The agency could not confirm receipt of this payment.' : 'The payment provider did not complete this transaction.'), failedAt, 'current')
+    return events
+  }
+
+  const status = String(refund?.status || payment.refundStatus || 'pending').toLowerCase()
+  const provider = payment.originalProvider || payment.provider || 'Payment provider'
+  const amount = refund?.amount ?? payment.amountRefunded ?? payment.amount ?? 0
+  const requestedAt = refund?.createdAt || refund?.initiatedAt || payment.refundRequestedAt || payment.refundInitiatedAt || payment.cancelledAt || order.cancelledAt || payment.paidAt || payment.submittedAt
+  const updatedAt = refund?.processedAt || refund?.updatedAt || payment.refundUpdatedAt || payment.updatedAt || requestedAt
+  if (requestedAt) add('Refund requested', `${formatMoney(amount)} refund submitted via ${provider}.`, requestedAt)
+  const stage = {
+    initiating: ['Refund request submitted', 'The refund request is being sent to the payment provider.'],
+    pending: ['Refund processing', 'The payment provider is processing the refund.'],
+    processed: ['Refund processed', 'The payment provider marked this refund as processed.'],
+    partially_refunded: ['Partially refunded', 'A partial refund has been processed.'],
+    failed: ['Refund failed', refund?.failureReason || refund?.reason || payment.refundFailureReason || 'The refund could not be completed and needs review.'],
+    manual_review: ['Agency review required', refund?.reason || payment.refundFailureReason || 'The agency needs to review this refund.']
+  }[status] || ['Refund status updated', `Current refund status: ${status.replaceAll('_', ' ')}.`]
+  add(stage[0], stage[1], updatedAt, 'current')
+  return events
+}
+
 function ClientTransactionsTab({ orders, kind }) {
   const isRefunds = kind === 'refunds'
   const seenTransactions = new Set()
@@ -2635,6 +2668,7 @@ function ClientTransactionsTab({ orders, kind }) {
         ? ({ initiating: 'Starting refund', pending: 'Refund processing', processed: 'Refunded', partially_refunded: 'Partially refunded', failed: 'Refund failed', manual_review: 'Agency review required' }[status] || status)
         : paymentStatusLabel(payment)
       const reason = isRefunds ? refund?.reason || refund?.failureReason || payment.refundFailureReason : payment.failureReason
+      const progress = getClientTransactionProgress({ order, payment, refund, isRefunds })
       return <article className="client-transaction-row" key={`${order.id}-${payment.id}-${isRefunds ? reference : 'failed'}-${index}`}>
         <div className="client-transaction-main"><div className="client-transaction-title"><strong>{payment.batchId && payment.batchOrderIds?.length > 1 ? payment.batchOrderIds.join(', ') : order.id}</strong><span className={`client-transaction-status status-${status.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{statusLabel}</span></div>
           <small>{payment.provider || payment.originalProvider || 'Payment gateway'} · {isRefunds ? `Refund ${reference}` : `Payment ${reference}`}</small>
@@ -2643,6 +2677,10 @@ function ClientTransactionsTab({ orders, kind }) {
           {isRefunds && refund?.arn && <small>Refund ARN: {refund.arn}</small>}
         </div>
         <strong className="client-transaction-amount">{formatMoney(amount)}</strong>
+        <section className={`client-transaction-progress ${isRefunds ? 'refund-progress' : 'failed-progress'} status-${status.toLowerCase().replace(/[^a-z]+/g, '-')}`} aria-label={`${isRefunds ? 'Refund' : 'Payment'} progress for order ${order.id}`}>
+          <div className="client-transaction-progress-heading"><span>{isRefunds ? 'Refund progress' : 'Payment progress'}</span><small>{progress.length} update{progress.length === 1 ? '' : 's'}</small></div>
+          <ol>{progress.map((event, eventIndex) => <li className={`${event.state === 'current' ? 'is-current' : 'is-complete'}${eventIndex === progress.length - 1 ? ' is-latest' : ''}`} key={`${event.title}-${eventIndex}`}><span className="client-transaction-progress-dot"/><div><b>{event.title}</b><small>{event.detail}</small>{event.at && <time dateTime={event.at}>{formatTimestamp(event.at)} IST</time>}</div></li>)}</ol>
+        </section>
       </article>
     })}</div> : <div className="empty-state"><div className="empty-icon"><Package size={19}/></div><h3>{isRefunds ? 'No refunds recorded.' : 'No failed transactions.'}</h3><p>{isRefunds ? 'Any refund updates for your payments will appear here.' : 'Unsuccessful payment attempts will appear here. They are excluded from your statement and ledger PDFs.'}</p></div>}
   </section>

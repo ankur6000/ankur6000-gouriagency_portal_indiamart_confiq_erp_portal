@@ -1623,3 +1623,37 @@ p{line-height:1.7}
 @media(max-width:700px){.dashboard .profile-heading{gap:16px;padding:19px 16px}.dashboard .admin-profile-identity{gap:13px}.dashboard .admin-profile-identity .profile-avatar{width:60px;height:60px;flex-basis:60px}.dashboard .admin-profile-identity .profile-info>strong{font-size:21px}.dashboard .admin-profile-facts>div{min-height:66px;padding:11px 12px}}
 @media(max-width:480px){.dashboard .admin-profile-facts{grid-template-columns:1fr}.dashboard .admin-profile-facts>div.admin-profile-fact-wide{grid-column:auto}.dashboard .admin-profile-identity{align-items:flex-start}.dashboard .admin-profile-identity .profile-avatar{width:50px;height:50px;flex-basis:50px}.dashboard .admin-profile-identity .profile-info>strong{font-size:19px}.dashboard .admin-profile-identity-badges>span{font-size:8px}.dashboard .admin-profile-documents .document-actions button,.dashboard .admin-profile-documents .document-actions a{min-height:32px;padding:5px 9px}}
 @media(prefers-reduced-motion:reduce){.dashboard .admin-profile-facts>div,.dashboard .admin-profile-documents .document-actions button,.dashboard .admin-profile-documents .document-actions a{transition:none!important}.dashboard .admin-profile-facts>div:hover,.dashboard .admin-profile-documents .document-actions button:hover,.dashboard .admin-profile-documents .document-actions a:hover{transform:none}}
+
+/* Per-transaction progress timelines in the failed-payment and refund tabs. */
+.dashboard .client-transaction-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px 18px;margin:0 18px;padding:18px 3px;border-bottom-color:#e2ebe0}
+.dashboard .client-transaction-main{gap:7px}
+.dashboard .client-transaction-title>strong{font-size:13px;letter-spacing:.015em}
+.dashboard .client-transaction-amount{padding-top:2px;color:#304c3a;font-size:15px}
+.dashboard .client-transaction-progress{grid-column:1/-1;min-width:0;margin:2px 0 3px;padding:14px 16px 7px;border:1px solid #e1e9df;border-radius:10px;background:linear-gradient(135deg,#fbfdfa,#f5f8f3)}
+.dashboard .client-transaction-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;padding-bottom:9px;border-bottom:1px solid #e7ede5}
+.dashboard .client-transaction-progress-heading>span{color:#405b47;font-size:9px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.dashboard .client-transaction-progress-heading>small{color:#849087;font-size:8px}
+.dashboard .client-transaction-progress ol{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.dashboard .client-transaction-progress li{position:relative;display:grid;grid-template-columns:15px minmax(0,1fr);gap:10px;min-height:53px;padding:0 0 13px}
+.dashboard .client-transaction-progress li:last-child{min-height:42px;padding-bottom:2px}
+.dashboard .client-transaction-progress li:not(:last-child):before{position:absolute;top:11px;bottom:0;left:6px;width:2px;border-radius:2px;background:#dce6d9;content:""}
+.dashboard .client-transaction-progress li.is-complete:not(:last-child):before{background:linear-gradient(#8dbd72,#c5d8bc)}
+.dashboard .client-transaction-progress-dot{position:relative;z-index:1;width:13px;height:13px;margin-top:1px;border:2px solid #9abc83;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #9abc8316}
+.dashboard .client-transaction-progress li.is-complete .client-transaction-progress-dot{border-color:#6fa56a;background:#eaf5e5}
+.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{border-color:#7eaa61;background:#c9f187;box-shadow:0 0 0 4px #a8d9792b,0 0 12px #9cda6c8a}
+.dashboard .client-transaction-progress li>div{display:grid;min-width:0;gap:3px;padding-bottom:2px}
+.dashboard .client-transaction-progress li b{color:#33483a;font-size:9px;font-weight:800;letter-spacing:.035em;text-transform:uppercase}
+.dashboard .client-transaction-progress li small{color:#6e7d71;font-size:9px;line-height:1.5;overflow-wrap:anywhere}
+.dashboard .client-transaction-progress li time{color:#89938b;font-size:8px;line-height:1.4}
+.dashboard .failed-progress .client-transaction-progress-dot{border-color:#c77c72}
+.dashboard .failed-progress li.is-current .client-transaction-progress-dot,.dashboard .failed-progress li.is-complete .client-transaction-progress-dot{border-color:#bd6258;background:#fff0ed;box-shadow:0 0 0 3px #bd62581c}
+.dashboard .failed-progress li.is-current b,.dashboard .failed-progress li.is-complete:last-child b{color:#a4473e}
+.dashboard .failed-progress li.is-complete:not(:last-child):before{background:linear-gradient(#c87a70,#e5c8c2)}
+.dashboard .refund-progress .client-transaction-progress-dot{border-color:#8a78c5}
+.dashboard .refund-progress li.is-current .client-transaction-progress-dot{border-color:#7965b9;background:#e9e2ff;box-shadow:0 0 0 4px #9c8be12b,0 0 12px #9380e363}
+.dashboard .client-transaction-progress.refund-progress.status-processed li.is-current .client-transaction-progress-dot,.dashboard .client-transaction-progress.refund-progress.status-partially-refunded li.is-current .client-transaction-progress-dot{border-color:#639566;background:#e6f4e1;box-shadow:0 0 0 3px #80b77b24}
+.dashboard .client-transaction-progress.refund-progress.status-processed li.is-current b,.dashboard .client-transaction-progress.refund-progress.status-partially-refunded li.is-current b{color:#47754c}
+.dashboard .client-transaction-progress.refund-progress.status-failed li.is-current .client-transaction-progress-dot,.dashboard .client-transaction-progress.refund-progress.status-manual-review li.is-current .client-transaction-progress-dot{border-color:#bd6258;background:#fff0ed;box-shadow:0 0 0 3px #bd62581c}
+.dashboard .client-transaction-progress.refund-progress.status-failed li.is-current b,.dashboard .client-transaction-progress.refund-progress.status-manual-review li.is-current b{color:#a4473e}
+@media(max-width:600px){.dashboard .client-transaction-row{grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:0 12px;padding:15px 2px}.dashboard .client-transaction-progress{padding:12px 12px 6px}.dashboard .client-transaction-progress li{min-height:56px}.dashboard .client-transaction-amount{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.dashboard .client-transaction-progress-dot{scroll-behavior:auto}}
