@@ -1006,10 +1006,10 @@ function getClientOrderTimeline(order) {
   if (order.status === 'Complete' && !statusHistory.some(entry => entry.status === 'Complete')) add('complete', 'Complete', 'Order marked complete.', order.updatedAt || order.date, 'order')
   for (const payment of order.payments || []) {
     const provider = payment.provider || payment.originalProvider || 'Payment'
-    const ref = payment.id || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuTxnId || 'attempt'
+    const ref = payment.id || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuTxnId || payment.easebuzzTxnId || 'attempt'
     if (payment.status === 'Pending verification') add(`transfer-${ref}`, 'Transfer submitted', `${provider} transfer is waiting for confirmation.`, payment.submittedAt || payment.createdAt, 'payment')
-    else if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status)) add(`checkout-${ref}`, 'Payment started', `${provider} checkout was opened.`, payment.submittedAt || payment.createdAt, 'payment')
-    else if (['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing'].includes(payment.status)) add(`processing-${ref}`, 'Payment processing', `${provider} is confirming the payment.`, payment.updatedAt || payment.submittedAt, 'payment')
+    else if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status)) add(`checkout-${ref}`, 'Payment started', `${provider} checkout was opened.`, payment.submittedAt || payment.createdAt, 'payment')
+    else if (['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status)) add(`processing-${ref}`, 'Payment processing', `${provider} is confirming the payment.`, payment.updatedAt || payment.submittedAt, 'payment')
     if (['Paid', 'Verified'].includes(payment.status)) add(`paid-${ref}`, 'Paid', `${formatMoney(payment.amount || payment.transactionAmount || 0)} received${provider ? ` via ${provider}` : ''}.`, payment.paidAt || payment.reviewedAt || payment.submittedAt, 'paid')
     if (payment.status === 'Failed') add(`failed-${ref}`, 'Payment failed', payment.failureReason || `${provider} did not confirm this payment.`, payment.failedAt || payment.updatedAt, 'failed')
     if (payment.status === 'Cancelled') add(`checkout-cancel-${ref}`, 'Payment attempt cancelled', `${provider} checkout was cancelled or expired.`, payment.updatedAt || payment.expiresAt, 'cancelled')
@@ -1099,8 +1099,8 @@ const paymentStatusLabel = payment => {
   if (payment.refundStatus === 'partially_refunded') return 'Partially refunded'
   if (payment.refundStatus === 'failed') return 'Refund failed'
   if (payment.refundStatus === 'manual_review') return 'Agency review required'
-  if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status) && Date.parse(payment.expiresAt) <= Date.now()) return 'Reconciling payment'
-  return ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing'].includes(payment.status) ? 'Payment processing' : payment.status
+  if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) <= Date.now()) return 'Reconciling payment'
+  return ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) ? 'Payment processing' : payment.status
 }
 const paymentAppliedAmount = payment => Number(payment?.amountApplied ?? payment?.amount ?? 0)
 const paymentAllocationNote = payment => {
@@ -1159,7 +1159,7 @@ function PaymentSummary({ orders, title, className = '' }) {
 }
 
 function getOrderAvailableBalance(order) {
-  const pending = (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
+  const pending = (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
   const balance = order.status === 'Cancelled' ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0) - pending)
   return Math.round(balance * 100) / 100
 }
@@ -1429,10 +1429,10 @@ function AdminPaymentControls({ order, token, onUpdated }) {
     <div className="payment-totals"><span>Paid: <strong>{formatMoney(order.amountPaid)}</strong></span><span>Balance: <strong>{formatMoney(balance)}</strong></span>{order.lastPaymentAt && <span>Last payment: <strong>{formatTimestamp(order.lastPaymentAt)}</strong></span>}</div>
     {order.promoApplied && <div className="admin-promo-record"><span>Promo {order.promoApplied.code}</span><span>Discount −{formatMoney(order.promoApplied.discount)}</span><span>Original total {formatMoney(order.amountDueBeforePromo)}</span></div>}
     {locked && <div className="payment-lock-note">{order.status === 'Cancelled' ? 'This cancelled order is locked. Payment history and refund status remain available below.' : `This fully paid order is locked until ${formatTimestamp(order.paymentEditLockedUntil)}. Order edits and payment review are paused during this period.`}</div>}
-    {!!order.payments?.length && <div className="payment-history"><strong>Client payment records</strong>{order.payments.map(payment => <article className="payment-record" key={payment.id}><div><b>{formatMoney(payment.transactionAmount ?? payment.amount)} received{payment.provider ? ` · ${payment.provider}` : ''}</b><span>Credited to dues: {formatMoney(paymentAppliedAmount(payment))}</span>{payment.chargeBreakdown?.length > 0 && <small>Charges: {payment.chargeBreakdown.map(item => `${item.reason} ${formatMoney(item.amount)}`).join(' · ')}</small>}<span>Ref: {payment.reference || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId}</span>{paymentAllocationNote(payment) && <small>{paymentAllocationNote(payment)}</small>}{payment.batchId && <small>Combined checkout allocation · {payment.batchOrderIds?.length || 2} orders</small>}<small>{payment.paidAt ? `Paid ${formatTimestamp(payment.paidAt)}` : `Submitted ${formatTimestamp(payment.submittedAt)}`} · {paymentStatusLabel(payment)}</small></div><div className="payment-review-actions">{payment.status === 'Pending verification' && <><button type="button" className="button outline" disabled={Boolean(reviewing) || locked} onClick={() => reviewPayment(payment, 'Verified')}>{reviewing === payment.id ? <LoadingAction loading label="Saving payment…"/> : 'Confirm received'}</button><button type="button" className="button outline reject-payment" disabled={Boolean(reviewing) || locked} onClick={() => reviewPayment(payment, 'Rejected')}>Mark not received</button></>}{['Paid', 'Verified'].includes(payment.status) && <button type="button" className="button outline receipt-download-button" onClick={() => downloadProtectedPdf(`${API}/admin/orders/${encodeURIComponent(order.id)}/payments/${encodeURIComponent(payment.id)}/receipt`, token).catch(error => { setMessage(error.message); setIsError(true) })}>Download receipt <ArrowDown size={13}/></button>}</div></article>)}</div>}
+    {!!order.payments?.length && <div className="payment-history"><strong>Client payment records</strong>{order.payments.map(payment => <article className="payment-record" key={payment.id}><div><b>{formatMoney(payment.transactionAmount ?? payment.amount)} received{payment.provider ? ` · ${payment.provider}` : ''}</b><span>Credited to dues: {formatMoney(paymentAppliedAmount(payment))}</span>{payment.chargeBreakdown?.length > 0 && <small>Charges: {payment.chargeBreakdown.map(item => `${item.reason} ${formatMoney(item.amount)}`).join(' · ')}</small>}<span>Ref: {payment.reference || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || payment.easebuzzPaymentId || payment.easebuzzTxnId}</span>{paymentAllocationNote(payment) && <small>{paymentAllocationNote(payment)}</small>}{payment.batchId && <small>Combined checkout allocation · {payment.batchOrderIds?.length || 2} orders</small>}<small>{payment.paidAt ? `Paid ${formatTimestamp(payment.paidAt)}` : `Submitted ${formatTimestamp(payment.submittedAt)}`} · {paymentStatusLabel(payment)}</small></div><div className="payment-review-actions">{payment.status === 'Pending verification' && <><button type="button" className="button outline" disabled={Boolean(reviewing) || locked} onClick={() => reviewPayment(payment, 'Verified')}>{reviewing === payment.id ? <LoadingAction loading label="Saving payment…"/> : 'Confirm received'}</button><button type="button" className="button outline reject-payment" disabled={Boolean(reviewing) || locked} onClick={() => reviewPayment(payment, 'Rejected')}>Mark not received</button></>}{['Paid', 'Verified'].includes(payment.status) && <button type="button" className="button outline receipt-download-button" onClick={() => downloadProtectedPdf(`${API}/admin/orders/${encodeURIComponent(order.id)}/payments/${encodeURIComponent(payment.id)}/receipt`, token).catch(error => { setMessage(error.message); setIsError(true) })}>Download receipt <ArrowDown size={13}/></button>}</div></article>)}</div>}
     {order.payments?.filter(payment => payment.refundFailureReason).map(payment => <small key={`refund-error-${payment.id}`} className="payment-failure-reason">{payment.id}: {payment.refundFailureReason}</small>)}
     {order.payments?.flatMap(payment => (payment.refunds || []).map(refund => <small key={`refund-${payment.id}-${refund.id || refund.receipt}`} className="refund-record-detail">Refund {refund.id || refund.receipt}: {formatMoney(refund.amount)} · {refund.status}</small>))}
-    {order.status === 'Cancelled' && order.payments?.filter(payment => payment.status === 'Paid' && (['Razorpay', 'Cashfree', 'PayU'].includes(payment.provider) || (payment.provider === 'Account credit' && ['Razorpay', 'Cashfree', 'PayU'].includes(payment.originalProvider))) && payment.refundStatus === 'failed').map(payment => <button key={`refund-retry-${payment.id}`} type="button" className="button outline refund-retry-button" disabled={Boolean(reviewing)} onClick={() => retryRefund(payment)}>{reviewing === `refund-${payment.id}` ? <LoadingAction loading label="Retrying refund…"/> : `Retry failed ${payment.originalProvider || payment.provider} refund`}</button>)}
+    {order.status === 'Cancelled' && order.payments?.filter(payment => payment.status === 'Paid' && (['Razorpay', 'Cashfree', 'PayU', 'Easebuzz'].includes(payment.provider) || (payment.provider === 'Account credit' && ['Razorpay', 'Cashfree', 'PayU', 'Easebuzz'].includes(payment.originalProvider))) && payment.refundStatus === 'failed').map(payment => <button key={`refund-retry-${payment.id}`} type="button" className="button outline refund-retry-button" disabled={Boolean(reviewing)} onClick={() => retryRefund(payment)}>{reviewing === `refund-${payment.id}` ? <LoadingAction loading label="Retrying refund…"/> : `Retry failed ${payment.originalProvider || payment.provider} refund`}</button>)}
     {message && <small className={`payment-message ${isError ? 'error' : ''}`} role={isError ? 'alert' : 'status'}>{message}</small>}
   </section>
 }
@@ -2190,7 +2190,7 @@ function HomeSliderSettings({ token }) {
   </section>
 }
 
-function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, bankTransferDetails, promoCode, paymentCharges = [], token, onUpdated, onPaymentSuccess, currentTime }) {
+function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, bankTransferDetails, promoCode, paymentCharges = [], token, onUpdated, onPaymentSuccess, currentTime }) {
   const [activityOpen, setActivityOpen] = useState(false)
   const [amount, setAmount] = useState('')
   const [promoInput, setPromoInput] = useState('')
@@ -2198,7 +2198,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
   const [reference, setReference] = useState('')
   const [bankRail, setBankRail] = useState('NEFT')
   const [paymentMode, setPaymentMode] = useState('full')
-  const [paymentMethod, setPaymentMethod] = useState(razorpayKeyId ? 'razorpay' : cashfreeEnabled ? 'cashfree' : payuEnabled ? 'payu' : 'bank')
+  const [paymentMethod, setPaymentMethod] = useState(razorpayKeyId ? 'razorpay' : cashfreeEnabled ? 'cashfree' : payuEnabled ? 'payu' : easebuzzEnabled ? 'easebuzz' : 'bank')
   const [paymentOptionsOpen, setPaymentOptionsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [cancelBusy, setCancelBusy] = useState(false)
@@ -2211,17 +2211,17 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
   const cancelDisabledReason = getOrderCancellationDisabledReason(order, currentTime)
   const balance = cancelled ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0))
   const paymentHistory = (order.payments || []).filter(payment => ['Paid', 'Verified'].includes(payment.status) && !payment.refundStatus && !(payment.refunds || []).length)
-  const pending = (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((sum, payment) => sum + payment.amount, 0)
+  const pending = (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((sum, payment) => sum + payment.amount, 0)
   const payable = Math.max(0, balance - pending)
   const chargeBreakdown = calculateClientCharges(Number(amount) || 0, paymentCharges)
   const chargeTotal = sumClientCharges(chargeBreakdown)
   const transactionTotal = Math.round(((Number(amount) || 0) + chargeTotal) * 100) / 100
   const profilePayable = profileOrders.filter(item => !['Cancelled', 'Rejected'].includes(item.status)).reduce((sum, item) => {
-    const reserved = (item.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((total, payment) => total + Number(payment.amount || 0), 0)
+    const reserved = (item.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((total, payment) => total + Number(payment.amount || 0), 0)
     return sum + Math.max(0, Number(item.amountDue || 0) - Number(item.amountPaid || 0) - reserved)
   }, 0)
   useEffect(() => { if (paymentMode === 'full') setAmount(payable ? payable.toFixed(2) : '') }, [order.id, payable, paymentMode])
-  useEffect(() => { if (!razorpayKeyId && !cashfreeEnabled && !payuEnabled) setPaymentMethod('bank'); else if (!razorpayKeyId && cashfreeEnabled) setPaymentMethod('cashfree'); else if (!razorpayKeyId && !cashfreeEnabled && payuEnabled) setPaymentMethod('payu') }, [razorpayKeyId, cashfreeEnabled, payuEnabled])
+  useEffect(() => { if (razorpayKeyId) setPaymentMethod('razorpay'); else if (cashfreeEnabled) setPaymentMethod('cashfree'); else if (payuEnabled) setPaymentMethod('payu'); else if (easebuzzEnabled) setPaymentMethod('easebuzz'); else setPaymentMethod('bank') }, [razorpayKeyId, cashfreeEnabled, payuEnabled, easebuzzEnabled])
   useEffect(() => { if (!order.promoApplied && promoCode?.code) setPromoInput(promoCode.code) }, [order.id, order.promoApplied?.code, promoCode?.code])
   const applyPromo = async event => {
     event.preventDefault(); setPromoBusy(true); setMessage(''); setIsError(false)
@@ -2293,7 +2293,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     return data
   }
   const cancelOrder = async () => {
-    const confirmed = window.confirm(`Cancel order ${order.id}? Any confirmed Razorpay, Cashfree, or PayU payment will be submitted for an automatic refund. Refund timing depends on the payment provider and bank.`)
+    const confirmed = window.confirm(`Cancel order ${order.id}? Any confirmed Razorpay, Cashfree, PayU, or Easebuzz payment will be submitted for an automatic refund. Refund timing depends on the payment provider and bank.`)
     if (!confirmed) return
     setCancelBusy(true); setMessage(''); setIsError(false)
     try {
@@ -2397,6 +2397,20 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
       setBusy(false)
     }
   }
+  const startEasebuzzCheckout = async () => {
+    setBusy(true); setMessage(''); setIsError(false)
+    try {
+      const response = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/easebuzz-checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ amount: Number(amount) }) })
+      const data = await readApiJson(response, 'Could not start Easebuzz checkout.')
+      if (!response.ok) throw new Error(data.error || 'Could not start Easebuzz checkout.')
+      onUpdated(data.order)
+      window.location.assign(data.paymentUrl)
+    } catch (err) {
+      setMessage(err.message || 'Could not start Easebuzz checkout.')
+      setIsError(true)
+      setBusy(false)
+    }
+  }
   const submitReference = async event => {
     event.preventDefault(); setBusy(true); setMessage(''); setIsError(false)
     try {
@@ -2420,17 +2434,19 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
       <div className="pay-now-bar"><div><strong>Payment due now: {formatMoney(payable)}</strong><small>You can pay the full balance or make a partial payment.</small></div><button type="button" className="button dark" disabled={busy} onClick={() => setPaymentOptionsOpen(open => !open)}>{paymentOptionsOpen ? 'Close payment options' : 'Pay now'} <ArrowUpRight size={15}/></button></div>
       {paymentOptionsOpen && <div className="payment-options-panel">
         <div className="payment-mode-options"><label><input type="radio" name={`payment-mode-${order.id}`} checked={paymentMode === 'full'} onChange={() => setPaymentMode('full')} /><span>Pay full outstanding <strong>{formatMoney(payable)}</strong></span></label><label><input type="radio" name={`payment-mode-${order.id}`} checked={paymentMode === 'partial'} onChange={() => { setPaymentMode('partial'); setAmount('') }} /><span>Pay a partial amount</span></label></div>
-        {paymentMode === 'partial' && <label className="partial-payment-amount">Payment amount<input type="number" min={razorpayKeyId ? '1.00' : '0.01'} max={profilePayable.toFixed(2)} step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Enter amount" required /><small>You can pay up to {formatMoney(profilePayable)} across this profile. Any amount above this bill will be credited to the next open bill and listed in your statement and receipt.</small></label>}
+        {paymentMode === 'partial' && <label className="partial-payment-amount">Payment amount<input type="number" min={razorpayKeyId || cashfreeEnabled || payuEnabled || easebuzzEnabled ? '1.00' : '0.01'} max={profilePayable.toFixed(2)} step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Enter amount" required /><small>You can pay up to {formatMoney(profilePayable)} across this profile. Any amount above this bill will be credited to the next open bill and listed in your statement and receipt.</small></label>}
         <div className="payment-method-options">
           <button type="button" className={`payment-method-card${paymentMethod === 'razorpay' ? ' selected' : ''}`} aria-pressed={paymentMethod === 'razorpay'} onClick={() => setPaymentMethod('razorpay')}><img src="https://razorpay.com/build/browser/static/static/razorpay-logo.svg" alt="Razorpay"/><small>Pay securely online</small></button>
           <button type="button" className={`payment-method-card${paymentMethod === 'cashfree' ? ' selected' : ''}`} aria-pressed={paymentMethod === 'cashfree'} onClick={() => setPaymentMethod('cashfree')}><img className="cashfree-payment-logo" src="https://cashfreelogo.cashfree.com/website/landings/homepage/cashfreeLogo.png" alt="Cashfree Payments"/><small>Pay securely online</small></button>
           <button type="button" className={`payment-method-card${paymentMethod === 'payu' ? ' selected' : ''}`} aria-pressed={paymentMethod === 'payu'} onClick={() => setPaymentMethod('payu')} disabled={!payuEnabled}><strong className="payu-payment-logo">PayU</strong><small>{payuEnabled ? 'Pay securely online' : 'Currently unavailable'}</small></button>
+          <button type="button" className={`payment-method-card${paymentMethod === 'easebuzz' ? ' selected' : ''}`} aria-pressed={paymentMethod === 'easebuzz'} onClick={() => setPaymentMethod('easebuzz')} disabled={!easebuzzEnabled}><img className="easebuzz-payment-logo" src="/payment-logos/easebuzz.svg" alt="Easebuzz"/><small>{easebuzzEnabled ? 'Pay securely online' : 'Currently unavailable'}</small></button>
           <button type="button" className={`payment-method-card${paymentMethod === 'bank' ? ' selected' : ''}`} aria-pressed={paymentMethod === 'bank'} onClick={() => setPaymentMethod('bank')}><strong>IMPS · NEFT · RTGS</strong><small>Bank transfer, confirmed by Gouri Agency</small></button>
         </div>
         <PaymentChargeSummary baseAmount={Number(amount) || 0} charges={chargeBreakdown}/>
         {paymentMethod === 'razorpay' && <div className="razorpay-payment-action">{razorpayKeyId ? <button className="button dark" type="button" onClick={startRazorpayCheckout} disabled={busy || !Number(amount) || Number(amount) < 1 || Number(amount) > profilePayable}>{busy ? <LoadingAction loading label="Opening checkout…"/> : <>Continue to Razorpay · {formatMoney(transactionTotal)} <ArrowUpRight size={15}/></>}</button> : <p className="payment-setup-note">Razorpay checkout is not configured yet. Choose bank transfer or contact the agency.</p>}</div>}
         {paymentMethod === 'cashfree' && <div className="razorpay-payment-action">{cashfreeEnabled ? <button className="button dark" type="button" onClick={startCashfreeCheckout} disabled={busy || !Number(amount) || Number(amount) < 1 || Number(amount) > profilePayable}>{busy ? <LoadingAction loading label="Opening checkout…"/> : <>Continue to Cashfree · {formatMoney(transactionTotal)} <ArrowUpRight size={15}/></>}</button> : <p className="payment-setup-note">Cashfree checkout is not configured yet. The agency must add Cashfree API credentials to enable this option.</p>}</div>}
         {paymentMethod === 'payu' && <div className="razorpay-payment-action">{payuEnabled ? <button className="button dark" type="button" onClick={startPayuCheckout} disabled={busy || !Number(amount) || Number(amount) < 1 || Number(amount) > profilePayable}>{busy ? <LoadingAction loading label="Opening checkout…"/> : <>Continue to PayU · {formatMoney(transactionTotal)} <ArrowUpRight size={15}/></>}</button> : <p className="payment-setup-note">PayU checkout is not configured yet. The agency must add PayU merchant credentials to enable this option.</p>}</div>}
+        {paymentMethod === 'easebuzz' && <div className="razorpay-payment-action">{easebuzzEnabled ? <button className="button dark" type="button" onClick={startEasebuzzCheckout} disabled={busy || !Number(amount) || Number(amount) < 1 || Number(amount) > profilePayable}>{busy ? <LoadingAction loading label="Opening checkout…"/> : <>Continue to Easebuzz · {formatMoney(transactionTotal)} <ArrowUpRight size={15}/></>}</button> : <p className="payment-setup-note">Easebuzz checkout is not configured yet. The agency must add Easebuzz merchant credentials to enable this option.</p>}</div>}
         {paymentMethod === 'bank' && <div className="bank-transfer-panel">
           <div className="bank-transfer-heading"><strong>Bank transfer details</strong><span>Order {order.id}</span></div>
           {bankTransferDetails?.accountNumber ? <dl className="bank-transfer-details"><div><dt>Account holder</dt><dd>{bankTransferDetails.accountName}</dd></div><div><dt>Bank</dt><dd>{bankTransferDetails.bankName}</dd></div><div><dt>Account number</dt><dd>{bankTransferDetails.accountNumber}</dd></div><div><dt>IFSC</dt><dd>{bankTransferDetails.ifscCode}</dd></div>{bankTransferDetails.branch && <div><dt>Branch</dt><dd>{bankTransferDetails.branch}</dd></div>}{bankTransferDetails.instructions && <div className="bank-transfer-instructions"><dt>Instructions</dt><dd>{bankTransferDetails.instructions}</dd></div>}</dl> : <p className="bank-details-unavailable">Bank details have not been added by the agency yet. Please call or email before transferring.</p>}
@@ -2439,14 +2455,14 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
         </div>}
       </div>}
     </div>}
-    {paymentHistory.length > 0 && <div className="client-payment-history"><strong>Paid payment history</strong>{paymentHistory.map(payment => <article key={payment.id}><div><span>{formatMoney(payment.transactionAmount ?? payment.amount)} received{payment.provider ? ` · ${payment.provider}` : ''}</span><small>Credited to bill: {formatMoney(paymentAppliedAmount(payment))}</small>{payment.chargeBreakdown?.length > 0 && <small>Charges: {payment.chargeBreakdown.map(item => `${item.reason} ${formatMoney(item.amount)}`).join(' · ')}</small>}<b className={`payment-status-label status-${payment.status.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{paymentStatusLabel(payment)}</b><small>Paid {formatTimestamp(payment.paidAt || payment.reviewedAt || payment.submittedAt)} · Reference: {payment.reference || payment.razorpayPaymentId || payment.cashfreePaymentId || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || '—'}</small>{paymentAllocationNote(payment) && <small>{paymentAllocationNote(payment)}</small>}{payment.batchId && <small>Combined checkout allocation · {payment.batchOrderIds?.length || 2} orders</small>}</div><button type="button" className="button outline receipt-download-button" onClick={() => downloadProtectedPdf(`${API}/client/orders/${encodeURIComponent(order.id)}/payments/${encodeURIComponent(payment.id)}/receipt`, token).catch(error => { setMessage(error.message); setIsError(true) })}>Download receipt <ArrowDown size={13}/></button></article>)}</div>}
+    {paymentHistory.length > 0 && <div className="client-payment-history"><strong>Paid payment history</strong>{paymentHistory.map(payment => <article key={payment.id}><div><span>{formatMoney(payment.transactionAmount ?? payment.amount)} received{payment.provider ? ` · ${payment.provider}` : ''}</span><small>Credited to bill: {formatMoney(paymentAppliedAmount(payment))}</small>{payment.chargeBreakdown?.length > 0 && <small>Charges: {payment.chargeBreakdown.map(item => `${item.reason} ${formatMoney(item.amount)}`).join(' · ')}</small>}<b className={`payment-status-label status-${payment.status.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{paymentStatusLabel(payment)}</b><small>Paid {formatTimestamp(payment.paidAt || payment.reviewedAt || payment.submittedAt)} · Reference: {payment.reference || payment.razorpayPaymentId || payment.cashfreePaymentId || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || payment.easebuzzPaymentId || payment.easebuzzTxnId || '—'}</small>{paymentAllocationNote(payment) && <small>{paymentAllocationNote(payment)}</small>}{payment.batchId && <small>Combined checkout allocation · {payment.batchOrderIds?.length || 2} orders</small>}</div><button type="button" className="button outline receipt-download-button" onClick={() => downloadProtectedPdf(`${API}/client/orders/${encodeURIComponent(order.id)}/payments/${encodeURIComponent(payment.id)}/receipt`, token).catch(error => { setMessage(error.message); setIsError(true) })}>Download receipt <ArrowDown size={13}/></button></article>)}</div>}
     {message && <small className={`payment-message ${isError ? 'error' : ''}`} role={isError ? 'alert' : 'status'}>{message}</small>}
   </article>
 }
 
-function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, paymentCharges = [], token, onOrdersUpdated, onPaymentSuccess }) {
+function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, paymentCharges = [], token, onOrdersUpdated, onPaymentSuccess }) {
   const [selectedIds, setSelectedIds] = useState([])
-  const [provider, setProvider] = useState(razorpayKeyId ? 'Razorpay' : cashfreeEnabled ? 'Cashfree' : payuEnabled ? 'PayU' : 'Razorpay')
+  const [provider, setProvider] = useState(razorpayKeyId ? 'Razorpay' : cashfreeEnabled ? 'Cashfree' : payuEnabled ? 'PayU' : easebuzzEnabled ? 'Easebuzz' : 'Razorpay')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [isError, setIsError] = useState(false)
@@ -2487,6 +2503,7 @@ function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEn
     if (provider === 'Razorpay' && !razorpayKeyId) { setMessage('Razorpay is not configured. Choose Cashfree if available.'); setIsError(true); return }
     if (provider === 'Cashfree' && !cashfreeEnabled) { setMessage('Cashfree is not configured yet. Choose Razorpay if available.'); setIsError(true); return }
     if (provider === 'PayU' && !payuEnabled) { setMessage('PayU is not configured yet. Choose another payment method.'); setIsError(true); return }
+    if (provider === 'Easebuzz' && !easebuzzEnabled) { setMessage('Easebuzz is not configured yet. Choose another payment method.'); setIsError(true); return }
     setBusy(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/client/payment-batches/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ provider, orderIds: selectedOrders.map(item => item.order.id) }) })
@@ -2521,6 +2538,10 @@ function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEn
         }
         await reconcileBatch(data.batchId)
         setBusy(false)
+      } else if (provider === 'Easebuzz') {
+        setMessage('Redirecting to Easebuzz. The selected order balances will update after Easebuzz confirms the payment.')
+        setIsError(false)
+        window.location.assign(data.paymentUrl)
       } else {
         setMessage('Redirecting to PayU. The selected order balances will update after PayU confirms the payment.')
         setIsError(false)
@@ -2532,27 +2553,27 @@ function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEn
       setBusy(false)
     }
   }
-  useEffect(() => { if (razorpayKeyId) setProvider('Razorpay'); else if (cashfreeEnabled) setProvider('Cashfree'); else if (payuEnabled) setProvider('PayU') }, [razorpayKeyId, cashfreeEnabled, payuEnabled])
+  useEffect(() => { if (razorpayKeyId) setProvider('Razorpay'); else if (cashfreeEnabled) setProvider('Cashfree'); else if (payuEnabled) setProvider('PayU'); else if (easebuzzEnabled) setProvider('Easebuzz') }, [razorpayKeyId, cashfreeEnabled, payuEnabled, easebuzzEnabled])
   if (payableOrders.length < 2) return null
   return <section className="client-payment-batch" aria-labelledby="combined-payment-title">
     <div className="client-payment-batch-heading"><div><span className="eyebrow">ONE CHECKOUT · ORDER-WISE LEDGER</span><h3 id="combined-payment-title">Pay several orders together</h3><p>Select the order balances to combine. The payment will be split back to each order in both ledgers.</p></div><button type="button" className="text-button" onClick={selectAll}>{allPayableSelected ? 'Clear selection' : 'Select all payable'}</button></div>
     <div className="client-payment-batch-orders">{payableOrders.map(({ order, balance }) => <label className="client-payment-batch-order" key={order.id}><input type="checkbox" checked={selectedIds.includes(order.id)} onChange={() => toggleOrder(order.id)} disabled={busy}/><span><strong>{order.id}</strong><small>{order.status} · {formatTimestamp(order.date)}</small></span><b>{formatMoney(balance)}</b></label>)}</div>
     <PaymentChargeSummary baseAmount={total} charges={chargeBreakdown}/>
-    <div className="client-payment-batch-footer"><div><small>{selectedOrders.length} order{selectedOrders.length === 1 ? '' : 's'} selected</small><strong>Combined total {formatMoney(transactionTotal)}</strong></div><div className="client-payment-batch-gateways"><button type="button" className={provider === 'Razorpay' ? 'selected' : ''} aria-pressed={provider === 'Razorpay'} onClick={() => setProvider('Razorpay')} disabled={!razorpayKeyId || busy}><img src="https://razorpay.com/build/browser/static/static/razorpay-logo.svg" alt="Razorpay"/></button><button type="button" className={provider === 'Cashfree' ? 'selected' : ''} aria-pressed={provider === 'Cashfree'} onClick={() => setProvider('Cashfree')} disabled={!cashfreeEnabled || busy}><img className="cashfree-payment-logo" src="https://cashfreelogo.cashfree.com/website/landings/homepage/cashfreeLogo.png" alt="Cashfree Payments"/></button><button type="button" className={`payu-batch-gateway${provider === 'PayU' ? ' selected' : ''}`} aria-pressed={provider === 'PayU'} onClick={() => setProvider('PayU')} disabled={!payuEnabled || busy}><strong>PayU</strong></button><button type="button" className="button dark" onClick={startPayment} disabled={busy || selectedOrders.length < 2 || total < 1 || (provider === 'Razorpay' ? !razorpayKeyId : provider === 'Cashfree' ? !cashfreeEnabled : !payuEnabled)}>{busy ? <LoadingAction loading label="Opening checkout…"/> : <>Pay selected orders <ArrowUpRight size={15}/></>}</button></div></div>
-    {!razorpayKeyId && !cashfreeEnabled && !payuEnabled && <small className="payment-setup-note">Online payment gateways are not configured. Ask the agency to enable one.</small>}
+    <div className="client-payment-batch-footer"><div><small>{selectedOrders.length} order{selectedOrders.length === 1 ? '' : 's'} selected</small><strong>Combined total {formatMoney(transactionTotal)}</strong></div><div className="client-payment-batch-gateways"><button type="button" className={provider === 'Razorpay' ? 'selected' : ''} aria-pressed={provider === 'Razorpay'} onClick={() => setProvider('Razorpay')} disabled={!razorpayKeyId || busy}><img src="https://razorpay.com/build/browser/static/static/razorpay-logo.svg" alt="Razorpay"/></button><button type="button" className={provider === 'Cashfree' ? 'selected' : ''} aria-pressed={provider === 'Cashfree'} onClick={() => setProvider('Cashfree')} disabled={!cashfreeEnabled || busy}><img className="cashfree-payment-logo" src="https://cashfreelogo.cashfree.com/website/landings/homepage/cashfreeLogo.png" alt="Cashfree Payments"/></button><button type="button" className={`payu-batch-gateway${provider === 'PayU' ? ' selected' : ''}`} aria-pressed={provider === 'PayU'} onClick={() => setProvider('PayU')} disabled={!payuEnabled || busy}><strong>PayU</strong></button><button type="button" className={`easebuzz-batch-gateway${provider === 'Easebuzz' ? ' selected' : ''}`} aria-pressed={provider === 'Easebuzz'} onClick={() => setProvider('Easebuzz')} disabled={!easebuzzEnabled || busy}><img src="/payment-logos/easebuzz.svg" alt="Easebuzz"/></button><button type="button" className="button dark" onClick={startPayment} disabled={busy || selectedOrders.length < 2 || total < 1 || (provider === 'Razorpay' ? !razorpayKeyId : provider === 'Cashfree' ? !cashfreeEnabled : provider === 'PayU' ? !payuEnabled : !easebuzzEnabled)}>{busy ? <LoadingAction loading label="Opening checkout…"/> : <>Pay selected orders <ArrowUpRight size={15}/></>}</button></div></div>
+    {!razorpayKeyId && !cashfreeEnabled && !payuEnabled && !easebuzzEnabled && <small className="payment-setup-note">Online payment gateways are not configured. Ask the agency to enable one.</small>}
     {message && <small className={`payment-message ${isError ? 'error' : ''}`} role={isError ? 'alert' : 'status'}>{message}</small>}
   </section>
 }
 
-function ClientDuesTab({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, bankTransferDetails, promoCode, paymentCharges = [], token, currentTime, onOrdersUpdated, onOrderUpdated, onPaymentSuccess, notice }) {
+function ClientDuesTab({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, bankTransferDetails, promoCode, paymentCharges = [], token, currentTime, onOrdersUpdated, onOrderUpdated, onPaymentSuccess, notice }) {
   const payableOrders = orders.filter(order => order.status !== 'Cancelled' && getOrderAvailableBalance(order) > 0)
   const awaitingOrders = orders.filter(order => order.status !== 'Cancelled' && Number(order.amountDue || 0) - Number(order.amountPaid || 0) > 0 && getOrderAvailableBalance(order) <= 0)
   return <section className="dash-panel client-dues-tab">
     <div className="panel-heading"><div><span className="eyebrow">BILL-WISE CHECKOUT</span><h2>Pay your outstanding bills</h2><p>Select order balances for one checkout, or pay the remaining bill directly.</p></div><Package size={22}/></div>
     <PaymentSummary orders={orders} title="Your overall balance" className="client-payment-overview"/>
     {notice && <div className="admin-notice" role="alert">{notice}</div>}
-    {payableOrders.length > 1 && <ClientPaymentBatch orders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} paymentCharges={paymentCharges} token={token} onOrdersUpdated={onOrdersUpdated} onPaymentSuccess={onPaymentSuccess}/>}
-    {payableOrders.length === 1 && <div className="client-single-due"><div className="client-single-due-heading"><span className="eyebrow">ONE BILL AVAILABLE</span><strong>{payableOrders[0].id} · {formatMoney(getOrderAvailableBalance(payableOrders[0]))}</strong></div><div className="client-payment-list"><ClientPaymentOrder order={payableOrders[0]} profileOrders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} bankTransferDetails={bankTransferDetails} promoCode={promoCode} paymentCharges={paymentCharges} token={token} currentTime={currentTime} onUpdated={onOrderUpdated} onPaymentSuccess={onPaymentSuccess}/></div></div>}
+    {payableOrders.length > 1 && <ClientPaymentBatch orders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} paymentCharges={paymentCharges} token={token} onOrdersUpdated={onOrdersUpdated} onPaymentSuccess={onPaymentSuccess}/>}
+    {payableOrders.length === 1 && <div className="client-single-due"><div className="client-single-due-heading"><span className="eyebrow">ONE BILL AVAILABLE</span><strong>{payableOrders[0].id} · {formatMoney(getOrderAvailableBalance(payableOrders[0]))}</strong></div><div className="client-payment-list"><ClientPaymentOrder order={payableOrders[0]} profileOrders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={promoCode} paymentCharges={paymentCharges} token={token} currentTime={currentTime} onUpdated={onOrderUpdated} onPaymentSuccess={onPaymentSuccess}/></div></div>}
     {!payableOrders.length && orders.length > 0 && <div className="client-dues-empty"><strong>{awaitingOrders.length ? 'Payment confirmation is in progress' : 'No outstanding bills'}</strong><span>{awaitingOrders.length ? 'Your submitted payment is being reconciled. The bill will update when the gateway or agency confirms it.' : 'All recorded order balances are paid.'}</span></div>}
     {!orders.length && <div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No bills are available yet.</h3><p>Outstanding order balances will appear here after the agency records them.</p></div>}
   </section>
@@ -2662,7 +2683,7 @@ function ClientTransactionsTab({ orders, kind }) {
       const refundAt = refund?.processedAt || refund?.updatedAt || refund?.createdAt || payment.refundUpdatedAt || payment.paidAt || payment.submittedAt
       const reference = isRefunds
         ? refund?.id || refund?.receipt || payment.refundId || payment.reference || '—'
-        : payment.reference || payment.razorpayPaymentId || payment.cashfreePaymentId || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || '—'
+        : payment.reference || payment.razorpayPaymentId || payment.cashfreePaymentId || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || payment.easebuzzPaymentId || payment.easebuzzTxnId || '—'
       const amount = isRefunds ? refund?.amount ?? payment.amountRefunded ?? payment.amount : payment.batchTotalAmount ?? payment.transactionAmount ?? payment.amount
       const statusLabel = isRefunds
         ? ({ initiating: 'Starting refund', pending: 'Refund processing', processed: 'Refunded', partially_refunded: 'Partially refunded', failed: 'Refund failed', manual_review: 'Agency review required' }[status] || status)
@@ -2924,8 +2945,10 @@ function App() {
   const [cashfreeEnabled, setCashfreeEnabled] = useState(false)
   const [cashfreeEnvironment, setCashfreeEnvironment] = useState('production')
   const [payuEnabled, setPayuEnabled] = useState(false)
+  const [easebuzzEnabled, setEasebuzzEnabled] = useState(false)
   const cashfreeReturnHandledRef = useRef('')
   const payuReturnHandledRef = useRef('')
+  const easebuzzReturnHandledRef = useRef('')
   const [bankTransferDetails, setBankTransferDetails] = useState({})
   const [clientPaymentCharges, setClientPaymentCharges] = useState([])
   const [clientPromoCode, setClientPromoCode] = useState(null)
@@ -3083,6 +3106,7 @@ function App() {
           setCashfreeEnabled(Boolean(data.cashfreeEnabled))
           setCashfreeEnvironment(data.cashfreeEnvironment || 'production')
           setPayuEnabled(Boolean(data.payuEnabled))
+          setEasebuzzEnabled(Boolean(data.easebuzzEnabled))
           setBankTransferDetails(data.bankTransferDetails || {})
           setClientPaymentCharges(Array.isArray(data.paymentCharges) ? data.paymentCharges : [])
           setClientPromoCode(data.promoCode || null)
@@ -3241,6 +3265,10 @@ function App() {
   const payuReturnEntry = payuReturnTxnId
     ? clientOrders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'PayU' && payment.payuTxnId === payuReturnTxnId).map(payment => ({ order, payment })))[0]
     : null
+  const easebuzzReturnTxnId = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('easebuzz_txnid') || '' : ''
+  const easebuzzReturnEntry = easebuzzReturnTxnId
+    ? clientOrders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'Easebuzz' && payment.easebuzzTxnId === easebuzzReturnTxnId).map(payment => ({ order, payment })))[0]
+    : null
   useEffect(() => {
     if (user?.role !== 'client' || !user.token || !cashfreeReturnOrderId || !cashfreeReturnOrder) return
     const returnKey = `${user.token}:${cashfreeReturnOrderId}`
@@ -3335,6 +3363,51 @@ function App() {
     reconcileReturnedCheckout()
     return () => { cancelled = true }
   }, [user?.role, user?.token, payuReturnTxnId, payuReturnEntry?.order.id, payuReturnEntry?.payment.batchId])
+  useEffect(() => {
+    if (user?.role !== 'client' || !user.token || !easebuzzReturnTxnId || !easebuzzReturnEntry) return
+    const returnKey = `${user.token}:${easebuzzReturnTxnId}`
+    if (easebuzzReturnHandledRef.current === returnKey) return
+    easebuzzReturnHandledRef.current = returnKey
+    const params = new URLSearchParams(window.location.search)
+    params.delete('easebuzz_txnid')
+    const query = params.toString()
+    window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+    let cancelled = false
+    const reconcileReturnedCheckout = async () => {
+      try {
+        const isBatch = Boolean(easebuzzReturnEntry.payment.batchId)
+        const response = await fetch(isBatch
+          ? `${API}/client/payment-batches/${encodeURIComponent(easebuzzReturnEntry.payment.batchId)}/reconcile`
+          : `${API}/client/orders/${encodeURIComponent(easebuzzReturnEntry.order.id)}/easebuzz-reconcile`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
+          ...(!isBatch ? { body: JSON.stringify({ txnid: easebuzzReturnTxnId }) } : {})
+        })
+        const data = await readApiJson(response, 'Easebuzz returned you to the portal, but payment status could not be refreshed yet.')
+        if (!response.ok) throw new Error(data.error || 'Could not confirm the Easebuzz payment yet.')
+        if (cancelled) return
+        if (isBatch) {
+          setClientOrders(current => current.map(order => data.orders?.find(updated => updated.id === order.id) || order))
+          if (data.status === 'Paid') {
+            const allocations = data.allocations || []
+            if (allocations.some(allocation => allocation.refundSummary)) setClientOrderNotice('The combined payment was allocated by order. A cancelled order allocation is being refunded.')
+            else showPaymentSuccess({ batchId: data.batchId, provider: data.provider, allocations, total: allocations.reduce((sum, item) => sum + Number(item.payment?.transactionAmount ?? item.payment?.amount ?? 0), 0), emailStatus: data.emailStatus })
+          } else if (data.status === 'Failed') setClientOrderNotice('Easebuzz did not complete this combined payment. The selected order balances remain due.')
+          else setClientOrderNotice('Easebuzz is still confirming this combined payment. Your order balances update after verification.')
+        } else {
+          setClientOrders(current => current.map(order => order.id === data.order.id ? data.order : order))
+          if (data.payment?.status === 'Paid' && !data.refundSummary) showPaymentSuccess({ order: data.order, payment: data.payment, emailStatus: data.emailStatus })
+          else if (data.payment?.status === 'Paid') setClientOrderNotice(`Payment received after cancellation. ${data.refundSummary}`)
+          else if (data.payment?.status === 'Failed') setClientOrderNotice(data.payment.failureReason || 'Easebuzz did not complete this payment. You can retry from your orders.')
+          else setClientOrderNotice('Easebuzz is still confirming this payment. Your balance updates after verification.')
+        }
+      } catch (error) {
+        if (!cancelled) setClientOrderNotice(error.message || 'Easebuzz payment status is still being reconciled.')
+      }
+    }
+    reconcileReturnedCheckout()
+    return () => { cancelled = true }
+  }, [user?.role, user?.token, easebuzzReturnTxnId, easebuzzReturnEntry?.order.id, easebuzzReturnEntry?.payment.batchId])
   const logout = async () => {
     if (user?.token) await fetch(`${API}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } }).catch(() => {})
     setExternalPortal(null); setUser(null); setPaymentSuccess(null); go('home')
@@ -3566,7 +3639,7 @@ function App() {
     }
   }
   const cancelAdminOrder = async orderId => {
-    if (!window.confirm(`Cancel order ${orderId}? Any confirmed Razorpay, Cashfree, or PayU payment will be submitted for an automatic refund.`)) return
+    if (!window.confirm(`Cancel order ${orderId}? Any confirmed Razorpay, Cashfree, PayU, or Easebuzz payment will be submitted for an automatic refund.`)) return
     setUpdatingOrder(orderId); setOrderNotice('')
     try {
       const response = await fetch(`${API}/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } })
@@ -4006,20 +4079,20 @@ function App() {
         {clientPromoCode?.enabled && clientPromoCode.code && <aside className="client-promo-banner"><span aria-hidden="true">{clientPromoCode.emoji || '🎉'}</span><div><strong>{clientPromoCode.discountType === 'percent' ? `${clientPromoCode.discountValue}% off` : `${formatMoney(clientPromoCode.discountValue)} off`} with promo code {clientPromoCode.code}</strong><small>Enter this code in an eligible order’s payment section to deduct the discount from its outstanding balance.</small></div></aside>}
         <div className="dashboard-tab-panel" id="client-dashboard-panel" role="tabpanel" tabIndex={0} aria-labelledby={`client-dashboard-${clientTab}-tab`}>
         {clientTab === 'overview' && <section className="dash-panel client-overview-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT OVERVIEW</span><h2>Your balance at a glance</h2></div><Package size={22}/></div><PaymentSummary orders={clientOrders} title="Your overall balance" className="client-payment-overview"/><ClientOverviewCharts orders={clientOrders}/><div className="dashboard-overview-actions"><button type="button" className="button dark" onClick={() => setClientTab('orders')}>View orders and payments <ArrowRight size={14}/></button><button type="button" className="button outline" onClick={() => setClientTab('statements')}>Email a statement <ArrowRight size={14}/></button></div></section>}
-        {clientTab === 'pay-dues' && <ClientDuesTab orders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} notice={clientOrderNotice} onOrdersUpdated={updatedOrders => setClientOrders(prev => prev.map(item => updatedOrders.find(updated => updated.id === item.id) || item))} onOrderUpdated={updated => setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item))} onPaymentSuccess={showPaymentSuccess}/>}
+        {clientTab === 'pay-dues' && <ClientDuesTab orders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} notice={clientOrderNotice} onOrdersUpdated={updatedOrders => setClientOrders(prev => prev.map(item => updatedOrders.find(updated => updated.id === item.id) || item))} onOrderUpdated={updated => setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item))} onPaymentSuccess={showPaymentSuccess}/>}
         {clientTab === 'orders' && <div className="dash-panel client-orders-panel">
           <div className="panel-heading"><div><span className="eyebrow">ORDERS & PAYMENTS</span><h2>Your orders and dues</h2></div><Package size={22}/></div>
           <PaymentSummary orders={activeClientOrders} title="Your overall balance" className="client-payment-overview"/>
           {clientOrderNotice && <div className="admin-notice" role="alert">{clientOrderNotice}</div>}
-          {activeClientOrders.length ? <div className="client-payment-list">{activeClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} onUpdated={updated => { setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item)); if (updated.status === 'Cancelled') setClientTab('cancelled-orders') }} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No orders in this list.</h3><p>Orders awaiting approval are in the In progress tab. Cancelled orders are in the Cancelled orders tab.</p></div>}
+          {activeClientOrders.length ? <div className="client-payment-list">{activeClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} onUpdated={updated => { setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item)); if (updated.status === 'Cancelled') setClientTab('cancelled-orders') }} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No orders in this list.</h3><p>Orders awaiting approval are in the In progress tab. Cancelled orders are in the Cancelled orders tab.</p></div>}
         </div>}
         {clientTab === 'in-progress-orders' && <section className="dash-panel client-orders-panel in-progress-client-orders-panel">
           <div className="panel-heading"><div><span className="eyebrow">AWAITING REVIEW</span><h2>Orders in progress</h2><p>These orders are awaiting the agency’s approval. Their status will update here.</p></div><span className="count-pill">{inProgressClientOrders.length} in progress</span></div>
-          {inProgressClientOrders.length ? <div className="client-payment-list">{inProgressClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} onUpdated={updated => { setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item)); if (updated.status === 'Cancelled') setClientTab('cancelled-orders') }} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Package size={19}/></div><h3>No orders in progress.</h3><p>Orders awaiting approval will appear here. Approved and rejected orders are listed under Orders &amp; payments.</p></div>}
+          {inProgressClientOrders.length ? <div className="client-payment-list">{inProgressClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} onUpdated={updated => { setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item)); if (updated.status === 'Cancelled') setClientTab('cancelled-orders') }} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Package size={19}/></div><h3>No orders in progress.</h3><p>Orders awaiting approval will appear here. Approved and rejected orders are listed under Orders &amp; payments.</p></div>}
         </section>}
         {clientTab === 'cancelled-orders' && <section className="dash-panel client-orders-panel cancelled-client-orders-panel">
           <div className="panel-heading"><div><span className="eyebrow">ORDER CANCELLATIONS</span><h2>Cancelled orders</h2><p>Review cancelled orders and their payment or refund updates.</p></div><span className="count-pill">{cancelledClientOrders.length} cancelled</span></div>
-          {cancelledClientOrders.length ? <div className="client-payment-list">{cancelledClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} onUpdated={updated => setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item))} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Package size={19}/></div><h3>No cancelled orders.</h3><p>Orders you cancel before approval will appear here with their payment and refund status.</p></div>}
+          {cancelledClientOrders.length ? <div className="client-payment-list">{cancelledClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} token={user.token} currentTime={currentTime} onUpdated={updated => setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item))} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Package size={19}/></div><h3>No cancelled orders.</h3><p>Orders you cancel before approval will appear here with their payment and refund status.</p></div>}
         </section>}
         {clientTab === 'failed-transactions' && <ClientTransactionsTab orders={clientOrders} kind="failed"/>}
         {clientTab === 'refunds' && <ClientTransactionsTab orders={clientOrders} kind="refunds"/>}

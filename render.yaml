@@ -42,6 +42,12 @@ services:
         sync: false
       - key: PAYU_ENVIRONMENT
         value: test
+      - key: EASEBUZZ_KEY
+        sync: false
+      - key: EASEBUZZ_SALT
+        sync: false
+      - key: EASEBUZZ_ENV
+        value: test
       - key: PORTAL_PUBLIC_URL
         value: https://gouri-agency-portal.onrender.com
       - key: GMAIL_USER

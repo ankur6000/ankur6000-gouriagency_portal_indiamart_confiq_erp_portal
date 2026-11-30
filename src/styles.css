@@ -269,6 +269,10 @@
 .client-payment-batch-gateways>button:not(.button):disabled{opacity:.45;cursor:not-allowed}
 .client-payment-batch-gateways img{display:block;width:82px;height:22px;object-fit:contain}
 .client-payment-batch-gateways img.cashfree-payment-logo{width:94px}
+.client-payment-batch-gateways img.easebuzz-payment-logo,.payment-method-card img.easebuzz-payment-logo{width:112px;height:25px}
+.client-payment-batch-gateways>.easebuzz-batch-gateway{display:grid;min-width:105px;height:39px;place-items:center;padding:7px 10px;border:1px solid #dce3da;border-radius:5px;background:#fff}
+.client-payment-batch-gateways>.easebuzz-batch-gateway.selected{border-color:#718a72;background:#f1f6ee;box-shadow:0 0 0 2px #415c5012}
+.client-payment-batch-gateways>.easebuzz-batch-gateway:disabled{opacity:.45;cursor:not-allowed}
 .payment-success-allocation-list{display:flex;flex-direction:column;gap:0;margin:15px 0;padding:15px;border:1px solid #e0e8dd;border-radius:7px;background:#f8faf7}
 .payment-success-allocation-list>strong{margin-bottom:7px;color:#526457;font-size:10px}
 .payment-success-allocation-list article{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:14px;padding:10px 0;border-top:1px solid #e4eae1}
@@ -714,7 +718,7 @@ html,body{overflow-x:clip}
 .payment-mode-options span{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .payment-mode-options strong{color:#26362d}
 .partial-payment-amount{max-width:300px}
-.payment-method-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.payment-method-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
 .payment-method-card{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;min-height:78px;padding:13px 15px;border:1px solid #dce3da;border-radius:6px;background:#fff;text-align:left}
 .payment-method-card:hover,.payment-method-card.selected{border-color:#718a72;background:#f4f7f2;box-shadow:0 0 0 2px #415c5012}
 .payment-method-card img{display:block;width:104px;height:23px;object-fit:contain;object-position:left center}
