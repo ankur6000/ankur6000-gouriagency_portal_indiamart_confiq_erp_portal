@@ -915,7 +915,7 @@ function createPayuTxnId() {
   return txnid.slice(0, 25)
 }
 function payuCheckoutFields(profile, { txnid, amount, productinfo, referenceId }) {
-  const firstname = String(profile?.ownerName || profile?.shopName || 'Gouri Agency Client').replace(/[<>\r\n]/g, ' ').trim().slice(0, 60) || 'Customer'
+  const firstname = String(profile?.ownerName || profile?.shopName || 'Gouri Agency Client').replace(/[|<>\r\n]/g, ' ').trim().slice(0, 60) || 'Customer'
   const email = String(profile?.email || '').trim().slice(0, 100)
   const phone = String(profile?.mobile || '').replace(/\D/g, '').slice(-10)
   if (!emailAddressPattern.test(email)) throw new Error('A valid registered email address is required for PayU checkout.')
@@ -924,7 +924,7 @@ function payuCheckoutFields(profile, { txnid, amount, productinfo, referenceId }
     key: PAYU_MERCHANT_KEY,
     txnid,
     amount: Number(amount).toFixed(2),
-    productinfo: String(productinfo || 'Gouri Agency order payment').replace(/[<>\r\n]/g, ' ').slice(0, 100),
+    productinfo: String(productinfo || 'Gouri Agency order payment').replace(/[|<>\r\n]/g, ' ').slice(0, 100),
     firstname,
     email,
     phone,
@@ -933,7 +933,11 @@ function payuCheckoutFields(profile, { txnid, amount, productinfo, referenceId }
     udf1: String(referenceId || '').slice(0, 255),
     udf2: '', udf3: '', udf4: '', udf5: ''
   }
-  const hashInput = `${fields.key}|${fields.txnid}|${fields.amount}|${fields.productinfo}|${fields.firstname}|${fields.email}|${fields.udf1}|${fields.udf2}|${fields.udf3}|${fields.udf4}|${fields.udf5}||||||${PAYU_MERCHANT_SALT}`
+  const hashInput = [
+    fields.key, fields.txnid, fields.amount, fields.productinfo, fields.firstname, fields.email,
+    fields.udf1, fields.udf2, fields.udf3, fields.udf4, fields.udf5,
+    '', '', '', '', '', PAYU_MERCHANT_SALT
+  ].join('|')
   return { paymentUrl: PAYU_PAYMENT_URL, fields: { ...fields, hash: payuSha512(hashInput) } }
 }
 function easebuzzHash(value) { return createHash('sha512').update(String(value)).digest('hex') }
