@@ -75,7 +75,9 @@ const CASHFREE_BASE_URL = CASHFREE_ENVIRONMENT === 'sandbox' ? 'https://sandbox.
 const CASHFREE_CONFIGURED = Boolean(CASHFREE_CLIENT_ID && CASHFREE_CLIENT_SECRET)
 const PAYU_MERCHANT_KEY = String(process.env.PAYU_MERCHANT_KEY || '').trim()
 const PAYU_MERCHANT_SALT = String(process.env.PAYU_MERCHANT_SALT || '').trim()
-const PAYU_ENVIRONMENT = String(process.env.PAYU_ENVIRONMENT || 'test').trim().toLowerCase() === 'production' ? 'production' : 'test'
+const PAYU_ENVIRONMENT = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production'
+  ? 'production'
+  : ['prod', 'production', 'live'].includes(String(process.env.PAYU_ENVIRONMENT || 'test').trim().toLowerCase()) ? 'production' : 'test'
 const PAYU_CONFIGURED = Boolean(PAYU_MERCHANT_KEY && PAYU_MERCHANT_SALT)
 const PAYU_PAYMENT_URL = PAYU_ENVIRONMENT === 'production' ? 'https://secure.payu.in/_payment' : 'https://test.payu.in/_payment'
 const PAYU_SERVICE_URL = PAYU_ENVIRONMENT === 'production' ? 'https://info.payu.in/merchant/postservice.php?form=2' : 'https://test.payu.in/merchant/postservice.php?form=2'
