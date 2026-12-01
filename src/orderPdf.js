@@ -378,8 +378,20 @@ export function createPaymentReceiptPdf({ profile, order, payment, generatedAt =
   const paymentReference = payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || '-'
   const receivedAmount = Number(payment.transactionAmount ?? payment.amount ?? 0)
   const appliedAmount = Number(payment.amountApplied ?? payment.amount ?? 0)
-  const chargeAmount = Number(payment.chargeAmount || 0)
-  const chargeSummary = (payment.chargeBreakdown || []).map(item => `${item.reason}: ${money(item.amount)}`).join('; ') || 'None'
+  const chargeBreakdown = Array.isArray(payment.chargeBreakdown) ? payment.chargeBreakdown : []
+  const breakdownTotal = chargeBreakdown.reduce((sum, item) => {
+    const amount = Number(item.amount)
+    return sum + (Number.isFinite(amount) ? Math.max(0, amount) : 0)
+  }, 0)
+  const recordedChargeAmount = Number(payment.chargeAmount)
+  const chargeAmount = Math.max(0, Number.isFinite(recordedChargeAmount) && (recordedChargeAmount > 0 || breakdownTotal === 0) ? recordedChargeAmount : breakdownTotal)
+  const gatewayCharges = chargeBreakdown.filter(item => String(item.id || '').startsWith('gateway-') || /payment fee|gateway fee/i.test(String(item.reason || '')))
+  const gatewayChargeAmount = Math.min(chargeAmount, gatewayCharges.reduce((sum, item) => {
+    const amount = Number(item.amount)
+    return sum + (Number.isFinite(amount) ? Math.max(0, amount) : 0)
+  }, 0))
+  const otherChargeAmount = Math.max(0, chargeAmount - gatewayChargeAmount)
+  const gatewayName = payment.originalProvider || payment.provider || 'Payment gateway'
   const qrPayload = [
     'GOURI AGENCY PAYMENT RECEIPT',
     `Receipt:${payment.id || paymentReference}`,
@@ -387,6 +399,8 @@ export function createPaymentReceiptPdf({ profile, order, payment, generatedAt =
     `GSTIN:${profile.gstNumber || order.gstNumber || '-'}`,
     `Ref:${paymentReference}`,
     `Received:INR ${receivedAmount.toFixed(2)}`,
+    `GatewayFee:INR ${gatewayChargeAmount.toFixed(2)}`,
+    `OtherCharges:INR ${otherChargeAmount.toFixed(2)}`,
     `Charges:INR ${chargeAmount.toFixed(2)}`,
     `Credited:INR ${appliedAmount.toFixed(2)}`,
     `Date:${dateTime(payment.paidAt || payment.reviewedAt || payment.submittedAt)} IST`
@@ -436,18 +450,20 @@ export function createPaymentReceiptPdf({ profile, order, payment, generatedAt =
   const carryText = carryForward.length
     ? `Applied to ${order.id}: ${money(appliedAmount)}. Carried forward: ${carryForward.map(allocation => `${allocation.orderId} ${money(allocation.amount)}`).join('; ')}`
     : `Applied to ${order.id}: ${money(appliedAmount)}.`
-  field('Additional charges', `${chargeSummary}  |  Total charges: ${money(chargeAmount)}`, 489)
+  field('Payment fee breakdown', `${gatewayName} gateway fee: ${money(gatewayChargeAmount)}  |  Other charges: ${money(otherChargeAmount)}  |  Total charges: ${money(chargeAmount)}`, 489)
   field('Bill credit allocation', carryText, 534)
-  fill(M, 588, W - M * 2, 124, [0.95, 0.965, 0.94])
+  fill(M, 588, W - M * 2, 142, [0.95, 0.965, 0.94])
   text(M + 14, 601, 'TOTAL TRANSACTION AMOUNT RECEIVED', 7, 'F2', MUTED)
   text(M + 14, 619, money(receivedAmount), 19, 'F2', GREEN)
   text(M + 14, 650, `Amount before charges: ${money(payment.amount)}`, 8, 'F1', INK)
-  text(M + 245, 650, `Additional charges: ${money(chargeAmount)}`, 8, 'F1', INK)
-  rule(667, [0.82, 0.86, 0.81])
-  text(M + 14, 681, `Order billed: ${money(due)}`, 8, 'F1', INK)
-  text(M + 190, 681, `Total paid: ${money(paid)}`, 8, 'F1', INK)
-  text(M + 365, 681, `Balance: ${money(Math.max(0, due - paid))}`, 8, 'F2', INK)
-  text(M, 737, `Generated ${dateTime(generatedAt)} IST`, 8, 'F1', MUTED)
-  text(M, 760, 'This receipt confirms the payment recorded above. It is not a tax invoice.', 8, 'F1', MUTED)
+  text(M + 245, 650, `${gatewayName} gateway fee: ${money(gatewayChargeAmount)}`, 8, 'F1', INK)
+  text(M + 14, 667, `Other charges: ${money(otherChargeAmount)}`, 8, 'F1', INK)
+  text(M + 245, 667, `Total charges: ${money(chargeAmount)}`, 8, 'F2', INK)
+  rule(684, [0.82, 0.86, 0.81])
+  text(M + 14, 698, `Order billed: ${money(due)}`, 8, 'F1', INK)
+  text(M + 190, 698, `Total paid: ${money(paid)}`, 8, 'F1', INK)
+  text(M + 365, 698, `Balance: ${money(Math.max(0, due - paid))}`, 8, 'F2', INK)
+  text(M, 747, `Generated ${dateTime(generatedAt)} IST`, 8, 'F1', MUTED)
+  text(M, 770, 'This receipt confirms the payment recorded above. It is not a tax invoice.', 8, 'F1', MUTED)
   return documentBlob([page])
 }
