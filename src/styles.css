@@ -882,6 +882,9 @@ html,body{overflow-x:clip}
 .client-order-timeline li{position:relative;display:grid;grid-template-columns:14px minmax(0,1fr);gap:9px;min-height:54px;padding:0 0 14px}
 .client-order-timeline li:not(:last-child):before{position:absolute;top:10px;bottom:0;left:5px;width:1px;background:#d9dfd8;content:""}
 .client-timeline-dot{position:relative;z-index:1;width:11px;height:11px;margin-top:2px;border:2px solid #8a78d4;border-radius:50%;background:#fff}
+.client-order-timeline li.timeline-approved .client-timeline-dot{border-color:#4d8060;background:#e7f1e7}
+.client-order-timeline li.timeline-approved:not(:last-child):before{background:#b4d0b4}
+.client-order-timeline li.timeline-approved.is-latest .client-timeline-dot{box-shadow:0 0 0 3px #4d806022}
 .client-order-timeline li.timeline-paid .client-timeline-dot{border-color:#4d8060;background:#e7f1e7}
 .client-order-timeline li.timeline-refund .client-timeline-dot{border-color:#7a65c7;background:#f0edfb}
 .client-order-timeline li.timeline-failed .client-timeline-dot,.client-order-timeline li.timeline-rejected .client-timeline-dot{border-color:#bb6258;background:#fff0ed}

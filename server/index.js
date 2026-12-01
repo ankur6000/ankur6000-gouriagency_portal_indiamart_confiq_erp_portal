@@ -4914,7 +4914,8 @@ const server = http.createServer(async (req, res) => {
         const changedAt = new Date().toISOString()
         order.statusHistory ||= []
         order.statusHistory.push({ status: body.status, at: changedAt, note: body.status === 'Approved' ? 'Order approved by the agency.' : `Order status changed from ${oldStatus} to ${body.status}.` })
-        if (body.status === 'Approved') order.approvedAt ||= changedAt
+        if (body.status === 'Approved') order.approvedAt = changedAt
+        else if (['In progress', 'Pending approval', 'Rejected'].includes(body.status)) delete order.approvedAt
         changedFields.push(['Order status', `${oldStatus} → ${body.status}`])
       }
     }

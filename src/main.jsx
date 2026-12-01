@@ -995,6 +995,15 @@ function PaymentChargeSummary({ baseAmount, charges }) {
   </div>
 }
 const formatTimestamp = value => new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Kolkata' })
+function getClientOrderApprovalAt(order) {
+  const approvals = (Array.isArray(order.statusHistory) ? order.statusHistory : [])
+    .filter(entry => entry.status === 'Approved')
+    .map(entry => entry.at || entry.createdAt)
+    .filter(value => value && Number.isFinite(Date.parse(value)))
+  if (order.approvedAt && Number.isFinite(Date.parse(order.approvedAt))) approvals.push(order.approvedAt)
+  approvals.sort((a, b) => Date.parse(b) - Date.parse(a))
+  return approvals[0] || (['Approved', 'Complete'].includes(order.status) ? order.updatedAt || order.date || '' : '')
+}
 function getClientOrderTimeline(order) {
   const events = []
   const add = (id, title, note, at, category = 'order') => {
@@ -1003,11 +1012,15 @@ function getClientOrderTimeline(order) {
   }
   const statusHistory = Array.isArray(order.statusHistory) ? order.statusHistory : []
   if (statusHistory.length) {
-    for (const [index, entry] of statusHistory.entries()) add(`status-${index}-${entry.at}`, entry.status || 'Order updated', entry.note || 'Order status updated.', entry.at || entry.createdAt, 'order')
+    for (const [index, entry] of statusHistory.entries()) {
+      const category = ['Approved', 'Complete'].includes(entry.status) ? 'approved' : entry.status === 'Rejected' ? 'rejected' : entry.status === 'Cancelled' ? 'cancelled' : 'order'
+      add(`status-${index}-${entry.at}`, entry.status || 'Order updated', entry.note || 'Order status updated.', entry.at || entry.createdAt, category)
+    }
   } else {
     add('order-created', 'In progress', 'Order submitted and waiting for review.', order.date || order.createdAt, 'order')
   }
-  if (order.approvedAt && !statusHistory.some(entry => entry.status === 'Approved')) add('approved', 'Approved', 'The agency approved this order.', order.approvedAt, 'order')
+  const approvalAt = getClientOrderApprovalAt(order)
+  if (approvalAt && !statusHistory.some(entry => entry.status === 'Approved' && Date.parse(entry.at || entry.createdAt) === Date.parse(approvalAt))) add('approved-latest', 'Approved', 'The agency approved this order.', approvalAt, 'approved')
   if (order.status === 'Cancelled' && order.cancelledAt && !statusHistory.some(entry => entry.status === 'Cancelled')) add('cancelled', 'Cancelled', `Order cancelled${order.cancelledBy ? ` by ${order.cancelledBy.toLowerCase()}` : ''}.`, order.cancelledAt, 'cancelled')
   if (order.status === 'Rejected' && !statusHistory.some(entry => entry.status === 'Rejected')) add('rejected', 'Rejected', 'The agency rejected this order.', order.updatedAt || order.date, 'rejected')
   if (order.status === 'Complete' && !statusHistory.some(entry => entry.status === 'Complete')) add('complete', 'Complete', 'Order marked complete.', order.updatedAt || order.date, 'order')
@@ -2265,8 +2278,8 @@ function HomeSliderSettings({ token }) {
   </section>
 }
 
-function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, bankTransferDetails, promoCode, paymentCharges = [], gatewayCharges = {}, token, onUpdated, onPaymentSuccess, currentTime }) {
-  const [activityOpen, setActivityOpen] = useState(false)
+function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, bankTransferDetails, promoCode, paymentCharges = [], gatewayCharges = {}, token, onUpdated, onPaymentSuccess, currentTime, showActivityByDefault = false, showApprovalDate = false }) {
+  const [activityOpen, setActivityOpen] = useState(showActivityByDefault)
   const [amount, setAmount] = useState('')
   const [promoInput, setPromoInput] = useState('')
   const [promoBusy, setPromoBusy] = useState(false)
@@ -2500,7 +2513,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
   return <article className={`client-payment-order${cancelled ? ' cancelled' : ''}`}>
     <div className="client-order-actions"><button className="button outline cancel-order-button" type="button" disabled={cancelBusy || busy || Boolean(cancelDisabledReason)} title={cancelDisabledReason || undefined} aria-describedby={cancelDisabledReason ? `cancel-locked-${order.id}` : undefined} onClick={cancelOrder}>{cancelled ? 'Order cancelled' : cancelBusy ? <LoadingAction loading label="Cancelling order…"/> : 'Cancel order'}</button>{cancelDisabledReason && !cancelled && <small id={`cancel-locked-${order.id}`} className="cancel-order-locked-note">{cancelDisabledReason}</small>}</div>
     {cancelled && <div className="cancelled-order-note"><strong>Order cancelled</strong><span>{(order.payments || []).some(payment => payment.refundStatus === 'failed') ? 'A refund needs agency review.' : (order.payments || []).some(payment => payment.refundStatus === 'manual_review') ? 'Account credit needs agency review for manual refund or future bill adjustment.' : (order.payments || []).some(payment => payment.refundStatus === 'pending') ? `${order.payments.find(payment => payment.refundStatus === 'pending')?.originalProvider || order.payments.find(payment => payment.refundStatus === 'pending')?.provider || 'The payment provider'} is processing the refund. The status will update automatically.` : (order.payments || []).some(payment => payment.creditMovedAmount > 0) ? `Carry-forward credit was moved to ${(order.payments.find(payment => payment.creditMovedAmount > 0)?.creditMovedTo || []).map(row => row.orderId).join(', ')}.` : (order.payments || []).some(payment => ['processed', 'partially_refunded'].includes(payment.refundStatus)) ? `${order.payments.find(payment => ['processed', 'partially_refunded'].includes(payment.refundStatus))?.originalProvider || order.payments.find(payment => ['processed', 'partially_refunded'].includes(payment.refundStatus))?.provider || 'The payment provider'} has processed the refund.` : 'No successful payment was recorded for this order.'}</span></div>}
-    <div className="client-payment-heading"><div><span className="order-title"><strong>{order.id}</strong><DueAgeIndicator order={order}/></span><span className="client-order-status-line"><span className={`order-status-badge client-order-status status-${visibleStatusClass}`}>{visibleStatus}</span><small>Placed {formatTimestamp(order.date)}</small></span></div><span>{formatMoney(balance)} outstanding</span></div>
+    <div className="client-payment-heading"><div><span className="order-title"><strong>{order.id}</strong><DueAgeIndicator order={order}/></span><span className="client-order-status-line"><span className={`order-status-badge client-order-status status-${visibleStatusClass}`}>{visibleStatus}</span><small>{showApprovalDate ? `Approved ${formatTimestamp(getClientOrderApprovalAt(order) || order.updatedAt || order.date)}` : `Placed ${formatTimestamp(order.date)}`}</small></span></div><span>{formatMoney(balance)} outstanding</span></div>
     <button type="button" className="client-order-timeline-toggle" aria-expanded={activityOpen} onClick={() => setActivityOpen(open => !open)}>{activityOpen ? 'Hide order progress' : `View order progress · ${orderTimeline.length} update${orderTimeline.length === 1 ? '' : 's'}`}<ChevronDown size={15}/></button>
     {activityOpen && <section className="client-order-timeline" aria-label={`Order progress for ${order.id}`}><strong>Order progress</strong>{orderTimeline.length ? <ol>{orderTimeline.map((event, index) => <li className={`timeline-${event.category}${index === orderTimeline.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div><b>{event.title}</b>{event.note && <small>{event.note}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol> : <p>There are no status updates yet.</p>}</section>}
     {order.promoApplied && <div className="order-promo-breakdown"><span>Order total before promo <strong>{formatMoney(order.amountDueBeforePromo)}</strong></span><span>{order.promoApplied.emoji || '🎉'} Promo code {order.promoApplied.code} <strong className="promo-discount-value">−{formatMoney(order.promoApplied.discount)}</strong></span><span>Amount due after discount <strong>{formatMoney(order.amountDue)}</strong></span>{!cancelled && <button type="button" className="text-button promo-remove-button" onClick={removePromo} disabled={promoBusy || busy || pending > 0} title={pending > 0 ? 'Wait for pending payments to finish before removing this promo code.' : undefined}>{promoBusy ? <LoadingAction loading label="Removing…"/> : 'Remove code'}</button>}</div>}
@@ -2660,6 +2673,7 @@ const clientDashboardTabs = [
   { id: 'pay-dues', label: 'Pay dues' },
   { id: 'orders', label: 'Orders & payments' },
   { id: 'in-progress-orders', label: 'In progress' },
+  { id: 'approved-orders', label: 'Approved' },
   { id: 'cancelled-orders', label: 'Cancelled orders' },
   { id: 'failed-transactions', label: 'Failed transactions' },
   { id: 'refunds', label: 'Refunds' },
@@ -3881,8 +3895,9 @@ function App() {
       ...(order.items || []).map(item => item.name)
     ].some(value => String(value || '').toLowerCase().includes(query))))
   }
-  const inProgressClientOrders = clientOrders.filter(order => ['In progress', 'Pending approval'].includes(order.status) && !order.approvedAt)
-  const activeClientOrders = clientOrders.filter(order => order.status !== 'Cancelled' && !(['In progress', 'Pending approval'].includes(order.status) && !order.approvedAt))
+  const inProgressClientOrders = clientOrders.filter(order => ['In progress', 'Pending approval'].includes(order.status))
+  const approvedClientOrders = clientOrders.filter(order => ['Approved', 'Complete'].includes(order.status))
+  const activeClientOrders = clientOrders.filter(order => order.status !== 'Cancelled' && !['In progress', 'Pending approval'].includes(order.status))
   const cancelledClientOrders = clientOrders.filter(order => order.status === 'Cancelled')
 
   return <>
@@ -4167,7 +4182,11 @@ function App() {
         </div>}
         {clientTab === 'in-progress-orders' && <section className="dash-panel client-orders-panel in-progress-client-orders-panel">
           <div className="panel-heading"><div><span className="eyebrow">AWAITING REVIEW</span><h2>Orders in progress</h2><p>These orders are awaiting the agency’s approval. Their status will update here.</p></div><span className="count-pill">{inProgressClientOrders.length} in progress</span></div>
-          {inProgressClientOrders.length ? <div className="client-payment-list">{inProgressClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} gatewayCharges={clientGatewayCharges} token={user.token} currentTime={currentTime} onUpdated={updated => { setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item)); if (updated.status === 'Cancelled') setClientTab('cancelled-orders') }} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Package size={19}/></div><h3>No orders in progress.</h3><p>Orders awaiting approval will appear here. Approved and rejected orders are listed under Orders &amp; payments.</p></div>}
+          {inProgressClientOrders.length ? <div className="client-payment-list">{inProgressClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} gatewayCharges={clientGatewayCharges} token={user.token} currentTime={currentTime} onUpdated={updated => { setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item)); if (updated.status === 'Cancelled') setClientTab('cancelled-orders') }} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Package size={19}/></div><h3>No orders in progress.</h3><p>Orders awaiting approval will appear here. Approved orders have their own tab.</p></div>}
+        </section>}
+        {clientTab === 'approved-orders' && <section className="dash-panel client-orders-panel approved-client-orders-panel">
+          <div className="panel-heading"><div><span className="eyebrow">APPROVED ORDER TRACKING</span><h2>Approved orders</h2><p>Approval time and each order status update are shown in the progress timeline.</p></div><span className="count-pill">{approvedClientOrders.length} approved</span></div>
+          {approvedClientOrders.length ? <div className="client-payment-list">{approvedClientOrders.map(order => <ClientPaymentOrder key={order.id} order={order} profileOrders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} gatewayCharges={clientGatewayCharges} token={user.token} currentTime={currentTime} showActivityByDefault showApprovalDate onUpdated={updated => setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item))} onPaymentSuccess={showPaymentSuccess}/>)}</div> : <div className="empty-state"><div className="empty-icon"><Check size={19}/></div><h3>No approved orders yet.</h3><p>Orders will appear here as soon as the agency approves them.</p></div>}
         </section>}
         {clientTab === 'cancelled-orders' && <section className="dash-panel client-orders-panel cancelled-client-orders-panel">
           <div className="panel-heading"><div><span className="eyebrow">ORDER CANCELLATIONS</span><h2>Cancelled orders</h2><p>Review cancelled orders and their payment or refund updates.</p></div><span className="count-pill">{cancelledClientOrders.length} cancelled</span></div>
