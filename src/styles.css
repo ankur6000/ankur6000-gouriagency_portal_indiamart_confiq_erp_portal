@@ -1669,6 +1669,11 @@ p{line-height:1.7}
 .gateway-settings-card>header h3{margin:0;color:#293a30;font-size:15px}
 .gateway-settings-card>header>div:first-child,.gateway-fee-toggle>div{display:grid;gap:5px}
 .gateway-settings-card small{color:#78847a;font-size:10px}
+.gateway-settings-card>header .gateway-brand{display:flex;align-items:center;gap:13px;min-width:0}
+.gateway-settings-card .gateway-brand>img{display:block;width:112px;height:38px;padding:6px 9px;border:1px solid #e3e9e1;border-radius:7px;background:#fff;object-fit:contain;box-sizing:border-box}
+.gateway-settings-card .gateway-brand>img.gateway-logo-payu{width:84px;padding:5px 10px;border-color:#19342c;background:#19342c}
+.gateway-settings-card .gateway-brand>img.gateway-logo-easebuzz{width:116px}
+.gateway-settings-card .gateway-brand>div{display:grid;gap:5px}
 .gateway-settings-card .gateway-configured{color:#3d7955}
 .gateway-settings-card .gateway-unconfigured{color:#9c6b36}
 .gateway-availability>span{color:#64746a;font-size:10px}

@@ -1619,6 +1619,12 @@ function PaymentChargeSettings({ token }) {
 
 const defaultGatewaySettings = Object.fromEntries(['razorpay', 'cashfree', 'payu', 'easebuzz'].map(key => [key, { enabled: true, chargeEnabled: false, type: 'fixed', value: '0', scheduleMode: 'always', startsAt: '', endsAt: '', dailyStartTime: '00:00', dailyEndTime: '23:59' }]))
 const gatewayLabels = { razorpay: 'Razorpay', cashfree: 'Cashfree', payu: 'PayU', easebuzz: 'Easebuzz' }
+const gatewayLogoSources = {
+  razorpay: { src: 'https://razorpay.com/build/browser/static/static/razorpay-logo.svg', className: 'gateway-logo-razorpay' },
+  cashfree: { src: 'https://cashfreelogo.cashfree.com/website/landings/homepage/cashfreeLogo.png', className: 'gateway-logo-cashfree' },
+  payu: { src: '/payment-logos/payu-official-crop.png', className: 'gateway-logo-payu' },
+  easebuzz: { src: '/payment-logos/easebuzz.svg', className: 'gateway-logo-easebuzz' }
+}
 function PaymentGatewaySettings({ token }) {
   const [settings, setSettings] = useState(defaultGatewaySettings)
   const [configured, setConfigured] = useState({})
@@ -1662,7 +1668,7 @@ function PaymentGatewaySettings({ token }) {
       <div className="gateway-settings-list">{Object.entries(gatewayLabels).map(([key, label]) => {
         const gateway = settings[key]
         return <article className="gateway-settings-card" key={key}>
-          <header><div><h3>{label}</h3><small className={configured[label] ? 'gateway-configured' : 'gateway-unconfigured'}>{configured[label] ? 'Credentials configured' : 'Credentials not configured on server'}</small></div><div className="gateway-availability"><span>{gateway.enabled ? 'Visible to clients' : 'Temporarily hidden'}</span><button type="button" className={`professional-switch${gateway.enabled ? ' is-on' : ''}`} role="switch" aria-checked={gateway.enabled} aria-label={`Enable ${label} for clients`} disabled={loading || saving} onClick={() => update(key, 'enabled', !gateway.enabled)}><i/></button></div></header>
+          <header><div className="gateway-brand"><img className={gatewayLogoSources[key].className} src={gatewayLogoSources[key].src} alt="" aria-hidden="true"/><div><h3>{label}</h3><small className={configured[label] ? 'gateway-configured' : 'gateway-unconfigured'}>{configured[label] ? 'Credentials configured' : 'Credentials not configured on server'}</small></div></div><div className="gateway-availability"><span>{gateway.enabled ? 'Visible to clients' : 'Temporarily hidden'}</span><button type="button" className={`professional-switch${gateway.enabled ? ' is-on' : ''}`} role="switch" aria-checked={gateway.enabled} aria-label={`Enable ${label} for clients`} disabled={loading || saving} onClick={() => update(key, 'enabled', !gateway.enabled)}><i/></button></div></header>
           <div className="gateway-fee-toggle"><div><strong>Gateway fee</strong><small>{gateway.chargeEnabled ? 'Added to the payment total for this method' : 'No gateway-specific fee'}</small></div><button type="button" className={`professional-switch${gateway.chargeEnabled ? ' is-on' : ''}`} role="switch" aria-checked={gateway.chargeEnabled} aria-label={`Enable ${label} fee`} disabled={loading || saving} onClick={() => update(key, 'chargeEnabled', !gateway.chargeEnabled)}><i/></button></div>
           {gateway.chargeEnabled && <>
             <div className="gateway-fee-grid"><label>Fee type<select value={gateway.type} onChange={event => update(key, 'type', event.target.value)} disabled={loading || saving}><option value="fixed">Fixed amount (â‚¹)</option><option value="percent">Percentage (%)</option></select></label><label>{gateway.type === 'percent' ? 'Fee percentage' : 'Fee amount (â‚¹)'}<input type="number" min="0.01" max={gateway.type === 'percent' ? '100' : '1000000000'} step="0.01" value={gateway.value} onChange={event => update(key, 'value', event.target.value)} placeholder={gateway.type === 'percent' ? '2' : '10'} disabled={loading || saving}/></label><label>Fee schedule<select value={gateway.scheduleMode} onChange={event => update(key, 'scheduleMode', event.target.value)} disabled={loading || saving}><option value="always">Every day, all day</option><option value="daily">Daily time window</option><option value="date-time">Date and time range</option></select></label></div>
