@@ -1713,3 +1713,16 @@ p{line-height:1.7}
 @keyframes dashboard-chart-breathe{0%,100%{filter:drop-shadow(0 4px 9px #294d3612)}50%{filter:drop-shadow(0 6px 13px #6c9a6338)}}
 @keyframes dashboard-progress-glow{0%,100%{box-shadow:0 0 0 3px #a8d97920,0 0 5px #9cda6c33}50%{box-shadow:0 0 0 5px #a8d97935,0 0 14px #9cda6c88}}
 @media(prefers-reduced-motion:reduce){.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .payment-overview-grid article,.dashboard .admin-daily-bar-track i,.dashboard .client-status-donut,.dashboard .admin-payment-donut,.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:none!important;transition:none!important}}
+
+/* Clear, consistent hover feedback across public navigation and dashboard tabs. */
+.topbar nav button{position:relative;border-radius:5px;transition:color .18s ease,background-color .18s ease,box-shadow .18s ease,transform .18s ease}
+.topbar nav button:after{position:absolute;right:4px;bottom:2px;left:4px;height:2px;border-radius:2px;background:linear-gradient(90deg,#91b468,#c3f16b);content:"";transform:scaleX(0);transform-origin:left;transition:transform .2s ease}
+.topbar nav button:hover,.topbar nav button:focus-visible,.topbar nav button.nav-active{color:#26362d;background:#eaf0e7;box-shadow:0 4px 12px #415c5012;transform:translateY(-1px)}
+.topbar nav button:hover:after,.topbar nav button:focus-visible:after,.topbar nav button.nav-active:after{transform:scaleX(1)}
+.topbar nav .nav-login:hover,.topbar nav .nav-login:focus-visible{border-color:#415c50;background:#415c50;color:#fff;box-shadow:0 6px 16px #415c5030}
+.dashboard-tabs button{position:relative;border-radius:6px 6px 0 0;transition:color .18s ease,background-color .18s ease,box-shadow .18s ease,transform .18s ease}
+.dashboard-tabs button:hover,.dashboard-tabs button:focus-visible{color:#26362d;background:linear-gradient(180deg,#eaf1e7,#f7f9f6);box-shadow:0 5px 14px #415c5014;transform:translateY(-1px)}
+.dashboard-tabs button.selected:hover,.dashboard-tabs button.selected:focus-visible{background:linear-gradient(180deg,#e7f0e4,#f4f7f2);box-shadow:0 5px 15px #415c5018}
+.mobile-menu{border-radius:6px;transition:color .18s ease,background-color .18s ease,box-shadow .18s ease,transform .18s ease}
+.mobile-menu:hover,.mobile-menu:focus-visible{background:#eaf0e7;color:#26362d;box-shadow:0 4px 12px #415c5018;transform:translateY(-1px)}
+@media(prefers-reduced-motion:reduce){.topbar nav button,.topbar nav button:after,.dashboard-tabs button,.mobile-menu{transition:none!important}}
