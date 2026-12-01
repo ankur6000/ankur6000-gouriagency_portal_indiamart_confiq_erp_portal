@@ -1661,3 +1661,26 @@ p{line-height:1.7}
 .dashboard .client-transaction-progress.refund-progress.status-failed li.is-current b,.dashboard .client-transaction-progress.refund-progress.status-manual-review li.is-current b{color:#a4473e}
 @media(max-width:600px){.dashboard .client-transaction-row{grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:0 12px;padding:15px 2px}.dashboard .client-transaction-progress{padding:12px 12px 6px}.dashboard .client-transaction-progress li{min-height:56px}.dashboard .client-transaction-amount{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.dashboard .client-transaction-progress-dot{scroll-behavior:auto}}
+
+.gateway-settings-form{display:grid;gap:16px;padding:22px 24px 24px}
+.gateway-settings-list{display:grid;gap:12px}
+.gateway-settings-card{display:grid;gap:15px;padding:17px;border:1px solid #dce7d9;border-radius:10px;background:linear-gradient(140deg,#fff,#f8fbf7)}
+.gateway-settings-card>header,.gateway-availability,.gateway-fee-toggle{display:flex;align-items:center;justify-content:space-between;gap:15px}
+.gateway-settings-card>header h3{margin:0;color:#293a30;font-size:15px}
+.gateway-settings-card>header>div:first-child,.gateway-fee-toggle>div{display:grid;gap:5px}
+.gateway-settings-card small{color:#78847a;font-size:10px}
+.gateway-settings-card .gateway-configured{color:#3d7955}
+.gateway-settings-card .gateway-unconfigured{color:#9c6b36}
+.gateway-availability>span{color:#64746a;font-size:10px}
+.gateway-fee-toggle{padding-top:12px;border-top:1px solid #e7ede5}
+.gateway-fee-toggle strong{color:#34473a;font-size:12px}
+.gateway-fee-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.gateway-fee-grid label{display:grid;align-content:start;gap:7px;color:#45564a;font-size:10px;font-weight:700}
+.gateway-fee-grid input,.gateway-fee-grid select{width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid #d9e1d8;border-radius:6px;background:#fbfcfa;color:#26342b;font:12px 'Manrope',Arial,sans-serif}
+.gateway-fee-grid input:focus,.gateway-fee-grid select:focus{outline:0;border-color:#8fbd6c;box-shadow:0 0 0 3px #a8d9792a}
+.gateway-schedule-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dashboard .gateway-settings-panel{overflow:hidden;border:1px solid #dce7da;border-radius:13px;background:linear-gradient(145deg,#fff,#f8fbf7);box-shadow:0 9px 23px #1b38240a}
+.dashboard .gateway-settings-card{border-color:#dce7d9;background:linear-gradient(140deg,#fff,#f8fbf7)}
+.dashboard .gateway-fee-grid input,.dashboard .gateway-fee-grid select{border-color:#d8e4d6;border-radius:7px;background:#fcfdfb}
+.dashboard .gateway-settings-form{padding:22px 24px 24px}
+@media(max-width:700px){.gateway-settings-form{padding:16px}.gateway-fee-grid{grid-template-columns:minmax(0,1fr)}.gateway-availability{align-items:flex-end;flex-direction:column;gap:7px}.gateway-settings-card>header{align-items:flex-start}.gateway-settings-card{padding:14px}}

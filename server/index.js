@@ -256,6 +256,27 @@ function normalizePaymentSettings(settings) {
   const orderIntake = settings?.orderIntake || {}
   const promo = settings?.promoCode || {}
   const paymentCharges = settings?.paymentCharges || {}
+  const rawGatewaySettings = settings?.gatewaySettings || {}
+  const gatewayNames = ['Razorpay', 'Cashfree', 'PayU', 'Easebuzz']
+  const gatewaySettings = Object.fromEntries(gatewayNames.map(name => {
+    const key = name.toLowerCase()
+    const gateway = rawGatewaySettings[key] || {}
+    const value = Number(gateway.value)
+    const scheduleMode = ['always', 'daily', 'date-time'].includes(gateway.scheduleMode) ? gateway.scheduleMode : 'always'
+    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/
+    return [key, {
+      enabled: typeof gateway.enabled === 'boolean' ? gateway.enabled : true,
+      chargeEnabled: gateway.chargeEnabled === true,
+      type: gateway.type === 'percent' ? 'percent' : 'fixed',
+      value: Number.isFinite(value) && value > 0 ? Math.min(value, gateway.type === 'percent' ? 100 : 1000000000) : 0,
+      scheduleMode,
+      startsAt: normalizePromoDate(gateway.startsAt),
+      endsAt: normalizePromoDate(gateway.endsAt),
+      dailyStartTime: timePattern.test(gateway.dailyStartTime || '') ? gateway.dailyStartTime : '00:00',
+      dailyEndTime: timePattern.test(gateway.dailyEndTime || '') ? gateway.dailyEndTime : '23:59'
+    }]
+  }))
+
   const chargeRows = Array.isArray(paymentCharges.items) ? paymentCharges.items.slice(0, 100).map(item => {
     const reason = typeof item?.reason === 'string' ? item.reason.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) : ''
     const value = Number(item?.value)
@@ -290,7 +311,8 @@ function normalizePaymentSettings(settings) {
       startsAt: normalizePromoDate(paymentCharges.startsAt),
       endsAt: normalizePromoDate(paymentCharges.endsAt),
       items: chargeRows
-    }
+    },
+    gatewaySettings
   }
 }
 function getActivePaymentCharges(now = Date.now()) {
@@ -311,6 +333,42 @@ function calculatePaymentChargeBreakdown(baseAmount, chargeRules = getActivePaym
     return { id: rule.id, reason: rule.reason, type: rule.type, value: Number(rule.value), amount: Math.round((rawAmount + Number.EPSILON) * 100) / 100 }
   }).filter(item => item.amount > 0)
 }
+function gatewayIsConfigured(provider) {
+  return provider === 'Razorpay' ? RAZORPAY_CONFIGURED
+    : provider === 'Cashfree' ? CASHFREE_CONFIGURED
+      : provider === 'PayU' ? PAYU_CONFIGURED
+        : provider === 'Easebuzz' ? EASEBUZZ_CONFIGURED : false
+}
+function gatewayIsEnabled(provider) {
+  return gatewayIsConfigured(provider) && paymentSettings.gatewaySettings?.[String(provider).toLowerCase()]?.enabled !== false
+}
+function gatewayScheduleIsActive(settings, now = Date.now()) {
+  if (settings.scheduleMode === 'date-time') {
+    const start = Date.parse(settings.startsAt || '')
+    const end = Date.parse(settings.endsAt || '')
+    return Number.isFinite(start) && Number.isFinite(end) && now >= start && now < end
+  }
+  if (settings.scheduleMode === 'daily') {
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(now))
+    const start = settings.dailyStartTime || '00:00'
+    const end = settings.dailyEndTime || '23:59'
+    return start <= end ? time >= start && time <= end : time >= start || time <= end
+  }
+  return true
+}
+function getActiveGatewayCharges(provider, now = Date.now()) {
+  const key = String(provider || '').toLowerCase()
+  const settings = paymentSettings.gatewaySettings?.[key]
+  if (!settings?.enabled || !settings.chargeEnabled || !settings.value || !gatewayScheduleIsActive(settings, now)) return []
+  return [{ id: `gateway-${key}`, reason: `${provider} payment fee`, type: settings.type, value: settings.value }]
+}
+function clientGatewayChargeSettings(now = Date.now()) {
+  return Object.fromEntries(['Razorpay', 'Cashfree', 'PayU', 'Easebuzz'].map(provider => [provider, getActiveGatewayCharges(provider, now)]))
+}
+function calculateCheckoutChargeBreakdown(baseAmount, provider = '') {
+  return calculatePaymentChargeBreakdown(baseAmount, [...getActivePaymentCharges(), ...getActiveGatewayCharges(provider)])
+}
+
 function paymentChargeTotal(breakdown = []) {
   return Math.round(breakdown.reduce((sum, item) => sum + Number(item.amount || 0), 0) * 100) / 100
 }
@@ -3499,7 +3557,7 @@ const server = http.createServer(async (req, res) => {
     const clientOrders = profileId ? orders.filter(order => order.profileId === profileId) : []
     const profile = profileId ? [...profilesByGst.values()].find(item => item.id === profileId) || null : null
     const promoCode = isPromoCodeLive(paymentSettings.promoCode) ? paymentSettings.promoCode : null
-    return json(res, 200, { orders: clientOrders.map(clientOrderForDashboard), profile: dashboardProfile(profile), razorpayKeyId: RAZORPAY_CONFIGURED ? RAZORPAY_KEY_ID : '', cashfreeEnabled: CASHFREE_CONFIGURED, cashfreeEnvironment: CASHFREE_ENVIRONMENT, payuEnabled: PAYU_CONFIGURED, easebuzzEnabled: EASEBUZZ_CONFIGURED, bankTransferDetails: paymentSettings.bankTransfer, promoCode, paymentCharges: getActivePaymentCharges() })
+    return json(res, 200, { orders: clientOrders.map(clientOrderForDashboard), profile: dashboardProfile(profile), razorpayKeyId: gatewayIsEnabled('Razorpay') ? RAZORPAY_KEY_ID : '', cashfreeEnabled: gatewayIsEnabled('Cashfree'), cashfreeEnvironment: CASHFREE_ENVIRONMENT, payuEnabled: gatewayIsEnabled('PayU'), easebuzzEnabled: gatewayIsEnabled('Easebuzz'), bankTransferDetails: paymentSettings.bankTransfer, promoCode, paymentCharges: getActivePaymentCharges(), gatewayCharges: clientGatewayChargeSettings() })
   }
   if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/promo')) {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
@@ -3591,10 +3649,7 @@ const server = http.createServer(async (req, res) => {
     if (!body) return
     const provider = ['Razorpay', 'Cashfree', 'PayU', 'Easebuzz'].includes(body.provider) ? body.provider : ''
     if (!provider) return json(res, 400, { error: 'Choose Razorpay, Cashfree, PayU, or Easebuzz for a combined order payment.' })
-    if (provider === 'Cashfree' && !CASHFREE_CONFIGURED) return json(res, 503, { error: 'Cashfree checkout is not configured on the server.' })
-    if (provider === 'Razorpay' && !RAZORPAY_CONFIGURED) return json(res, 503, { error: 'Razorpay checkout is not configured on the server.' })
-    if (provider === 'PayU' && !PAYU_CONFIGURED) return json(res, 503, { error: 'PayU checkout is not configured on the server. Add PAYU_MERCHANT_KEY and PAYU_MERCHANT_SALT.' })
-    if (provider === 'Easebuzz' && !EASEBUZZ_CONFIGURED) return json(res, 503, { error: 'Easebuzz checkout is not configured on the server. Add EASEBUZZ_KEY and EASEBUZZ_SALT.' })
+    if (!gatewayIsEnabled(provider)) return json(res, 503, { error: `${provider} is currently unavailable. Choose another payment method or contact the agency.` })
     const requestedIds = Array.isArray(body.orderIds) ? [...new Set(body.orderIds.map(value => String(value || '').trim()).filter(Boolean))] : []
     if (requestedIds.length < 2 || requestedIds.length > 100) return json(res, 400, { error: 'Select at least two orders, and no more than 100, to make a combined payment.' })
     const selectedOrders = requestedIds.map(id => orders.find(order => order.id === id && order.profileId === profileId))
@@ -3606,7 +3661,7 @@ const server = http.createServer(async (req, res) => {
     })
     if (allocations.some(({ order, amount }) => order.status === 'Cancelled' || amount <= 0)) return json(res, 409, { error: 'Every selected order must be active and have an unpaid balance available for payment. Refresh the list and select again.' })
     const baseAmount = Math.round(allocations.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
-    const chargeBreakdown = calculatePaymentChargeBreakdown(baseAmount)
+    const chargeBreakdown = calculateCheckoutChargeBreakdown(baseAmount, provider)
     const chargeAmount = paymentChargeTotal(chargeBreakdown)
     const totalAmount = Math.round((baseAmount + chargeAmount) * 100) / 100
     const chargeAllocations = allocatePaymentCharges(allocations, chargeBreakdown, baseAmount)
@@ -3722,7 +3777,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/cashfree-checkout')) {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token || !clientSessions.has(token)) return json(res, 401, { error: 'Client sign-in required.' })
-    if (!CASHFREE_CONFIGURED) return json(res, 503, { error: 'Cashfree checkout is not configured. Add CASHFREE_CLIENT_ID and CASHFREE_CLIENT_SECRET to the server environment.' })
+    if (!gatewayIsEnabled('Cashfree')) return json(res, 503, { error: 'Cashfree is currently unavailable. Choose another payment method or contact the agency.' })
     const profileId = clientSessions.get(token)
     const orderId = decodeURIComponent(url.pathname.slice('/api/client/orders/'.length, -'/cashfree-checkout'.length))
     const order = orders.find(item => item.id === orderId && item.profileId === profileId)
@@ -3734,7 +3789,7 @@ const server = http.createServer(async (req, res) => {
     const availableDue = profileAvailableBalance(profileId)
     if (!Number.isFinite(amount) || Math.round(amount * 100) < 100 || amount > availableDue + 0.001) return json(res, 400, { error: 'Enter a Cashfree payment amount of at least ₹1 and no more than this profile’s total outstanding balance.' })
     const baseAmount = Math.round(amount * 100) / 100
-    const chargeBreakdown = calculatePaymentChargeBreakdown(baseAmount)
+    const chargeBreakdown = calculateCheckoutChargeBreakdown(baseAmount, 'Cashfree')
     const chargeAmount = paymentChargeTotal(chargeBreakdown)
     const transactionAmount = Math.round((baseAmount + chargeAmount) * 100) / 100
     const profile = [...profilesByGst.values()].find(item => item.id === profileId)
@@ -3810,7 +3865,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/easebuzz-checkout')) {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token || !clientSessions.has(token)) return json(res, 401, { error: 'Client sign-in required.' })
-    if (!EASEBUZZ_CONFIGURED) return json(res, 503, { error: 'Easebuzz checkout is not configured. Add EASEBUZZ_KEY and EASEBUZZ_SALT to the server environment.' })
+    if (!gatewayIsEnabled('Easebuzz')) return json(res, 503, { error: 'Easebuzz is currently unavailable. Choose another payment method or contact the agency.' })
     const profileId = clientSessions.get(token)
     const orderId = decodeURIComponent(url.pathname.slice('/api/client/orders/'.length, -'/easebuzz-checkout'.length))
     const order = orders.find(item => item.id === orderId && item.profileId === profileId)
@@ -3822,7 +3877,7 @@ const server = http.createServer(async (req, res) => {
     const availableDue = profileAvailableBalance(profileId)
     if (!Number.isFinite(amount) || Math.round(amount * 100) < 100 || amount > availableDue + 0.001) return json(res, 400, { error: 'Enter an Easebuzz payment amount of at least INR 1 and no more than this profile’s total outstanding balance.' })
     const baseAmount = Math.round(amount * 100) / 100
-    const chargeBreakdown = calculatePaymentChargeBreakdown(baseAmount)
+    const chargeBreakdown = calculateCheckoutChargeBreakdown(baseAmount, 'Easebuzz')
     const chargeAmount = paymentChargeTotal(chargeBreakdown)
     const transactionAmount = Math.round((baseAmount + chargeAmount) * 100) / 100
     const profile = [...profilesByGst.values()].find(item => item.id === profileId)
@@ -3876,7 +3931,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/payu-checkout')) {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token || !clientSessions.has(token)) return json(res, 401, { error: 'Client sign-in required.' })
-    if (!PAYU_CONFIGURED) return json(res, 503, { error: 'PayU checkout is not configured. Add PAYU_MERCHANT_KEY and PAYU_MERCHANT_SALT to the server environment.' })
+    if (!gatewayIsEnabled('PayU')) return json(res, 503, { error: 'PayU is currently unavailable. Choose another payment method or contact the agency.' })
     const profileId = clientSessions.get(token)
     const orderId = decodeURIComponent(url.pathname.slice('/api/client/orders/'.length, -'/payu-checkout'.length))
     const order = orders.find(item => item.id === orderId && item.profileId === profileId)
@@ -3888,7 +3943,7 @@ const server = http.createServer(async (req, res) => {
     const availableDue = profileAvailableBalance(profileId)
     if (!Number.isFinite(amount) || Math.round(amount * 100) < 100 || amount > availableDue + 0.001) return json(res, 400, { error: 'Enter a PayU payment amount of at least INR 1 and no more than this profile’s total outstanding balance.' })
     const baseAmount = Math.round(amount * 100) / 100
-    const chargeBreakdown = calculatePaymentChargeBreakdown(baseAmount)
+    const chargeBreakdown = calculateCheckoutChargeBreakdown(baseAmount, 'PayU')
     const chargeAmount = paymentChargeTotal(chargeBreakdown)
     const transactionAmount = Math.round((baseAmount + chargeAmount) * 100) / 100
     const profile = [...profilesByGst.values()].find(item => item.id === profileId)
@@ -3943,7 +3998,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname.startsWith('/api/client/orders/') && url.pathname.endsWith('/checkout')) {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token || !clientSessions.has(token)) return json(res, 401, { error: 'Client sign-in required.' })
-    if (!RAZORPAY_CONFIGURED) return json(res, 503, { error: 'Razorpay checkout is not configured. Add the API key ID and secret on the server.' })
+    if (!gatewayIsEnabled('Razorpay')) return json(res, 503, { error: 'Razorpay is currently unavailable. Choose another payment method or contact the agency.' })
     const profileId = clientSessions.get(token)
     if (!profileId) return json(res, 403, { error: 'A registered customer profile is required to pay an order.' })
     const orderId = decodeURIComponent(url.pathname.slice('/api/client/orders/'.length, -'/checkout'.length))
@@ -3957,7 +4012,7 @@ const server = http.createServer(async (req, res) => {
     const availableDue = profileAvailableBalance(profileId)
     if (!Number.isFinite(amount) || amountPaise < 100 || amount > availableDue + 0.001) return json(res, 400, { error: 'Enter an online payment amount of at least ₹1 and no more than this profile’s total outstanding balance.' })
     const baseAmount = Math.round(amountPaise) / 100
-    const chargeBreakdown = calculatePaymentChargeBreakdown(baseAmount)
+    const chargeBreakdown = calculateCheckoutChargeBreakdown(baseAmount, 'Razorpay')
     const chargeAmount = paymentChargeTotal(chargeBreakdown)
     const transactionAmount = Math.round((baseAmount + chargeAmount) * 100) / 100
     const transactionAmountPaise = Math.round(transactionAmount * 100)
@@ -4229,6 +4284,39 @@ const server = http.createServer(async (req, res) => {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
     return json(res, 200, { bankTransferDetails: paymentSettings.bankTransfer, dueReminderSettings: paymentSettings.dueReminders, orderIntakeSettings: paymentSettings.orderIntake, promoCodeSettings: paymentSettings.promoCode, paymentChargeSettings: paymentSettings.paymentCharges })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/gateway-settings') {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
+    return json(res, 200, { gatewaySettings: paymentSettings.gatewaySettings, gatewayConfigured: { Razorpay: RAZORPAY_CONFIGURED, Cashfree: CASHFREE_CONFIGURED, PayU: PAYU_CONFIGURED, Easebuzz: EASEBUZZ_CONFIGURED } })
+  }
+  if (req.method === 'PUT' && url.pathname === '/api/admin/gateway-settings') {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
+    const body = await readJson(req, res)
+    if (!body) return
+    const gateways = body.gatewaySettings || {}
+    for (const name of ['Razorpay', 'Cashfree', 'PayU', 'Easebuzz']) {
+      const gateway = gateways[name.toLowerCase()]
+      if (!gateway || typeof gateway.enabled !== 'boolean' || typeof gateway.chargeEnabled !== 'boolean') return json(res, 400, { error: `Set the availability and charge switches for ${name}.` })
+      const value = Number(gateway.value)
+      if (!['fixed', 'percent'].includes(gateway.type) || !['always', 'daily', 'date-time'].includes(gateway.scheduleMode) || !Number.isFinite(value) || value < 0 || (gateway.type === 'percent' && value > 100) || (gateway.type === 'fixed' && value > 1000000000)) return json(res, 400, { error: `Enter a valid fixed amount or percentage for ${name}.` })
+      if (gateway.chargeEnabled && value <= 0) return json(res, 400, { error: `Enter a charge amount or percentage for ${name} before enabling its fee.` })
+      if (gateway.scheduleMode === 'date-time') {
+        const start = Date.parse(gateway.startsAt || '')
+        const end = Date.parse(gateway.endsAt || '')
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return json(res, 400, { error: `Set a valid start and end date/time for the ${name} fee.` })
+      }
+      if (gateway.scheduleMode === 'daily' && (!/^([01]\d|2[0-3]):[0-5]\d$/.test(gateway.dailyStartTime || '') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(gateway.dailyEndTime || ''))) return json(res, 400, { error: `Set a valid daily start and end time for the ${name} fee.` })
+    }
+    const previousSettings = paymentSettings
+    paymentSettings = normalizePaymentSettings({ ...paymentSettings, gatewaySettings: gateways })
+    try { await persistPortalState() }
+    catch {
+      paymentSettings = previousSettings
+      return json(res, 503, { error: 'MongoDB Atlas could not save the gateway settings. Please try again.' })
+    }
+    return json(res, 200, { gatewaySettings: paymentSettings.gatewaySettings, gatewayConfigured: { Razorpay: RAZORPAY_CONFIGURED, Cashfree: CASHFREE_CONFIGURED, PayU: PAYU_CONFIGURED, Easebuzz: EASEBUZZ_CONFIGURED } })
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/payment-charge-settings') {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
