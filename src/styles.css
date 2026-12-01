@@ -1348,107 +1348,6 @@ p{line-height:1.7}
 .client-access-flag.is-blocked{color:#b2483e!important}
 @media(max-width:600px){.admin-client-access-panel{align-items:flex-start;flex-direction:column;margin:12px;padding:13px}.admin-client-access-panel .button{width:100%}}
 
-/* Dashboard visual refresh: polished agency green with restrained neon accents. */
-:root{--dashboard-ink:#14231f;--dashboard-panel:#1b2b26;--dashboard-panel-raised:#223730;--dashboard-neon:#c3f16b;--dashboard-cyan:#64e6cb;--dashboard-glow:0 0 22px #c3f16b26}
-.dashboard .dash-head{position:relative;padding:20px 22px 24px;margin:0 0 24px;border:1px solid #d9e3da;border-radius:15px;background:radial-gradient(ellipse at 8% 0%,#d9f2c54a,transparent 40%),linear-gradient(125deg,#fbfdfa,#f0f5ef);box-shadow:0 18px 45px #1b38240c;animation:dashboard-enter .5s ease both}
-.dashboard .dash-head:after{position:absolute;right:20px;bottom:0;left:20px;height:1px;content:"";background:linear-gradient(90deg,transparent,#8cba765c,#65d9c34a,transparent)}
-.dashboard .dash-head .inner-title{margin-top:16px;margin-bottom:10px}
-.dashboard .dash-head .live-dot{background:#7da857;box-shadow:0 0 0 4px #94c86d24,0 0 14px #93d4539c}
-.dashboard .dashboard-tabs{position:relative;margin:0 0 24px;padding:5px;border:1px solid #dce5dc;border-radius:11px;background:#e9eee8;box-shadow:inset 0 1px 2px #243a2c0a}
-.dashboard .dashboard-tabs button{min-height:42px;border:0;border-radius:8px;transition:color .2s,background .2s,box-shadow .2s,transform .2s}
-.dashboard .dashboard-tabs button:hover{background:#f7faf5;transform:translateY(-1px)}
-.dashboard .dashboard-tabs button.selected{background:#1d2c27;color:#eff8ed;box-shadow:0 5px 16px #1b382432,0 0 0 1px #9ece6b55}
-.dashboard .dashboard-tabs button:focus-visible{outline:2px solid #89bb55;outline-offset:2px}
-.dashboard .dash-panel{border-color:#d9e3da;border-radius:14px;background:linear-gradient(145deg,#fbfcfa 0%,#f7faf6 100%);box-shadow:0 14px 38px #1b38240b;animation:dashboard-enter .45s ease both}
-.dashboard .dash-panel>.panel-heading{border-bottom-color:#e3eae2}
-.dashboard .stats-grid article{position:relative;overflow:hidden;border-color:#dce5db;border-radius:11px;background:linear-gradient(145deg,#fff,#f5f9f3);box-shadow:0 8px 20px #1d33240a;transition:transform .22s,border-color .22s,box-shadow .22s}
-.dashboard .stats-grid article:after{position:absolute;right:-24px;bottom:-38px;width:95px;height:95px;border:1px solid #a5d46b38;border-radius:50%;content:"";box-shadow:0 0 0 10px #a5d46b0a,0 0 0 21px #a5d46b08;pointer-events:none}
-.dashboard .stats-grid article:hover{transform:translateY(-3px);border-color:#a6c991;box-shadow:0 12px 28px #29472b14,var(--dashboard-glow)}
-.dashboard .stats-grid article>strong{color:#263d31}
-.dashboard .dashboard-clock{border-color:#d5e2d4;border-radius:10px;background:#f8fbf7;box-shadow:0 5px 16px #233a2a0a}
-.dashboard .dashboard-clock-live{background:#72be5c;box-shadow:0 0 0 4px #8fc97626,0 0 13px #8ed75f}
-.dashboard .dashboard-clock strong{font-size:15px;letter-spacing:.4px}
-.dashboard .button.dark{border-color:#293f34;background:linear-gradient(120deg,#1a2a25,#304b3d);box-shadow:0 8px 20px #213b2b27}
-.dashboard .button.dark:hover{border-color:#a4d66e;box-shadow:0 8px 24px #81ba4a35,0 0 0 1px #a6d66d66}
-.dashboard .button.outline{transition:transform .2s,border-color .2s,box-shadow .2s}
-.dashboard .button.outline:hover{transform:translateY(-1px);border-color:#8fb86e;box-shadow:0 0 0 3px #a8d77920}
-.admin-overview-chart,.sales-chart-panel{position:relative;overflow:hidden;border:1px solid #2e4940;border-radius:13px;background:radial-gradient(ellipse at 95% 0%,#2f554433,transparent 38%),linear-gradient(145deg,#182823,#20352e 72%,#1a2d27);box-shadow:0 12px 28px #172e241c;color:#edf5e9;animation:dashboard-card-in .55s ease both}
-.admin-overview-chart:before,.sales-chart-panel:before{position:absolute;top:0;right:18px;left:18px;height:1px;content:"";background:linear-gradient(90deg,transparent,#c3f16b8c,#64e6cb7d,transparent);opacity:.7}
-.admin-overview-chart:nth-child(2),.sales-additional-graphs>.sales-chart-panel:nth-child(2){animation-delay:.08s}
-.admin-overview-chart:nth-child(3),.sales-additional-graphs>.sales-chart-panel:nth-child(3){animation-delay:.16s}
-.admin-overview-chart:nth-child(4),.sales-additional-graphs>.sales-chart-panel:nth-child(4){animation-delay:.24s}
-.admin-overview-chart-heading h3,.sales-chart-heading h3{color:#f1f7ee}
-.admin-overview-chart-heading>strong,.sales-chart-heading>span{color:#d5f39f}
-.admin-overview-chart .eyebrow,.sales-chart-heading .eyebrow{color:#9db6a5}
-.admin-overview-chart-heading,.sales-chart-heading{position:relative;z-index:1}
-.admin-daily-bars{position:relative;background:repeating-linear-gradient(to top,transparent 0,transparent 32px,#e7f1e50c 33px,#e7f1e50c 34px);border-bottom:1px solid #d8eadb22;border-radius:4px}
-.admin-daily-bar-track{border-right:1px solid #dcebdd10;border-left:1px solid #dcebdd10;background:#e4f0e90c}
-.admin-daily-bar-track i{background:linear-gradient(180deg,#c8ff77 0%,#70e4bb 72%,#49cfae 100%);box-shadow:0 0 12px #aaf16c4f,0 0 22px #65e6cb24;animation:chart-bar-rise .7s cubic-bezier(.2,.7,.2,1) both;transform-origin:bottom}
-.admin-daily-bar-column>small,.monthly-finance-column>small{color:#a9bdaf}
-.admin-daily-bar-column>strong,.monthly-finance-column>strong{color:#e1f2d5}
-.admin-daily-bar-column>span,.monthly-finance-column>span{color:#9bb0a2}
-.admin-payment-donut,.client-status-donut{filter:drop-shadow(0 0 13px #9de86b33);animation:donut-glow 4s ease-in-out infinite}
-.admin-payment-donut>div,.client-status-donut>div{background:#1b2d27;border:1px solid #b0df8c5c;box-shadow:inset 0 0 18px #a4de7520,0 0 16px #9bd86d20}
-.admin-payment-donut>div strong,.client-status-donut>div strong{color:#dcffad}
-.admin-payment-donut>div span,.client-status-donut>div span{color:#a8baad}
-.admin-payment-donut-legend>span,.admin-payment-donut-legend>small{color:#bdcfc2}
-.admin-payment-donut-legend>span strong{color:#eff9ea}
-.admin-payment-donut-legend>small{color:#93aa9a}
-.admin-payment-donut-legend>span i{box-shadow:0 0 9px currentColor}
-.admin-status-bar-row{color:#c0d1c4}
-.admin-status-bar-row>div{background:#f0fff00d;box-shadow:inset 0 1px 2px #0005}
-.admin-status-bar-row>div i{box-shadow:0 0 10px currentColor;animation:chart-fill-in .7s ease both}
-.admin-status-bar-row>strong{color:#eff9eb}
-.monthly-finance-legend{color:#bdcfc2}
-.monthly-finance-legend small{color:#94aa9b}
-.monthly-finance-legend i.billed{background:#91b58e;box-shadow:0 0 9px #a6db945e}
-.monthly-finance-legend i.collected{background:#bdf478;box-shadow:0 0 10px #bdf47866}
-.monthly-finance-track{background:repeating-linear-gradient(to top,transparent 0,transparent 33px,#e7f1e50e 34px,#e7f1e50e 35px)}
-.monthly-finance-track>i{box-shadow:0 0 12px #b6eb8060;animation:chart-bar-rise .8s cubic-bezier(.2,.7,.2,1) both}
-.monthly-finance-track>i.billed{background:linear-gradient(180deg,#a3c69a,#587d6b)}
-.monthly-finance-track>i.collected{background:linear-gradient(180deg,#d1ff86,#54d9b8)}
-.sales-analysis-filters{border-color:#d8e3d7;border-radius:12px;background:linear-gradient(120deg,#f8fbf7,#edf4ec);box-shadow:0 8px 22px #253e2c0b}
-.sales-analysis-filters select,.sales-analysis-filters input[type=date]{border-color:#d4e0d2;border-radius:7px;background:#fff;transition:border-color .2s,box-shadow .2s}
-.sales-analysis-filters select:focus,.sales-analysis-filters input[type=date]:focus{outline:0;border-color:#84b85c;box-shadow:0 0 0 3px #a8d9792e}
-.sales-metrics-grid article{position:relative;overflow:hidden;border-color:#d9e4d8;border-radius:12px;background:linear-gradient(145deg,#fff,#f2f8f1);box-shadow:0 8px 22px #1b38240b;animation:dashboard-card-in .5s ease both;transition:transform .2s,border-color .2s,box-shadow .2s}
-.sales-metrics-grid article:after{position:absolute;right:-22px;bottom:-40px;width:88px;height:88px;border:1px solid #92c56c50;border-radius:50%;content:"";box-shadow:0 0 0 10px #9ece6b0b,0 0 18px #9ece6b1c}
-.sales-metrics-grid article:hover{transform:translateY(-3px);border-color:#a0c68a;box-shadow:0 12px 25px #233c291c,0 0 18px #a9dc7730}
-.sales-metrics-grid article>strong{color:#263d31}
-.sales-chart-legend li{border-color:#d6e4d4;background:#ffffff0b;box-shadow:inset 0 1px #ffffff08;transition:transform .2s,border-color .2s,background .2s}
-.sales-chart-legend li:hover{transform:translateY(-2px);border-color:#8cbc69;background:#ffffff12}
-.sales-chart-legend strong,.sales-collection-legend strong,.sales-status-row strong{color:#eff8e9}
-.sales-chart-legend span,.sales-collection-legend>div,.sales-status-row{color:#b7c9bc}
-.sales-chart-legend li>i{box-shadow:0 0 9px currentColor}
-.sales-profit-label.profit{color:#9bea9b}.sales-profit-label.loss{color:#ff978c}.sales-profit-label.even{color:#c1dfaf}.sales-profit-label.unknown{color:#b7c9bc}
-.sales-chart-note,.sales-analysis-note{color:#a3b7a8}
-.sales-trend-legend{color:#b8cbbd}
-.sales-trend-legend i.billed,.sales-trend-bars .billed{background:#8bab8e;box-shadow:0 0 9px #9ad19b55}
-.sales-trend-legend i.collected,.sales-trend-bars .collected{background:#c1f27a;box-shadow:0 0 10px #c1f27a6b}
-.sales-trend-chart{border-color:#dff2e21c;background:repeating-linear-gradient(to top,transparent 0,transparent 33px,#e7f1e50c 34px,#e7f1e50c 35px)}
-.sales-trend-bars{border-color:#dff2e222}
-.sales-trend-bars span{box-shadow:0 0 12px #a7e47c45;animation:chart-bar-rise .75s cubic-bezier(.2,.7,.2,1) both}
-.sales-trend-column small{color:#b0c2b4}
-.sales-collection-track{background:#effff00f;box-shadow:inset 0 1px 3px #0005}
-.sales-collection-track .collected{background:linear-gradient(90deg,#80c98f,#c4f47d);box-shadow:0 0 12px #a8e57c75}
-.sales-collection-track .outstanding{background:linear-gradient(90deg,#cf8078,#f39a7e);box-shadow:0 0 10px #ff928466}
-.sales-status-row>div{background:#f0fff00f;box-shadow:inset 0 1px 2px #0005}
-.sales-status-row>div i{box-shadow:0 0 10px currentColor;animation:chart-fill-in .7s ease both}
-.sales-chart-empty{color:#b2c5b5}
-.daily-top-customers{border-color:#d6e3d6;border-radius:13px;background:linear-gradient(145deg,#fff,#f7faf6);box-shadow:0 10px 28px #1b38240b}
-.daily-top-customers-heading{border-bottom-color:#e1e9e0;background:radial-gradient(ellipse at 100% 0%,#dcf2ce80,transparent 42%),#f7faf6}
-.daily-top-customers-heading h3{color:#263a30}
-.daily-top-customer-list li{border-bottom-color:#e7ede6;transition:background .2s,transform .2s}
-.daily-top-customer-list li:hover{background:#f2f8ef;transform:translateX(3px)}
-.daily-top-customer-list li>div strong{color:#2d4537}
-.daily-top-customer-list li>b{color:#3a6345}
-@keyframes dashboard-enter{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
-@keyframes dashboard-card-in{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
-@keyframes chart-bar-rise{from{transform:scaleY(.08);opacity:.35}to{transform:scaleY(1);opacity:1}}
-@keyframes chart-fill-in{from{width:0;opacity:.45}to{opacity:1}}
-@keyframes donut-glow{0%,100%{filter:drop-shadow(0 0 8px #9de86b22)}50%{filter:drop-shadow(0 0 16px #9de86b52)}}
-@media(max-width:700px){.dashboard .dash-head{padding:17px 15px 19px;border-radius:12px}.dashboard .dashboard-tabs{margin-bottom:18px}.dashboard .admin-overview-chart,.dashboard .sales-chart-panel{border-radius:11px}.admin-overview-chart,.sales-chart-panel{padding:14px}}
-@media(prefers-reduced-motion:reduce){.dashboard .dash-head,.dashboard .dash-panel,.admin-overview-chart,.sales-chart-panel,.sales-metrics-grid article,.admin-daily-bar-track i,.monthly-finance-track>i,.sales-trend-bars span,.admin-status-bar-row>div i,.sales-status-row>div i,.admin-payment-donut,.client-status-donut{animation:none!important;transition:none!important}.dashboard .stats-grid article:hover,.sales-metrics-grid article:hover,.sales-chart-legend li:hover,.daily-top-customer-list li:hover{transform:none}}
-
 /* Profile cards and profile details: clearer identity, spacing, and document actions. */
 .dashboard .profile-card{border:1px solid #d8e4d8;border-radius:15px;background:linear-gradient(145deg,#fff,#f7faf6);box-shadow:0 12px 30px #1b38240c;transition:transform .22s,border-color .22s,box-shadow .22s}
 .dashboard .profile-card:hover{transform:translateY(-2px);border-color:#a9c994;box-shadow:0 16px 34px #1b382418,0 0 17px #a5d66b1c}
@@ -1694,26 +1593,6 @@ p{line-height:1.7}
 .dashboard .gateway-settings-form{padding:22px 24px 24px}
 @media(max-width:700px){.gateway-settings-form{padding:16px}.gateway-fee-grid{grid-template-columns:minmax(0,1fr)}.gateway-availability{align-items:flex-end;flex-direction:column;gap:7px}.gateway-settings-card>header{align-items:flex-start}.gateway-settings-card{padding:14px}}
 
-/* Calm, dimensional motion for the client and admin workspaces. */
-.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .payment-overview-grid article{position:relative;border-color:#dce7da;border-radius:12px;background-color:#fbfdf9;background-image:radial-gradient(ellipse at 8% 5%,#c3f16b22,transparent 38%),radial-gradient(ellipse at 95% 100%,#7bb89a1b,transparent 42%),linear-gradient(145deg,#fff,#f7faf6);background-size:190% 180%,190% 180%,100% 100%;animation:dashboard-water-flow 17s ease-in-out infinite alternate;box-shadow:0 10px 28px #203b2b0c,inset 0 1px #ffffffd9;transition:transform .28s ease,box-shadow .28s ease,border-color .28s ease}
-.dashboard .dash-panel:hover,.dashboard .stats-grid article:hover,.dashboard .admin-overview-chart:hover,.dashboard .client-payment-order:hover,.dashboard .payment-overview-grid article:hover{transform:translateY(-2px);border-color:#c5d9c0;box-shadow:0 15px 34px #203b2b14,inset 0 1px #fff}
-.dashboard .stats-grid article,.dashboard .payment-overview-grid article{overflow:hidden}
-.dashboard .admin-overview-chart{overflow:hidden}
-.dashboard .admin-daily-bar-track i{transform-origin:center bottom;animation:dashboard-bar-grow .85s cubic-bezier(.2,.75,.25,1) both}
-.dashboard .admin-daily-bar-column:nth-child(2) .admin-daily-bar-track i{animation-delay:.08s}
-.dashboard .admin-daily-bar-column:nth-child(3) .admin-daily-bar-track i{animation-delay:.16s}
-.dashboard .admin-daily-bar-column:nth-child(4) .admin-daily-bar-track i{animation-delay:.24s}
-.dashboard .admin-daily-bar-column:nth-child(5) .admin-daily-bar-track i{animation-delay:.32s}
-.dashboard .admin-daily-bar-column:nth-child(6) .admin-daily-bar-track i{animation-delay:.4s}
-.dashboard .admin-daily-bar-column:nth-child(7) .admin-daily-bar-track i{animation-delay:.48s}
-.dashboard .client-status-donut,.dashboard .admin-payment-donut{filter:drop-shadow(0 5px 11px #294d3619);animation:dashboard-chart-breathe 5s ease-in-out infinite}
-.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:dashboard-progress-glow 2.6s ease-in-out infinite}
-@keyframes dashboard-water-flow{0%{background-position:0% 0%,100% 100%,0 0}50%{background-position:70% 30%,25% 70%,0 0}100%{background-position:100% 100%,0% 0%,0 0}}
-@keyframes dashboard-bar-grow{from{transform:scaleY(.06);opacity:.45}to{transform:scaleY(1);opacity:1}}
-@keyframes dashboard-chart-breathe{0%,100%{filter:drop-shadow(0 4px 9px #294d3612)}50%{filter:drop-shadow(0 6px 13px #6c9a6338)}}
-@keyframes dashboard-progress-glow{0%,100%{box-shadow:0 0 0 3px #a8d97920,0 0 5px #9cda6c33}50%{box-shadow:0 0 0 5px #a8d97935,0 0 14px #9cda6c88}}
-@media(prefers-reduced-motion:reduce){.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .payment-overview-grid article,.dashboard .admin-daily-bar-track i,.dashboard .client-status-donut,.dashboard .admin-payment-donut,.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:none!important;transition:none!important}}
-
 /* Clear, consistent hover feedback across public navigation and dashboard tabs. */
 .topbar nav button{position:relative;border-radius:5px;transition:color .18s ease,background-color .18s ease,box-shadow .18s ease,transform .18s ease}
 .topbar nav button:after{position:absolute;right:4px;bottom:2px;left:4px;height:2px;border-radius:2px;background:linear-gradient(90deg,#91b468,#c3f16b);content:"";transform:scaleX(0);transform-origin:left;transition:transform .2s ease}
@@ -1726,3 +1605,69 @@ p{line-height:1.7}
 .mobile-menu{border-radius:6px;transition:color .18s ease,background-color .18s ease,box-shadow .18s ease,transform .18s ease}
 .mobile-menu:hover,.mobile-menu:focus-visible{background:#eaf0e7;color:#26362d;box-shadow:0 4px 12px #415c5018;transform:translateY(-1px)}
 @media(prefers-reduced-motion:reduce){.topbar nav button,.topbar nav button:after,.dashboard-tabs button,.mobile-menu{transition:none!important}}
+
+/* Balanced dashboard surfaces: readable contrast, aligned cards, and subtle liquid motion. */
+:root{--dashboard-ink:#20382f;--dashboard-green:#376b55;--dashboard-teal:#4b817c;--dashboard-surface:#fff;--dashboard-edge:#dce6df;--dashboard-muted:#5e7066}
+.dashboard .dash-head{border:1px solid var(--dashboard-edge);border-radius:14px;background:linear-gradient(135deg,#fff 0%,#f7faf8 100%);box-shadow:0 10px 28px #19382b0b}
+.dashboard .dashboard-tabs{gap:6px;padding:5px;border:1px solid var(--dashboard-edge);border-radius:10px;background:#eef3ef}
+.dashboard .dashboard-tabs button.selected{background:var(--dashboard-green);color:#fff;box-shadow:0 4px 12px #376b5526}
+.dashboard .dash-panel{border-color:var(--dashboard-edge);border-radius:14px;background:#fff;box-shadow:0 10px 28px #19382b0a}
+.dashboard .stats-grid:not(.profile-stats){grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.dashboard .stats-grid article,.dashboard .payment-overview-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .sales-metrics-grid article,.dashboard .sales-chart-panel,.dashboard .daily-top-customers{position:relative;overflow:hidden;min-width:0;border:1px solid var(--dashboard-edge);border-radius:12px;background-color:#fff;background-image:radial-gradient(ellipse at 8% 8%,#5c9a7620,transparent 42%),radial-gradient(ellipse at 92% 94%,#57979316,transparent 44%),linear-gradient(145deg,#fff,#f7faf8);background-size:190% 180%,190% 180%,100% 100%;animation:dashboard-liquid-surface 24s ease-in-out infinite alternate;box-shadow:0 8px 22px #1f3a2d0a;transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease}
+.dashboard .stats-grid article>span,.dashboard .payment-overview-grid article>span{color:#5d7065}
+.dashboard .stats-grid article>strong,.dashboard .payment-overview-grid article>strong{color:#20382f}
+.dashboard .payment-overview-grid .outstanding-total{border-color:#bfd4c5;background-color:#f2f7f3}
+.dashboard .payment-overview-grid .outstanding-total strong{color:#2f654e}
+.dashboard .admin-overview-graphs,.dashboard .client-overview-graphs{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:16px}
+.dashboard .admin-overview-chart,.dashboard .client-overview-graphs>.admin-overview-chart{height:100%;padding:20px}
+.dashboard .admin-overview-chart-heading h3{color:#20382f}
+.dashboard .admin-overview-chart-heading>strong{color:#376b55}
+.dashboard .admin-overview-chart .eyebrow{color:#607469}
+.dashboard .admin-daily-bars{border-bottom-color:#dfe8e2;background:repeating-linear-gradient(to top,transparent 0,transparent 32px,#5c806510 33px,#5c806510 34px)}
+.dashboard .admin-daily-bar-track{border-color:#e2ebe5;background:#f2f6f3}
+.dashboard .admin-daily-bar-track i,.dashboard .monthly-finance-track>i,.dashboard .sales-trend-bars span{background:linear-gradient(180deg,#71a888,#376b55);box-shadow:0 2px 8px #376b5526}
+.dashboard .admin-daily-bar-column>small,.dashboard .monthly-finance-column>small,.dashboard .sales-trend-column small{color:#5e7066}
+.dashboard .admin-daily-bar-column>strong,.dashboard .monthly-finance-column>strong{color:#30483b}
+.dashboard .admin-daily-bar-column>span,.dashboard .monthly-finance-column>span{color:#66786e}
+.dashboard .admin-payment-donut,.dashboard .client-status-donut{filter:drop-shadow(0 5px 10px #315f4515);animation:dashboard-donut-breathe 6s ease-in-out infinite}
+.dashboard .admin-payment-donut>div,.dashboard .client-status-donut>div{border:1px solid #d9e5dc;background:#fff;box-shadow:inset 0 1px #fff}
+.dashboard .admin-payment-donut>div strong,.dashboard .client-status-donut>div strong{color:#20382f}
+.dashboard .admin-payment-donut>div span,.dashboard .client-status-donut>div span{color:#617267}
+.dashboard .admin-payment-donut-legend>span,.dashboard .admin-payment-donut-legend>small{color:#53665b}
+.dashboard .admin-payment-donut-legend>span strong{color:#20382f}
+.dashboard .admin-status-bar-row{color:#53665b}
+.dashboard .admin-status-bar-row>div,.dashboard .sales-status-row>div{background:#edf2ee;box-shadow:inset 0 1px 2px #20382f0c}
+.dashboard .admin-status-bar-row>strong,.dashboard .sales-status-row strong{color:#30483b}
+.dashboard .monthly-finance-legend,.dashboard .monthly-finance-legend small,.dashboard .sales-trend-legend{color:#53665b}
+.dashboard .monthly-finance-legend i.collected,.dashboard .monthly-finance-track>i.collected{background:#376b55}
+.dashboard .monthly-finance-track{background:repeating-linear-gradient(to top,transparent 0,transparent 33px,#5c806510 34px,#5c806510 35px)}
+.dashboard .client-transaction-progress{border-color:#dce7df;background:linear-gradient(135deg,#fff,#f7faf8)}
+.dashboard .client-transaction-progress-heading>span,.dashboard .client-transaction-progress li b{color:#304f40}
+.dashboard .client-transaction-progress-heading>small,.dashboard .client-transaction-progress li small,.dashboard .client-transaction-progress li time{color:#596e62}
+.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:dashboard-progress-breathe 3s ease-in-out infinite}
+.dashboard .sales-metrics-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.dashboard .sales-metrics-grid article>span,.dashboard .sales-metrics-grid article>small{color:#596c61}
+.dashboard .sales-metrics-grid article>strong{color:#20382f}
+.dashboard .sales-chart-heading h3,.dashboard .sales-chart-heading>span{color:#20382f}
+.dashboard .sales-chart-heading .eyebrow,.dashboard .sales-chart-legend span,.dashboard .sales-collection-legend>div,.dashboard .sales-status-row,.dashboard .sales-trend-column small{color:#53665b}
+.dashboard .sales-chart-legend li{border-color:#e0e8e2;background:#f8faf8}
+.dashboard .sales-chart-legend strong,.dashboard .sales-collection-legend strong,.dashboard .sales-status-row strong{color:#20382f}
+.dashboard .sales-profit-label.profit{color:#28734e}.dashboard .sales-profit-label.loss{color:#a43f38}.dashboard .sales-profit-label.even{color:#647132}.dashboard .sales-profit-label.unknown{color:#596c61}
+.dashboard .sales-chart-note,.dashboard .sales-analysis-note{color:#53665b}
+.dashboard .sales-trend-chart{border-color:#dce6df;background:repeating-linear-gradient(to top,transparent 0,transparent 33px,#5c806510 34px,#5c806510 35px)}
+.dashboard .sales-collection-track,.dashboard .sales-status-row>div{background:#edf2ee}
+.dashboard .sales-collection-track .collected{background:linear-gradient(90deg,#4d8668,#79a98a);box-shadow:none}
+.dashboard .sales-collection-track .outstanding{background:linear-gradient(90deg,#cf8278,#b95750);box-shadow:none}
+.dashboard .daily-top-customers-heading{background:#f4f8f5}
+.dashboard .daily-top-customers-heading h3,.dashboard .daily-top-customer-list li>div strong,.dashboard .daily-top-customer-list li>b{color:#30483b}
+.dashboard .admin-overview-graphs>.monthly-finance-chart{grid-column:1/-1}
+.dashboard .stats-grid article:hover,.dashboard .payment-overview-grid article:hover,.dashboard .admin-overview-chart:hover,.dashboard .client-payment-order:hover,.dashboard .sales-metrics-grid article:hover,.dashboard .sales-chart-panel:hover{transform:translateY(-2px);border-color:#abc8b5;box-shadow:0 12px 28px #1f3a2d14}
+.dashboard .dash-panel:hover,.dashboard .daily-top-customers:hover{border-color:#c4d8ca;box-shadow:0 12px 30px #1f3a2d10}
+@keyframes dashboard-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes dashboard-liquid-surface{0%{background-position:0% 0%,100% 100%,0 0}50%{background-position:68% 30%,26% 70%,0 0}100%{background-position:100% 100%,0% 0%,0 0}}
+@keyframes dashboard-donut-breathe{0%,100%{filter:drop-shadow(0 4px 8px #315f4510)}50%{filter:drop-shadow(0 6px 12px #315f4528)}}
+@keyframes dashboard-progress-breathe{0%,100%{box-shadow:0 0 0 3px #538a6618,0 0 5px #538a6620}50%{box-shadow:0 0 0 4px #538a6626,0 0 9px #538a6645}}
+@media(max-width:1000px){.dashboard .sales-metrics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.dashboard .admin-overview-graphs,.dashboard .client-overview-graphs{grid-template-columns:minmax(0,1fr)}.dashboard .stats-grid:not(.profile-stats),.dashboard .payment-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .sales-metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .admin-overview-chart,.dashboard .client-overview-graphs>.admin-overview-chart{padding:16px}}
+@media(max-width:480px){.dashboard .stats-grid:not(.profile-stats),.dashboard .payment-overview-grid,.dashboard .sales-metrics-grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .payment-overview-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .sales-metrics-grid article,.dashboard .sales-chart-panel,.dashboard .daily-top-customers,.dashboard .admin-daily-bar-track i,.dashboard .monthly-finance-track>i,.dashboard .sales-trend-bars span,.dashboard .admin-payment-donut,.dashboard .client-status-donut,.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:none!important;transition:none!important}}
