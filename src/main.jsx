@@ -14,13 +14,20 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 const MAX_HOME_SLIDER_IMAGE_BYTES = 2 * 1024 * 1024
 const MAX_BULK_ORDER_FILE_BYTES = 10 * 1024 * 1024
 
-async function readApiJson(response, fallbackMessage = 'The portal returned an unexpected response.') {
+const API_RESPONSE_FALLBACK = 'The server returned an unexpected response. Please refresh and try again.'
+const TECHNICAL_API_ERROR = /(?:<!doctype\s+html|<html\b|unexpected token|syntaxerror:|typeerror:|referenceerror:|mongoservererror:|mongonetworkerror:|mongotopologyclosederror:|querysrv|econn(?:refused|reset|aborted)|etimedout|eai_again|enotfound|\b(?:internal )?server error\b|\bat\s+[^\n]+:\d+:\d+)/i
+
+async function readApiJson(response, fallbackMessage = API_RESPONSE_FALLBACK) {
   const contentType = response.headers.get('content-type') || ''
   if (!contentType.toLowerCase().includes('application/json')) {
     throw new Error(fallbackMessage)
   }
   try {
-    return await response.json()
+    const data = await response.clone().json()
+    if (data && typeof data === 'object' && typeof data.error === 'string' && TECHNICAL_API_ERROR.test(data.error)) {
+      data.error = fallbackMessage
+    }
+    return data
   } catch {
     throw new Error(fallbackMessage)
   }
@@ -310,7 +317,7 @@ function downloadPdfDataUrl(file) {
 async function downloadProtectedPdf(path, token) {
   const response = await fetch(path, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}))
+    const data = await readApiJson(response).catch(() => ({}))
     throw new Error(data.error || 'Could not download this PDF.')
   }
   const blob = await response.blob()
@@ -402,7 +409,7 @@ function PublicHolidayCalendar() {
           if (!data) throw new Error('The checked 2026 list is unavailable for this region.')
         } else {
           const response = await fetch(`${API}/holidays/${year}/${stateCode}`, { signal: controller.signal, headers: { Accept: 'application/json' } })
-          data = await response.json().catch(() => null)
+          data = await readApiJson(response).catch(() => null)
           if (!response.ok || !Array.isArray(data?.holidays)) throw new Error(data?.error || 'The holiday calendar could not be loaded.')
         }
         if (!controller.signal.aborted) setCalendar(data)
@@ -603,7 +610,7 @@ function HomeImageSlider() {
     let cancelled = false
     fetch(`${API}/home-slider`, { cache: 'no-store' })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load home images.')
         if (!cancelled) setSettings(data)
       })
@@ -783,7 +790,7 @@ function ProfileEditor({ profile, token, admin = false, onSaved, onViewDocument,
       setPincodeMessage('Looking up city and state…')
       try {
         const response = await fetch(`${API}/pincode/${pincode}`, { cache: 'no-store' })
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Enter the location details manually.')
         setDraft(current => current.pincode === pincode ? { ...current, city: data.city || current.city, state: data.state || current.state, country: data.country || 'India' } : current)
         setPincodeMessage(`Location found: ${[data.city, data.state, data.country].filter(Boolean).join(', ')}.`)
@@ -817,7 +824,7 @@ function ProfileEditor({ profile, token, admin = false, onSaved, onViewDocument,
       }
       const endpoint = admin ? `${API}/profiles/${encodeURIComponent(profile.id)}` : `${API}/profile`
       const response = await fetch(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not update this profile.')
       setDraft(data.profile); onSaved(data.profile); form.reset(); setMessage('Profile updated.'); notifyActionSuccess('Profile details saved successfully.')
     } catch (err) {
@@ -1328,7 +1335,7 @@ function StatementDownload({ profile, orders, token, admin = false }) {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ fromDate: range.start, toDate: range.end })
       })
-      const data = await response.json().catch(() => ({}))
+      const data = await readApiJson(response).catch(() => ({}))
       if (!response.ok) throw new Error(data.error || 'Could not email this account statement.')
       if (data.emailStatus === 'needs_configuration') {
         setMessage(`Statement saved to the email outbox for ${data.to}, but Gmail is not configured on the server yet.`)
@@ -1382,7 +1389,7 @@ function AdminPaymentControls({ order, token, onUpdated }) {
     event.preventDefault(); setSavingDue(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/orders/${encodeURIComponent(order.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ amountDue: Number(due) }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not update this order due.')
       onUpdated(data.order); setMessage('Order due updated.'); notifyActionSuccess(`Due updated for order ${order.id}.`)
     } catch (err) { setMessage(err.message || 'Could not update this order due.'); setIsError(true) }
@@ -1393,7 +1400,7 @@ function AdminPaymentControls({ order, token, onUpdated }) {
     try {
       const costAmount = cost.trim() === '' ? null : Number(cost)
       const response = await fetch(`${API}/orders/${encodeURIComponent(order.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ costAmount }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not update the internal order cost.')
       onUpdated(data.order); setMessage(costAmount === null ? 'Internal order cost cleared.' : 'Internal order cost saved for sales analysis.'); notifyActionSuccess(`Order cost ${costAmount === null ? 'cleared' : 'saved'} for ${order.id}.`)
     } catch (err) { setMessage(err.message || 'Could not update the internal order cost.'); setIsError(true) }
@@ -1403,7 +1410,7 @@ function AdminPaymentControls({ order, token, onUpdated }) {
     setReviewing(payment.id); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/orders/${encodeURIComponent(order.id)}/payments/${encodeURIComponent(payment.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ status }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not review this payment.')
       onUpdated(data.order)
       if (status === 'Verified') notifyActionSuccess(`Payment confirmed for order ${order.id}.`)
@@ -1414,7 +1421,7 @@ function AdminPaymentControls({ order, token, onUpdated }) {
     setReviewing(`refund-${payment.id}`); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/orders/${encodeURIComponent(order.id)}/payments/${encodeURIComponent(payment.id)}/refund-retry`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || `Could not retry this ${payment.provider || 'online payment'} refund.`)
       onUpdated(data.order)
       setMessage(`Refund retry submitted. Current status: ${paymentStatusLabel(data.payment)}.`)
@@ -1447,7 +1454,7 @@ function BankTransferSettings({ token }) {
   useEffect(() => {
     let cancelled = false
     fetch(`${API}/admin/payment-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
-      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not load bank details.'); if (!cancelled) setDetails(current => ({ ...current, ...data.bankTransferDetails })) })
+      .then(async response => { const data = await readApiJson(response); if (!response.ok) throw new Error(data.error || 'Could not load bank details.'); if (!cancelled) setDetails(current => ({ ...current, ...data.bankTransferDetails })) })
       .catch(error => { if (!cancelled) { setMessage(error.message || 'Could not load bank details.'); setIsError(true) } })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -1464,7 +1471,7 @@ function BankTransferSettings({ token }) {
     const timer = setTimeout(async () => {
       try {
         const response = await fetch(`${API}/ifsc/${encodeURIComponent(ifscCode)}`, { cache: 'no-store', signal: controller.signal })
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'IFSC details are unavailable. Enter the bank and branch manually.')
         if (cancelled) return
         setDetails(current => current.ifscCode.trim().toUpperCase() === ifscCode ? { ...current, bankName: data.bankName, branch: data.branch } : current)
@@ -1480,7 +1487,7 @@ function BankTransferSettings({ token }) {
     event.preventDefault(); setSaving(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/admin/payment-settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ bankTransferDetails: details }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save bank details.')
       setDetails(current => ({ ...current, ...data.bankTransferDetails })); setMessage('Bank-transfer details saved. Clients will see these details in their payment options.'); notifyActionSuccess('Bank-transfer details saved.')
     } catch (error) { setMessage(error.message || 'Could not save bank details.'); setIsError(true) }
@@ -1516,7 +1523,7 @@ function PromoCodeSettings({ token }) {
     let cancelled = false
     fetch(`${API}/admin/promo-code-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load promo-code settings.')
         if (!cancelled) setSettings({ ...data.promoCodeSettings, discountValue: data.promoCodeSettings?.discountValue ? String(data.promoCodeSettings.discountValue) : '', startsAt: promoDateTimeInputValue(data.promoCodeSettings?.startsAt), endsAt: promoDateTimeInputValue(data.promoCodeSettings?.endsAt) })
       })
@@ -1533,7 +1540,7 @@ function PromoCodeSettings({ token }) {
       const endsAt = promoDateTimeInputToIso(settings.endsAt)
       if (settings.startsAt && (!startsAt || !endsAt || Date.parse(endsAt) <= Date.parse(startsAt))) throw new Error('Choose a valid offer window and make the end date/time later than the start.')
       const response = await fetch(`${API}/admin/promo-code-settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ promoCodeSettings: { ...settings, discountValue: Number(settings.discountValue), startsAt, endsAt } }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save promo-code settings.')
       setSettings({ ...data.promoCodeSettings, discountValue: data.promoCodeSettings.discountValue ? String(data.promoCodeSettings.discountValue) : '', startsAt: promoDateTimeInputValue(data.promoCodeSettings.startsAt), endsAt: promoDateTimeInputValue(data.promoCodeSettings.endsAt) })
       setMessage(!data.promoCodeSettings.enabled ? 'Promo code is turned off.' : data.promoCodeSettings.startsAt ? `Promo code ${data.promoCodeSettings.code} is scheduled for ${formatTimestamp(data.promoCodeSettings.startsAt)} to ${formatTimestamp(data.promoCodeSettings.endsAt)} IST.` : `Promo code ${data.promoCodeSettings.code} is live on client dashboards.`)
@@ -1571,7 +1578,7 @@ function PaymentChargeSettings({ token }) {
     let cancelled = false
     fetch(`${API}/admin/payment-charge-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load payment charges.')
         const saved = data.paymentChargeSettings || {}
         if (!cancelled) setSettings({ enabled: Boolean(saved.enabled), scheduleEnabled: Boolean(saved.scheduleEnabled), startsAt: promoDateTimeInputValue(saved.startsAt), endsAt: promoDateTimeInputValue(saved.endsAt), items: (saved.items || []).map(item => ({ ...item, value: String(item.value) })) })
@@ -1593,7 +1600,7 @@ function PaymentChargeSettings({ token }) {
       if (settings.scheduleEnabled && (!startsAt || !endsAt || Date.parse(endsAt) <= Date.parse(startsAt))) throw new Error('Choose a valid schedule and make the end date/time later than the start.')
       const items = settings.items.filter(item => item.reason.trim() || String(item.value).trim()).map(item => ({ ...item, reason: item.reason.trim(), value: Number(item.value) }))
       const response = await fetch(`${API}/admin/payment-charge-settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ paymentChargeSettings: { ...settings, startsAt, endsAt, items } }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save payment charges.')
       const saved = data.paymentChargeSettings
       setSettings({ ...saved, startsAt: promoDateTimeInputValue(saved.startsAt), endsAt: promoDateTimeInputValue(saved.endsAt), items: (saved.items || []).map(item => ({ ...item, value: String(item.value) })) })
@@ -1636,7 +1643,7 @@ function PaymentGatewaySettings({ token }) {
     let cancelled = false
     fetch(`${API}/admin/gateway-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load payment gateway settings.')
         if (!cancelled) {
           setSettings(Object.fromEntries(Object.keys(defaultGatewaySettings).map(key => [key, { ...defaultGatewaySettings[key], ...(data.gatewaySettings?.[key] || {}), value: String(data.gatewaySettings?.[key]?.value ?? 0), startsAt: promoDateTimeInputValue(data.gatewaySettings?.[key]?.startsAt), endsAt: promoDateTimeInputValue(data.gatewaySettings?.[key]?.endsAt) }])))
@@ -1653,7 +1660,7 @@ function PaymentGatewaySettings({ token }) {
     try {
       const payload = Object.fromEntries(Object.entries(settings).map(([key, gateway]) => [key, { ...gateway, value: Number(gateway.value || 0), startsAt: promoDateTimeInputToIso(gateway.startsAt), endsAt: promoDateTimeInputToIso(gateway.endsAt) }]))
       const response = await fetch(`${API}/admin/gateway-settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ gatewaySettings: payload }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save payment gateway settings.')
       setConfigured(data.gatewayConfigured || {})
       setSettings(Object.fromEntries(Object.keys(defaultGatewaySettings).map(key => [key, { ...defaultGatewaySettings[key], ...(data.gatewaySettings?.[key] || {}), value: String(data.gatewaySettings?.[key]?.value ?? 0), startsAt: promoDateTimeInputValue(data.gatewaySettings?.[key]?.startsAt), endsAt: promoDateTimeInputValue(data.gatewaySettings?.[key]?.endsAt) }])))
@@ -1696,7 +1703,7 @@ function DueReminderSettings({ token }) {
     let cancelled = false
     fetch(`${API}/admin/payment-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load reminder settings.')
         if (!cancelled) {
           setEnabled(data.dueReminderSettings?.enabled !== false)
@@ -1722,7 +1729,7 @@ function DueReminderSettings({ token }) {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ enabled, intervalDays: days })
       })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save reminder settings.')
       setEnabled(data.dueReminderSettings.enabled)
       setIntervalDays(String(data.dueReminderSettings.intervalDays))
@@ -1758,7 +1765,7 @@ function OrderIntakeSettings({ token, onUpdated }) {
     let cancelled = false
     fetch(`${API}/admin/order-intake-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load order intake settings.')
         if (!cancelled) {
           setEnabled(data.orderIntakeSettings?.enabled !== false)
@@ -1778,7 +1785,7 @@ function OrderIntakeSettings({ token, onUpdated }) {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ enabled, message: closedMessage })
       })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save order intake settings.')
       const saved = data.orderIntakeSettings
       setEnabled(saved.enabled)
@@ -1815,7 +1822,7 @@ function EmailDeliverySettings({ token }) {
     let cancelled = false
     fetch(`${API}/admin/email-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load email settings.')
         if (!cancelled) {
           setSettings(data.emailSettings)
@@ -1842,7 +1849,7 @@ function EmailDeliverySettings({ token }) {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ ...settings, ccEmails })
       })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save email settings.')
       setSettings(data.emailSettings)
       setAllowedFromAddresses(data.allowedFromAddresses || [])
@@ -1897,7 +1904,7 @@ function CommunicationsPanel({ token, role, profiles = [], profile = null }) {
       try {
         const path = isAdmin ? `${API}/admin/messages?profileId=${encodeURIComponent(conversationProfileId)}` : `${API}/client/messages`
         const response = await fetch(path, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load this message thread.')
         if (!cancelled) { setMessages(data.messages || []); setNotice(''); setIsError(false) }
       } catch (error) {
@@ -1925,7 +1932,7 @@ function CommunicationsPanel({ token, role, profiles = [], profile = null }) {
       const payload = { subject, body, ...(isAdmin ? { profileId: selectedProfile.id } : {}), attachment }
       const path = isAdmin ? `${API}/admin/messages` : `${API}/client/messages`
       const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not send this message.')
       setMessages(current => [...current.filter(item => item.id !== data.message.id), data.message].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)))
       setSubject(''); setBody(''); form.reset()
@@ -1941,7 +1948,7 @@ function CommunicationsPanel({ token, role, profiles = [], profile = null }) {
     try {
       const endpoint = isAdmin ? 'admin' : 'client'
       const response = await fetch(`${API}/${endpoint}/messages/${encodeURIComponent(message.id)}/attachment`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
-      if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.error || 'Could not download this attachment.') }
+      if (!response.ok) { const data = await readApiJson(response).catch(() => ({})); throw new Error(data.error || 'Could not download this attachment.') }
       const blob = await response.blob()
       const fileName = /filename="([^"]+)"/i.exec(response.headers.get('content-disposition') || '')?.[1] || message.attachment?.filename || 'message-document'
       const objectUrl = URL.createObjectURL(blob)
@@ -1996,7 +2003,7 @@ function AdminAccessSettings({ token }) {
     let cancelled = false
     fetch(`${API}/admin/access-settings`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load admin access settings.')
         if (!cancelled) setLoginId(data.adminLoginId || '')
       })
@@ -2016,7 +2023,7 @@ function AdminAccessSettings({ token }) {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ loginId, currentPassword, newPassword, confirmPassword })
       })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not update admin access.')
       setLoginId(data.adminLoginId)
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword('')
@@ -2181,7 +2188,7 @@ function HomeSliderSettings({ token }) {
     let cancelled = false
     fetch(`${API}/admin/home-slider`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
       .then(async response => {
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (!response.ok) throw new Error(data.error || 'Could not load home slider settings.')
         if (cancelled) return
         const saved = data.homeSlider || {}
@@ -2230,7 +2237,7 @@ function HomeSliderSettings({ token }) {
           images: settings.images.map(image => image?.data ? image : image?.id ? { id: image.id } : null)
         })
       })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save home slider settings.')
       const saved = data.homeSlider
       setSettings({ enabled: saved.enabled, intervalSeconds: String(saved.intervalSeconds), images: saved.images })
@@ -2296,7 +2303,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     event.preventDefault(); setPromoBusy(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/promo`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: promoInput }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not apply this promo code.')
       onUpdated(data.order)
       setMessage(`Promo code ${data.promoApplied.code} applied. ${formatMoney(data.promoApplied.discount)} was deducted from this order.`)
@@ -2309,7 +2316,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     setPromoBusy(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/promo`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not remove this promo code.')
       onUpdated(data.order)
       setMessage(`Promo code removed. The original order total is restored to ${formatMoney(data.order.amountDue)}.`)
@@ -2323,7 +2330,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ razorpayOrderId })
     })
-    const data = await response.json()
+    const data = await readApiJson(response)
     if (!response.ok) throw new Error(data.error || 'Could not reconcile this Razorpay payment.')
     onUpdated(data.order)
     if (data.payment?.status === 'Paid') {
@@ -2346,7 +2353,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ cashfreeOrderId })
     })
-    const data = await response.json()
+    const data = await readApiJson(response)
     if (!response.ok) throw new Error(data.error || 'Could not reconcile this Cashfree payment.')
     onUpdated(data.order)
     if (data.payment?.status === 'Paid') {
@@ -2367,7 +2374,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     setCancelBusy(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not cancel this order.')
       onUpdated(data.order)
       setPaymentOptionsOpen(false)
@@ -2380,7 +2387,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     setBusy(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ amount: Number(amount) }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not start Razorpay Checkout.')
       onUpdated(data.order)
       await loadRazorpayCheckout()
@@ -2396,7 +2403,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
         handler: async result => {
           try {
             const verifyResponse = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/payments/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(result) })
-            const verified = await verifyResponse.json()
+            const verified = await readApiJson(verifyResponse)
             if (!verifyResponse.ok) {
               if (verified.order) onUpdated(verified.order)
               if (verified.payment?.status === 'Failed') {
@@ -2432,7 +2439,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     setBusy(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/cashfree-checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ amount: Number(amount) }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not start Cashfree Checkout.')
       onUpdated(data.order)
       await loadCashfreeCheckout()
@@ -2484,7 +2491,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     event.preventDefault(); setBusy(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/client/orders/${encodeURIComponent(order.id)}/payments`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ amount: Number(amount), reference, provider: bankRail }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not submit this payment reference.')
       onUpdated(data.order); setReference(''); setPaymentOptionsOpen(false); setMessage('Bank transfer submitted. Your balance will update after Gouri Agency confirms receipt.'); notifyActionSuccess(`Transfer reference submitted for order ${order.id}.`)
     } catch (err) { setMessage(err.message || 'Could not submit this payment reference.'); setIsError(true) }
@@ -3084,7 +3091,7 @@ function App() {
     const refreshOrderIntake = async () => {
       try {
         const response = await fetch(`${API}/order-intake-status`, { cache: 'no-store' })
-        const data = await response.json()
+        const data = await readApiJson(response)
         if (response.ok && !cancelled && typeof data.enabled === 'boolean') setOrderIntakeSettings(data)
       } catch {}
     }
@@ -3116,7 +3123,7 @@ function App() {
           fetch(`${API}/orders`, { cache: 'no-store', headers }),
           fetch(`${API}/trash`, { cache: 'no-store', headers })
         ])
-        const [data, trashData] = await Promise.all([response.json(), trashResponse.json()])
+        const [data, trashData] = await Promise.all([readApiJson(response), readApiJson(trashResponse)])
         if (!response.ok) throw new Error(data.error || 'Could not load orders.')
         if (!trashResponse.ok) throw new Error(trashData.error || 'Could not load the trash bin.')
         if (!cancelled) {
@@ -3220,7 +3227,7 @@ function App() {
     setPincodeLookupStatus({ state: 'checking', message: 'Finding the city and state for this PIN code…' })
     try {
       const response = await fetch(`${API}/pincode/${pincode}`, { cache: 'no-store' })
-      const data = await response.json()
+      const data = await readApiJson(response)
       const requestIsCurrent = formElement.isConnected && String(formElement.elements.pincode.value || '').trim() === pincode
       if (!requestIsCurrent) return null
       if (!response.ok) throw new Error(data.error || 'PIN code details could not be found.')
@@ -3269,7 +3276,7 @@ function App() {
     setGstLookupStatus({ state: 'checking', message: 'Checking GST registration…' })
     try {
       const response = await fetch(`${API}/gst/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gstin }) })
-      const data = await response.json()
+      const data = await readApiJson(response)
       const requestIsCurrent = formElement?.isConnected && String(formElement.elements.gstNumber.value || '').trim().toUpperCase().replace(/\s+/g, '') === gstin
       if (!requestIsCurrent) return null
       if (data.verified) {
@@ -3497,7 +3504,7 @@ function App() {
       }
       const requestBody = JSON.stringify(body)
       const response = await fetch(`${API}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody, signal: AbortSignal.timeout(9000) })
-      const data = await response.json().catch(() => null)
+      const data = await readApiJson(response).catch(() => null)
       if (!data) {
         if (response.status === 502 || response.status === 503) throw new Error('The sign-in API is unavailable. It could not connect to MongoDB Atlas; check Atlas Network Access and restart the portal server.')
         throw new Error(`The sign-in service returned an invalid response (HTTP ${response.status}). Please restart the portal server and try again.`)
@@ -3595,7 +3602,7 @@ function App() {
       const headers = { 'Content-Type': 'application/json' }
       if (user?.token && ['client', 'admin'].includes(user.role)) headers.Authorization = `Bearer ${user.token}`
       const response = await fetch(`${API}/orders`, { method: 'POST', headers, body: JSON.stringify(payload) })
-      const data = await response.json(); if (!response.ok) throw new Error(data.error)
+      const data = await readApiJson(response); if (!response.ok) throw new Error(data.error)
       const downloaded = downloadPdfDataUrl(data.latestLedgerPdf)
       const emailMessage = data.emailStatus === 'needs_configuration'
         ? ' Email sending needs mail service setup.'
@@ -3672,7 +3679,7 @@ function App() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
         body: JSON.stringify({ status })
       })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not update this request.')
       if (data.deleted) {
         setOrders(prev => prev.filter(order => order.id !== orderId))
@@ -3700,7 +3707,7 @@ function App() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
         body: JSON.stringify({ blocked })
       })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not update client access.')
       setProfiles(current => current.map(item => item.id === data.profile.id ? data.profile : item))
       notifyActionSuccess(blocked ? `${profile.shopName} portal access blocked.` : `${profile.shopName} portal access restored.`)
@@ -3715,7 +3722,7 @@ function App() {
     setUpdatingOrder(orderId); setOrderNotice('')
     try {
       const response = await fetch(`${API}/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not cancel this order.')
       setOrders(prev => prev.map(order => order.id === orderId ? data.order : order))
       const message = `Order ${orderId} cancelled. ${data.refundSummary || ''}`.trim()
@@ -3729,7 +3736,7 @@ function App() {
     setUpdatingOrder(orderId); setOrderNotice('')
     try {
       const response = await fetch(`${API}/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${user.token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not move this order to trash.')
       setOrders(prev => prev.filter(order => order.id !== orderId))
       if (data.profile) setProfiles(prev => prev.map(profile => profile.id === data.profile.id ? data.profile : profile))
@@ -3744,7 +3751,7 @@ function App() {
     setTrashAction(profile.id); setOrderNotice('')
     try {
       const response = await fetch(`${API}/profiles/${encodeURIComponent(profile.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${user.token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not move this profile to trash.')
       setProfiles(prev => prev.filter(item => item.id !== profile.id))
       setOrders(prev => prev.filter(order => order.profileId !== profile.id))
@@ -3758,7 +3765,7 @@ function App() {
     setTrashAction(item.id); setOrderNotice('')
     try {
       const response = await fetch(`${API}/trash/${encodeURIComponent(item.id)}/restore`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not restore this record.')
       if (data.profile) setProfiles(prev => prev.some(profile => profile.id === data.profile.id) ? prev.map(profile => profile.id === data.profile.id ? data.profile : profile) : [data.profile, ...prev])
       const restoredOrders = data.orders || (data.order ? [data.order] : [])
@@ -3774,7 +3781,7 @@ function App() {
     setTrashAction(item.id); setOrderNotice('')
     try {
       const response = await fetch(`${API}/trash/${encodeURIComponent(item.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${user.token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not permanently delete this record.')
       setTrash(prev => prev.filter(record => !(data.deletedIds || [item.id]).includes(record.id)))
       setOrderNotice(`${item.label} permanently deleted.`)
@@ -3788,7 +3795,7 @@ function App() {
     setDeletingProfile(true); setClientOrderNotice('')
     try {
       const response = await fetch(`${API}/profile`, { method: 'DELETE', headers: { Authorization: `Bearer ${user.token}` } })
-      const data = await response.json()
+      const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not delete your profile.')
       setClientOrders([]); setUser(null); setRole('client'); setNoticeIsError(false)
       setNotice('Your profile and active orders were moved to the agency recovery bin for 30 days.')
