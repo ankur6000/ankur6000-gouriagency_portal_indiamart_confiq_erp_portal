@@ -1693,3 +1693,23 @@ p{line-height:1.7}
 .dashboard .gateway-fee-grid input,.dashboard .gateway-fee-grid select{border-color:#d8e4d6;border-radius:7px;background:#fcfdfb}
 .dashboard .gateway-settings-form{padding:22px 24px 24px}
 @media(max-width:700px){.gateway-settings-form{padding:16px}.gateway-fee-grid{grid-template-columns:minmax(0,1fr)}.gateway-availability{align-items:flex-end;flex-direction:column;gap:7px}.gateway-settings-card>header{align-items:flex-start}.gateway-settings-card{padding:14px}}
+
+/* Calm, dimensional motion for the client and admin workspaces. */
+.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .payment-overview-grid article{position:relative;border-color:#dce7da;border-radius:12px;background-color:#fbfdf9;background-image:radial-gradient(ellipse at 8% 5%,#c3f16b22,transparent 38%),radial-gradient(ellipse at 95% 100%,#7bb89a1b,transparent 42%),linear-gradient(145deg,#fff,#f7faf6);background-size:190% 180%,190% 180%,100% 100%;animation:dashboard-water-flow 17s ease-in-out infinite alternate;box-shadow:0 10px 28px #203b2b0c,inset 0 1px #ffffffd9;transition:transform .28s ease,box-shadow .28s ease,border-color .28s ease}
+.dashboard .dash-panel:hover,.dashboard .stats-grid article:hover,.dashboard .admin-overview-chart:hover,.dashboard .client-payment-order:hover,.dashboard .payment-overview-grid article:hover{transform:translateY(-2px);border-color:#c5d9c0;box-shadow:0 15px 34px #203b2b14,inset 0 1px #fff}
+.dashboard .stats-grid article,.dashboard .payment-overview-grid article{overflow:hidden}
+.dashboard .admin-overview-chart{overflow:hidden}
+.dashboard .admin-daily-bar-track i{transform-origin:center bottom;animation:dashboard-bar-grow .85s cubic-bezier(.2,.75,.25,1) both}
+.dashboard .admin-daily-bar-column:nth-child(2) .admin-daily-bar-track i{animation-delay:.08s}
+.dashboard .admin-daily-bar-column:nth-child(3) .admin-daily-bar-track i{animation-delay:.16s}
+.dashboard .admin-daily-bar-column:nth-child(4) .admin-daily-bar-track i{animation-delay:.24s}
+.dashboard .admin-daily-bar-column:nth-child(5) .admin-daily-bar-track i{animation-delay:.32s}
+.dashboard .admin-daily-bar-column:nth-child(6) .admin-daily-bar-track i{animation-delay:.4s}
+.dashboard .admin-daily-bar-column:nth-child(7) .admin-daily-bar-track i{animation-delay:.48s}
+.dashboard .client-status-donut,.dashboard .admin-payment-donut{filter:drop-shadow(0 5px 11px #294d3619);animation:dashboard-chart-breathe 5s ease-in-out infinite}
+.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:dashboard-progress-glow 2.6s ease-in-out infinite}
+@keyframes dashboard-water-flow{0%{background-position:0% 0%,100% 100%,0 0}50%{background-position:70% 30%,25% 70%,0 0}100%{background-position:100% 100%,0% 0%,0 0}}
+@keyframes dashboard-bar-grow{from{transform:scaleY(.06);opacity:.45}to{transform:scaleY(1);opacity:1}}
+@keyframes dashboard-chart-breathe{0%,100%{filter:drop-shadow(0 4px 9px #294d3612)}50%{filter:drop-shadow(0 6px 13px #6c9a6338)}}
+@keyframes dashboard-progress-glow{0%,100%{box-shadow:0 0 0 3px #a8d97920,0 0 5px #9cda6c33}50%{box-shadow:0 0 0 5px #a8d97935,0 0 14px #9cda6c88}}
+@media(prefers-reduced-motion:reduce){.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .payment-overview-grid article,.dashboard .admin-daily-bar-track i,.dashboard .client-status-donut,.dashboard .admin-payment-donut,.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:none!important;transition:none!important}}
