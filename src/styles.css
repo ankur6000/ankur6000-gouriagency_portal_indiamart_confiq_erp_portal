@@ -1671,3 +1671,28 @@ p{line-height:1.7}
 @media(max-width:760px){.dashboard .admin-overview-graphs,.dashboard .client-overview-graphs{grid-template-columns:minmax(0,1fr)}.dashboard .stats-grid:not(.profile-stats),.dashboard .payment-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .sales-metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .admin-overview-chart,.dashboard .client-overview-graphs>.admin-overview-chart{padding:16px}}
 @media(max-width:480px){.dashboard .stats-grid:not(.profile-stats),.dashboard .payment-overview-grid,.dashboard .sales-metrics-grid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .payment-overview-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .sales-metrics-grid article,.dashboard .sales-chart-panel,.dashboard .daily-top-customers,.dashboard .admin-daily-bar-track i,.dashboard .monthly-finance-track>i,.dashboard .sales-trend-bars span,.dashboard .admin-payment-donut,.dashboard .client-status-donut,.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:none!important;transition:none!important}}
+
+/* Dashboard motion polish: staggered cards and smooth progress visualization. */
+.dashboard .stats-grid article,.dashboard .payment-overview-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .sales-metrics-grid article,.dashboard .sales-chart-panel,.dashboard .daily-top-customers{animation:dashboard-liquid-surface 24s ease-in-out infinite alternate,dashboard-card-enter .46s cubic-bezier(.2,.75,.25,1) both}
+.dashboard .stats-grid article:nth-child(2),.dashboard .payment-overview-grid article:nth-child(2),.dashboard .admin-overview-chart:nth-child(2),.dashboard .sales-metrics-grid article:nth-child(2){animation-delay:0s,.06s}
+.dashboard .stats-grid article:nth-child(3),.dashboard .payment-overview-grid article:nth-child(3),.dashboard .admin-overview-chart:nth-child(3),.dashboard .sales-metrics-grid article:nth-child(3){animation-delay:0s,.12s}
+.dashboard .stats-grid article:nth-child(4),.dashboard .admin-overview-chart:nth-child(4),.dashboard .sales-metrics-grid article:nth-child(4){animation-delay:0s,.18s}
+.dashboard .sales-metrics-grid article:nth-child(5){animation-delay:0s,.24s}
+.dashboard .client-payment-list .client-payment-order:nth-child(2){animation-delay:0s,.07s}
+.dashboard .client-payment-list .client-payment-order:nth-child(3){animation-delay:0s,.14s}
+.dashboard .client-payment-list .client-payment-order:nth-child(4){animation-delay:0s,.21s}
+.dashboard .admin-daily-bar-track i,.dashboard .monthly-finance-track>i,.dashboard .sales-trend-bars span{transform-origin:center bottom;animation:dashboard-chart-rise .68s cubic-bezier(.2,.75,.25,1) both}
+.dashboard .admin-status-bar-row>div i,.dashboard .sales-status-row>div i{transform-origin:left center;animation:dashboard-progress-fill .62s cubic-bezier(.2,.75,.25,1) both}
+.dashboard .client-order-timeline li:not(:last-child):before,.dashboard .client-transaction-progress li:not(:last-child):before{transform:scaleY(0);transform-origin:top;animation:dashboard-timeline-draw .5s ease-out both}
+.dashboard .client-order-timeline li:nth-child(2):before,.dashboard .client-transaction-progress li:nth-child(2):before{animation-delay:.08s}
+.dashboard .client-order-timeline li:nth-child(3):before,.dashboard .client-transaction-progress li:nth-child(3):before{animation-delay:.16s}
+.dashboard .client-order-timeline li:nth-child(4):before,.dashboard .client-transaction-progress li:nth-child(4):before{animation-delay:.24s}
+.dashboard .client-order-timeline .client-timeline-dot,.dashboard .client-transaction-progress-dot{animation:dashboard-step-pop .34s ease-out both}
+.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:dashboard-progress-breathe 3s ease-in-out infinite,dashboard-step-pop .34s ease-out both}
+.dashboard .client-status-donut,.dashboard .admin-payment-donut{animation:dashboard-donut-breathe 6s ease-in-out infinite,dashboard-card-enter .46s ease-out both}
+@keyframes dashboard-card-enter{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes dashboard-chart-rise{from{transform:scaleY(.08);opacity:.35}to{transform:scaleY(1);opacity:1}}
+@keyframes dashboard-progress-fill{from{transform:scaleX(.04);opacity:.4}to{transform:scaleX(1);opacity:1}}
+@keyframes dashboard-timeline-draw{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes dashboard-step-pop{from{transform:scale(.72);opacity:.35}to{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){.dashboard .stats-grid article,.dashboard .payment-overview-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .sales-metrics-grid article,.dashboard .sales-chart-panel,.dashboard .daily-top-customers,.dashboard .admin-daily-bar-track i,.dashboard .monthly-finance-track>i,.dashboard .sales-trend-bars span,.dashboard .admin-status-bar-row>div i,.dashboard .sales-status-row>div i,.dashboard .client-order-timeline li:before,.dashboard .client-transaction-progress li:before,.dashboard .client-order-timeline .client-timeline-dot,.dashboard .client-transaction-progress-dot,.dashboard .client-status-donut,.dashboard .admin-payment-donut{animation:none!important;transition:none!important;transform:none!important}}
