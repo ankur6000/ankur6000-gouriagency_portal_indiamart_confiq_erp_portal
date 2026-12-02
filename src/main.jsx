@@ -2960,7 +2960,12 @@ function ShopHours() {
         : currentMinutes >= 990
           ? { tone: 'closing-soon', label: 'Closing soon' }
           : { tone: 'open', label: 'Open now' }
+  const statusHeading = status.tone === 'open' ? "We're open"
+    : status.tone === 'before-open' ? 'Opens at 12:00 PM'
+      : status.tone === 'closing-soon' ? 'Closing soon'
+        : "We're closed"
   return <>
+    <h2 className="shop-hours-heading" aria-live="polite">{statusHeading}</h2>
     <p className="shop-clock-readout">Durgapur time · {todayText} IST</p>
     <div className="shop-hours">
       {shopDays.map(day => {
@@ -3987,7 +3992,6 @@ function App() {
           </section>
           <section className="contact-card contact-card-wide contact-hours-card">
             <span className="contact-kicker">SHOP HOURS</span>
-            <h2>We’re open</h2>
             <ShopHours />
           </section>
         </div>
