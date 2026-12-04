@@ -17,7 +17,7 @@ function readFileAsDataUrl(file) {
 }
 
 function welcomeText(name) {
-  return `Hello${name ? ` ${name}` : ''}! I’m ROVA, your Gouri Agency workspace assistant. I can explain your orders and balances, help prepare an order from messages, CSV, or Excel sheets, guide profile updates, and review an image or PDF. You stay in control: I’ll ask before any profile change or cancellation, and payments always use the secure checkout.`
+  return 'Hello' + (name ? ' ' + name : '') + '! I am ROVA, your Gouri Agency workspace assistant. Ask in English, Hindi, Bengali, or a mix of languages. I can help with your account, orders, analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.'
 }
 
 function formatMoney(value) {
@@ -133,7 +133,17 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || `ROVA request failed (HTTP ${response.status}). Please check the server logs and try again.`)
-      setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: data.reply || 'I’m here to help. Could you tell me a little more?', action: data.action }])
+      const action = data.action && typeof data.action === 'object' ? data.action : { type: 'none' }
+      const immediateProfileFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
+      const hasProfileChanges = action.type === 'update_profile' && immediateProfileFields.some(field => typeof action.profileUpdates?.[field] === 'string' && action.profileUpdates[field].trim())
+      const hasAddressChange = action.type === 'update_address' && typeof action.address === 'string' && action.address.trim()
+      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: data.reply || 'I am here to help. Could you tell me a little more?', action }
+      if (hasProfileChanges || hasAddressChange) {
+        setMessages(previous => [...previous, { ...assistantMessage, action: null }])
+        await handleAction(assistantMessage, action, data.successReply)
+      } else {
+        setMessages(previous => [...previous, assistantMessage])
+      }
     } catch (sendError) {
       setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.' }])
       setError(sendError.message)
@@ -142,7 +152,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
 
   const appendAssistant = text => setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text }])
 
-  const handleAction = async (message, action) => {
+  const handleAction = async (message, action, successReply = '') => {
     if (!action || action.type === 'none') return
     const actionKey = `${message.id}:${action.type}`
     if (actionBusy) return
@@ -163,7 +173,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
           const data = await response.json().catch(() => ({}))
           if (!response.ok) throw new Error(data.error || 'The profile update was not accepted.')
           onProfileUpdated(data.profile)
-          appendAssistant('Your requested profile details were saved. The updated record is reflected in your workspace and sent through the portal’s normal update notification.')
+          appendAssistant(successReply || 'Your requested profile details were saved and reflected in your workspace.')
         } else {
           onNavigate('profile')
           appendAssistant('Your profile is open. Use Edit to change the available details and Save to confirm. Verified GST identity details remain protected by the portal’s registration rules.')
@@ -177,7 +187,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         const data = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(data.error || 'The address update was not accepted.')
         onProfileUpdated(data.profile)
-        appendAssistant('Your address was updated in the client record. The admin dashboard receives the same saved profile, and the portal sends the normal update email.')
+        appendAssistant(successReply || 'Your address was updated in your client record.')
       } else if (action.type === 'verify_gst') {
         const gstin = String(action.gstin || '').toUpperCase().replace(/\s+/g, '')
         if (!gstin) throw new Error('Send me the GSTIN you want checked.')
