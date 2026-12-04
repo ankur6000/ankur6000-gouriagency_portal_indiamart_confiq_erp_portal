@@ -152,3 +152,50 @@ export async function readMedicineOrderSheet(file) {
   const rows = extension === 'csv' ? parseCsvRows(await file.text()) : await parseXlsxRows(file)
   return toMedicineOrderRows(rows)
 }
+
+function toPronunciationRows(rows) {
+  const nonEmpty = rows.filter(row => row.some(value => String(value ?? '').trim()))
+  if (!nonEmpty.length) throw new Error('The pronunciation file is empty.')
+  const normalizeHeading = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const header = nonEmpty[0].map(normalizeHeading)
+  const termIndex = header.findIndex(value => ['term', 'word', 'name', 'medicinename', 'medicine', 'phrase'].includes(value))
+  const pronunciationIndex = header.findIndex(value => ['pronunciation', 'spokenas', 'speakas', 'pronounceas', 'preferredpronunciation'].includes(value))
+  const languageIndex = header.findIndex(value => ['language', 'lang', 'locale'].includes(value))
+  if (termIndex < 0 || pronunciationIndex < 0) {
+    throw new Error('Add “Term” and “Pronunciation” column headings. An optional “Language” column accepts English, Hindi, or Bengali.')
+  }
+  const entries = []
+  const seen = new Set()
+  for (let index = 1; index < nonEmpty.length; index++) {
+    const row = nonEmpty[index]
+    const term = String(row[termIndex] ?? '').trim()
+    const pronunciation = String(row[pronunciationIndex] ?? '').trim()
+    if (!term && !pronunciation) continue
+    if (!term || !pronunciation || term.length > 100 || pronunciation.length > 120) {
+      throw new Error(`Check pronunciation file row ${index + 1}: each term and pronunciation must be present and no longer than 100 and 120 characters.`)
+    }
+    const key = term.toLocaleLowerCase()
+    if (seen.has(key)) throw new Error(`The pronunciation file contains “${term}” more than once.`)
+    seen.add(key)
+    const rawLanguage = String(languageIndex < 0 ? '' : row[languageIndex] ?? '').trim().toLowerCase()
+    let language = 'auto'
+    if (rawLanguage) {
+      if (/^(hi|hindi)(-|$)/.test(rawLanguage)) language = 'hi'
+      else if (/^(bn|bengali)(-|$)/.test(rawLanguage)) language = 'bn'
+      else if (/^(en|english)(-|$)/.test(rawLanguage)) language = 'en'
+      else throw new Error(`Check pronunciation file row ${index + 1}: Language must be English, Hindi, Bengali, or blank.`)
+    }
+    entries.push({ term, pronunciation, language })
+    if (entries.length > 250) throw new Error('A pronunciation glossary can contain up to 250 entries.')
+  }
+  if (!entries.length) throw new Error('No pronunciation entries were found beneath the column headings.')
+  return entries
+}
+
+export async function readPronunciationGlossary(file) {
+  if (!file || file.size > MAX_ORDER_SHEET_BYTES) throw new Error('Choose a pronunciation CSV or Excel file up to 10 MB.')
+  const extension = String(file.name || '').split('.').pop().toLowerCase()
+  if (!['csv', 'xlsx'].includes(extension)) throw new Error('Upload a .csv or modern Excel .xlsx pronunciation file.')
+  const rows = extension === 'csv' ? parseCsvRows(await file.text()) : await parseXlsxRows(file)
+  return toPronunciationRows(rows)
+}

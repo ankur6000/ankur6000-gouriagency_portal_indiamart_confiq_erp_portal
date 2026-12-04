@@ -56,6 +56,14 @@
 .rova-quick-prompts::-webkit-scrollbar{display:none}
 .rova-quick-prompts button{flex:0 0 auto;padding:6px 9px;border:1px solid #dce5db;border-radius:999px;background:#fff;color:#526b5b;font:inherit;font-size:9px;cursor:pointer}
 .rova-quick-prompts button:hover{border-color:#93b49b;background:#f4f8f2}
+.rova-pronunciation-settings{flex:0 0 auto;padding:0 14px 7px;border-top:1px solid #eef1ec;color:#536b5c}
+.rova-pronunciation-settings summary{width:max-content;padding:6px 0;color:#526b5b;font-size:9px;font-weight:700;cursor:pointer}
+.rova-pronunciation-content{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:2px 0 4px}
+.rova-pronunciation-upload,.rova-pronunciation-clear{min-height:28px;padding:0 9px;border:1px solid #d5e1d5;border-radius:5px;background:#fff;color:#45614d;font:inherit;font-size:9px;font-weight:600;cursor:pointer}
+.rova-pronunciation-upload:hover,.rova-pronunciation-clear:hover{border-color:#93b49b;background:#f4f8f2}
+.rova-pronunciation-upload:disabled{opacity:.5;cursor:not-allowed}
+.rova-pronunciation-content small{flex:1 0 100%;color:#748176;font-size:8px;line-height:1.45}
+.rova-pronunciation-content .rova-pronunciation-notice{color:#456b50}
 .rova-error{margin:0;padding:7px 14px;color:#a14c40;font-size:10px;line-height:1.5}
 .rova-voice-status{margin:0;padding:6px 14px;color:#4f745b;font-size:10px;line-height:1.5}
 .rova-composer{padding:0 12px 8px}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Mic, Paperclip, Send, Sparkles, Square, Volume2, VolumeX, X } from './icons.jsx'
-import { readMedicineOrderSheet } from './orderSheet.js'
+import { readMedicineOrderSheet, readPronunciationGlossary } from './orderSheet.js'
 import './rova.css'
 
 const API = '/api'
@@ -8,10 +8,19 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024
 const ORDER_SHEET_TYPE = 'application/vnd.gouriagency.order-sheet+json'
 const LANGUAGE_STORAGE_KEY = 'rova-language'
 const VOICE_STORAGE_KEY = 'rova-auto-speak'
+const PRONUNCIATION_STORAGE_PREFIX = 'rova-pronunciation-glossary:'
 const LANGUAGES = ['auto', 'en', 'hi', 'bn']
 const ROVA_COPY = {
   en: {
-    welcome: name => `Hello${name ? ` ${name}` : ''}! I am ROVA, your Gouri Agency workspace assistant. Ask in any language I can support, including mixed languages. I can help with your account, orders, dashboard analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.`,
+    welcome: (name, greeting) => `${greeting} I am ROVA, your Gouri Agency workspace assistant. Ask in any language I can support, including mixed languages. I can help with your account, orders, dashboard analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.`,
+    greeting: { night: name => `Good night${name ? `, ${name}` : ''}.`, morning: name => `Good morning${name ? `, ${name}` : ''}.`, afternoon: name => `Good afternoon${name ? `, ${name}` : ''}.`, evening: name => `Good evening${name ? `, ${name}` : ''}.` },
+    pronunciationTitle: 'Voice pronunciation settings',
+    pronunciationUpload: 'Upload pronunciation CSV/XLSX',
+    pronunciationClear: 'Clear glossary',
+    pronunciationPrivacy: 'Use columns Term, Pronunciation, and optional Language (English, Hindi, or Bengali). Saved only in this browser for this client; it is not sent to ROVA’s AI. Voice quality depends on installed browser voices.',
+    pronunciationCount: count => `${count} pronunciation ${count === 1 ? 'entry' : 'entries'} saved on this device.`,
+    pronunciationSaved: count => `Saved ${count} pronunciation entries for this client on this device.`,
+    pronunciationCleared: 'The pronunciation glossary was cleared from this device.',
     spreadsheet: (count, name) => `I read ${count} medicine row${count === 1 ? '' : 's'} from "${name}". Review the preview, then choose Review imported order to load every row into your order form. You can edit the rows there before submitting.`,
     placeOrder: 'I’ve prepared the medicine rows in your order form. Please review every item and submit the order yourself. It will then be sent to the agency for approval, and the portal will create the separate order PDF.',
     profileOpen: 'Your profile is open. Use Edit to change the available details and Save to confirm.',
@@ -46,7 +55,15 @@ const ROVA_COPY = {
     stopSpeaking: 'Stop speaking',
   },
   hi: {
-    welcome: name => `नमस्ते${name ? ` ${name}` : ''}! मैं ROVA हूँ, Gouri Agency का वर्कस्पेस सहायक। आप किसी भी समर्थित भाषा या मिली-जुली भाषा में पूछ सकते हैं। मैं आपके अकाउंट, ऑर्डर, डैशबोर्ड विश्लेषण, कोड और स्पष्ट प्रोफ़ाइल अपडेट में मदद कर सकता हूँ। फ़ोटो, छुट्टियों और बल्क ऑर्डर फ़ाइलों के लिए अलग तरीके उपलब्ध हैं।`,
+    welcome: (name, greeting) => `${greeting} मैं ROVA हूँ, Gouri Agency का वर्कस्पेस सहायक। आप किसी भी समर्थित भाषा या मिली-जुली भाषा में पूछ सकते हैं। मैं आपके अकाउंट, ऑर्डर, डैशबोर्ड विश्लेषण, कोड और स्पष्ट प्रोफ़ाइल अपडेट में मदद कर सकता हूँ। फ़ोटो, छुट्टियों और बल्क ऑर्डर फ़ाइलों के लिए अलग तरीके उपलब्ध हैं।`,
+    greeting: { night: name => `शुभ रात्रि${name ? `, ${name}` : ''}।`, morning: name => `सुप्रभात${name ? `, ${name}` : ''}।`, afternoon: name => `नमस्कार${name ? `, ${name}` : ''}।`, evening: name => `शुभ संध्या${name ? `, ${name}` : ''}।` },
+    pronunciationTitle: 'आवाज़ के उच्चारण की सेटिंग',
+    pronunciationUpload: 'उच्चारण CSV/XLSX अपलोड करें',
+    pronunciationClear: 'शब्दसूची मिटाएँ',
+    pronunciationPrivacy: 'Term, Pronunciation और वैकल्पिक Language (English, Hindi या Bengali) कॉलम रखें। यह सूची केवल इस क्लाइंट के लिए इस ब्राउज़र में सहेजी जाती है; ROVA के AI को नहीं भेजी जाती। आवाज़ की गुणवत्ता डिवाइस में उपलब्ध ब्राउज़र वॉइस पर निर्भर करती है।',
+    pronunciationCount: count => `इस डिवाइस पर ${count} उच्चारण प्रविष्टियाँ सहेजी गईं।`,
+    pronunciationSaved: count => `इस क्लाइंट के लिए ${count} उच्चारण इस डिवाइस पर सहेजे गए।`,
+    pronunciationCleared: 'इस डिवाइस से उच्चारण शब्दसूची मिटा दी गई।',
     spreadsheet: (count, name) => `मैंने "${name}" से दवा की ${count} पंक्तियाँ पढ़ ली हैं। ऑर्डर फ़ॉर्म में सभी पंक्तियाँ लोड करने के लिए प्रीव्यू देखें और फिर Review imported order चुनें। जमा करने से पहले आप पंक्तियों को संपादित कर सकते हैं।`,
     placeOrder: 'दवा की पंक्तियाँ आपके ऑर्डर फ़ॉर्म में तैयार हैं। कृपया हर आइटम की समीक्षा करें और ऑर्डर स्वयं जमा करें। इसके बाद वह एजेंसी की मंज़ूरी के लिए भेजा जाएगा और पोर्टल अलग ऑर्डर PDF बनाएगा।',
     profileOpen: 'आपकी प्रोफ़ाइल खुल गई है। उपलब्ध जानकारी बदलने के लिए Edit और पुष्टि के लिए Save चुनें।',
@@ -81,7 +98,15 @@ const ROVA_COPY = {
     stopSpeaking: 'बोलना रोकें',
   },
   bn: {
-    welcome: name => `নমস্কার${name ? ` ${name}` : ''}! আমি ROVA, Gouri Agency-র ওয়ার্কস্পেস সহায়ক। সমর্থিত যে কোনও ভাষা বা মিশ্র ভাষায় প্রশ্ন করতে পারেন। আপনার অ্যাকাউন্ট, অর্ডার, ড্যাশবোর্ড বিশ্লেষণ, কোড এবং স্পষ্ট প্রোফাইল আপডেটে সাহায্য করতে পারি। ছবি, ছুটি এবং বাল্ক-অর্ডার ফাইলের জন্য আলাদা ধাপ রয়েছে।`,
+    welcome: (name, greeting) => `${greeting} আমি ROVA, Gouri Agency-র ওয়ার্কস্পেস সহায়ক। সমর্থিত যে কোনও ভাষা বা মিশ্র ভাষায় প্রশ্ন করতে পারেন। আপনার অ্যাকাউন্ট, অর্ডার, ড্যাশবোর্ড বিশ্লেষণ, কোড এবং স্পষ্ট প্রোফাইল আপডেটে সাহায্য করতে পারি। ছবি, ছুটি এবং বাল্ক-অর্ডার ফাইলের জন্য আলাদা ধাপ রয়েছে।`,
+    greeting: { night: name => `শুভ রাত্রি${name ? `, ${name}` : ''}।`, morning: name => `সুপ্রভাত${name ? `, ${name}` : ''}।`, afternoon: name => `নমস্কার${name ? `, ${name}` : ''}।`, evening: name => `শুভ সন্ধ্যা${name ? `, ${name}` : ''}।` },
+    pronunciationTitle: 'কথার উচ্চারণ সেটিংস',
+    pronunciationUpload: 'উচ্চারণ CSV/XLSX আপলোড করুন',
+    pronunciationClear: 'শব্দতালিকা মুছুন',
+    pronunciationPrivacy: 'Term, Pronunciation এবং ঐচ্ছিক Language (English, Hindi বা Bengali) কলাম দিন। এই তালিকা শুধু এই ক্লায়েন্টের জন্য এই ব্রাউজারে সেভ থাকে; ROVA-র AI-তে পাঠানো হয় না। কণ্ঠের মান ডিভাইসে থাকা ব্রাউজার ভয়েসের উপর নির্ভর করে।',
+    pronunciationCount: count => `এই ডিভাইসে ${count}টি উচ্চারণ এন্ট্রি সেভ করা আছে।`,
+    pronunciationSaved: count => `এই ক্লায়েন্টের জন্য ${count}টি উচ্চারণ এই ডিভাইসে সেভ হয়েছে।`,
+    pronunciationCleared: 'এই ডিভাইস থেকে উচ্চারণের শব্দতালিকা মুছে দেওয়া হয়েছে।',
     spreadsheet: (count, name) => `"${name}" থেকে ${count}টি ওষুধের সারি পড়েছি। অর্ডার ফর্মে সব সারি লোড করতে প্রিভিউ দেখুন, তারপর Review imported order বেছে নিন। জমা দেওয়ার আগে সারিগুলি সম্পাদনা করতে পারবেন।`,
     placeOrder: 'ওষুধের সারিগুলি আপনার অর্ডার ফর্মে তৈরি করা হয়েছে। অনুগ্রহ করে প্রতিটি আইটেম পর্যালোচনা করে নিজে অর্ডার জমা দিন। এরপর সেটি এজেন্সির অনুমোদনের জন্য পাঠানো হবে এবং পোর্টাল আলাদা অর্ডার PDF তৈরি করবে।',
     profileOpen: 'আপনার প্রোফাইল খোলা হয়েছে। উপলভ্য তথ্য বদলাতে Edit এবং নিশ্চিত করতে Save বেছে নিন।',
@@ -138,10 +163,12 @@ function getStoredAutoSpeak() {
   }
 }
 
-function getSpeechLocale(language) {
+function getSpeechLocale(language, text = '') {
   if (language === 'hi') return 'hi-IN'
   if (language === 'bn') return 'bn-IN'
   if (language === 'en') return 'en-IN'
+  if (/\p{Script=Bengali}/u.test(text)) return 'bn-IN'
+  if (/\p{Script=Devanagari}/u.test(text)) return 'hi-IN'
   return typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-IN'
 }
 
@@ -161,8 +188,55 @@ function readFileAsDataUrl(file) {
   })
 }
 
-function welcomeText(name, language) {
-  return getRovaCopy(language).welcome(name)
+function getGreetingLanguage(language) {
+  const browserLanguage = typeof navigator !== 'undefined' ? navigator.language?.split('-')[0] : 'en'
+  return language === 'auto' ? (['hi', 'bn'].includes(browserLanguage) ? browserLanguage : 'en') : language
+}
+
+function greetingText(name, language, date = new Date()) {
+  const hour = date.getHours()
+  const period = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
+  return getRovaCopy(getGreetingLanguage(language)).greeting[period](name)
+}
+
+function welcomeText(name, language, date = new Date()) {
+  const greetingLanguage = getGreetingLanguage(language)
+  return getRovaCopy(greetingLanguage).welcome(name, greetingText(name, greetingLanguage, date))
+}
+
+function pronunciationStorageKey(profileId) {
+  return profileId ? `${PRONUNCIATION_STORAGE_PREFIX}${encodeURIComponent(profileId)}` : ''
+}
+
+function readStoredPronunciationGlossary(profileId) {
+  const key = pronunciationStorageKey(profileId)
+  if (!key) return { entries: [], error: '' }
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(key) || '[]')
+    if (!Array.isArray(stored)) throw new Error('Stored pronunciation data is invalid.')
+    const entries = stored.filter(entry => entry && typeof entry.term === 'string' && typeof entry.pronunciation === 'string'
+      && entry.term.trim() && entry.pronunciation.trim() && entry.term.length <= 100 && entry.pronunciation.length <= 120
+      && ['auto', 'en', 'hi', 'bn'].includes(entry.language)).slice(0, 250)
+    return { entries, error: '' }
+  } catch {
+    return { entries: [], error: 'Could not read the pronunciation list from this browser. Check local storage settings, then upload it again.' }
+  }
+}
+
+function applyPronunciationGlossary(text, glossary, locale) {
+  let spokenText = String(text || '')
+  const language = String(locale || '').split('-')[0].toLowerCase()
+  const entries = [...glossary]
+    .filter(entry => entry.language === 'auto' || entry.language === language)
+    .sort((left, right) => right.term.length - left.term.length)
+  for (const entry of entries) {
+    const escapedTerm = entry.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const startsWithWordCharacter = /^[\p{L}\p{N}]/u.test(entry.term)
+    const endsWithWordCharacter = /[\p{L}\p{N}]$/u.test(entry.term)
+    const pattern = `${startsWithWordCharacter ? '(?<![\\p{L}\\p{N}])' : ''}${escapedTerm}${endsWithWordCharacter ? '(?![\\p{L}\\p{N}])' : ''}`
+    spokenText = spokenText.replace(new RegExp(pattern, 'giu'), entry.pronunciation)
+  }
+  return spokenText
 }
 
 function formatMoney(value) {
@@ -180,9 +254,12 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const [autoSpeak, setAutoSpeak] = useState(getStoredAutoSpeak)
   const [voiceInputSupported, setVoiceInputSupported] = useState(false)
   const [speechSupported, setSpeechSupported] = useState(false)
+  const [speechVoices, setSpeechVoices] = useState([])
   const [listening, setListening] = useState(false)
   const [voiceError, setVoiceError] = useState('')
   const [speakingMessageId, setSpeakingMessageId] = useState('')
+  const [pronunciationGlossary, setPronunciationGlossary] = useState([])
+  const [pronunciationNotice, setPronunciationNotice] = useState('')
   const [messages, setMessages] = useState(() => [{ id: 'welcome', role: 'assistant', text: welcomeText(name, getStoredLanguage()) }])
   const [draft, setDraft] = useState('')
   const [attachment, setAttachment] = useState(null)
@@ -193,14 +270,23 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const listRef = useRef(null)
   const inputRef = useRef(null)
   const fileRef = useRef(null)
+  const pronunciationFileRef = useRef(null)
   const chimePlayedRef = useRef(false)
+  const greetingSpokenRef = useRef(false)
   const recognitionRef = useRef(null)
   const recognitionBaseDraftRef = useRef('')
 
   useEffect(() => {
     setMessages([{ id: 'welcome', role: 'assistant', text: welcomeText(name, language) }])
     setAttachment(null)
+    greetingSpokenRef.current = false
   }, [user?.token])
+
+  useEffect(() => {
+    const stored = readStoredPronunciationGlossary(user?.profile?.id)
+    setPronunciationGlossary(stored.entries)
+    setPronunciationNotice(stored.error)
+  }, [user?.profile?.id])
 
   useEffect(() => {
     try { window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language) }
@@ -218,8 +304,12 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     setVoiceInputSupported(typeof Recognition === 'function')
     const canSpeak = Boolean(window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function')
     setSpeechSupported(canSpeak)
+    const updateSpeechVoices = () => setSpeechVoices(window.speechSynthesis?.getVoices() || [])
+    updateSpeechVoices()
+    window.speechSynthesis?.addEventListener?.('voiceschanged', updateSpeechVoices)
     if (!canSpeak) setAutoSpeak(false)
     return () => {
+      window.speechSynthesis?.removeEventListener?.('voiceschanged', updateSpeechVoices)
       const recognition = recognitionRef.current
       recognitionRef.current = null
       if (recognition) {
@@ -258,8 +348,16 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     if (!String(text || '').trim()) return
     setVoiceError('')
     if (interrupt) window.speechSynthesis.cancel()
-    const utterance = new window.SpeechSynthesisUtterance(String(text))
-    utterance.lang = getSpeechLocale(language)
+    const locale = getSpeechLocale(language, text)
+    const languageCode = locale.split('-')[0].toLowerCase()
+    const availableVoices = speechVoices.length ? speechVoices : window.speechSynthesis.getVoices()
+    const voice = availableVoices.find(item => item.lang.toLowerCase() === locale.toLowerCase())
+      || availableVoices.find(item => item.lang.toLowerCase().split('-')[0] === languageCode)
+    const spokenText = applyPronunciationGlossary(text, pronunciationGlossary, locale)
+    const utterance = new window.SpeechSynthesisUtterance(spokenText)
+    utterance.lang = voice?.lang || locale
+    if (voice) utterance.voice = voice
+    if (languageCode === 'hi' || languageCode === 'bn') utterance.rate = 0.92
     utterance.onstart = () => setSpeakingMessageId(messageId)
     utterance.onend = () => setSpeakingMessageId('')
     utterance.onerror = event => {
@@ -355,9 +453,43 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     } catch { /* Audio is optional; chat remains usable if the browser blocks it. */ }
   }
 
+  const importPronunciationGlossary = async file => {
+    setPronunciationNotice('')
+    if (!file) return
+    const storageKey = pronunciationStorageKey(user?.profile?.id)
+    if (!storageKey) {
+      setPronunciationNotice('Sign in to a client profile before saving a pronunciation list.')
+      return
+    }
+    try {
+      const entries = await readPronunciationGlossary(file)
+      window.localStorage.setItem(storageKey, JSON.stringify(entries))
+      setPronunciationGlossary(entries)
+      setPronunciationNotice(getRovaCopy(language).pronunciationSaved(entries.length))
+    } catch (uploadError) {
+      setPronunciationNotice(uploadError.message || 'The pronunciation list could not be saved in this browser.')
+    }
+  }
+
+  const clearPronunciationGlossary = () => {
+    const storageKey = pronunciationStorageKey(user?.profile?.id)
+    if (!storageKey) return
+    try {
+      window.localStorage.removeItem(storageKey)
+      setPronunciationGlossary([])
+      setPronunciationNotice(getRovaCopy(language).pronunciationCleared)
+    } catch {
+      setPronunciationNotice('The pronunciation list could not be cleared from this browser.')
+    }
+  }
+
   const openAssistant = () => {
     setOpen(true)
-    playWelcomeChime()
+    if (!greetingSpokenRef.current) {
+      greetingSpokenRef.current = true
+      if (autoSpeak && speechSupported) speakText(greetingText(name, language), 'welcome')
+      else playWelcomeChime()
+    } else playWelcomeChime()
     window.setTimeout(() => inputRef.current?.focus(), 80)
   }
 
@@ -576,6 +708,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         {busy && <div className="rova-typing"><RovaMark small/><span><i/><i/><i/></span><small>ROVA is thinking</small></div>}
       </div>
       <div className="rova-quick-prompts"><button type="button" disabled={listening} onClick={event => sendMessage(event, getRovaCopy(language).analyzeDashboardPrompt)}>{getRovaCopy(language).analyzeDashboardLabel}</button><button type="button" disabled={listening} onClick={event => sendMessage(event, getRovaCopy(language).payBillsPrompt)}>{getRovaCopy(language).payBillsLabel}</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me prepare a new order.')}>New order</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me update my profile.')}>My profile</button></div>
+      <details className="rova-pronunciation-settings"><summary>{getRovaCopy(language).pronunciationTitle}</summary><div className="rova-pronunciation-content"><input ref={pronunciationFileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { importPronunciationGlossary(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-pronunciation-upload" disabled={!user?.profile?.id} onClick={() => pronunciationFileRef.current?.click()}>{getRovaCopy(language).pronunciationUpload}</button>{(pronunciationGlossary.length > 0 || pronunciationNotice) && <button type="button" className="rova-pronunciation-clear" disabled={!user?.profile?.id} onClick={clearPronunciationGlossary}>{getRovaCopy(language).pronunciationClear}</button>}<small>{getRovaCopy(language).pronunciationPrivacy}</small><small>{getRovaCopy(language).pronunciationCount(pronunciationGlossary.length)}</small>{pronunciationNotice && <small className="rova-pronunciation-notice" role="status">{pronunciationNotice}</small>}</div></details>
       {error && <p className="rova-error" role="alert">{error}</p>}
       {fileError && <p className="rova-error" role="alert">{fileError}</p>}
       {listening && <p className="rova-voice-status" role="status">{getRovaCopy(language).listening}</p>}
