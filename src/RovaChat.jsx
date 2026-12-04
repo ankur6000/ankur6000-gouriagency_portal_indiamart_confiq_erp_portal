@@ -6,6 +6,68 @@ import './rova.css'
 const API = '/api'
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 const ORDER_SHEET_TYPE = 'application/vnd.gouriagency.order-sheet+json'
+const LANGUAGE_STORAGE_KEY = 'rova-language'
+const LANGUAGES = ['auto', 'en', 'hi', 'bn']
+const ROVA_COPY = {
+  en: {
+    welcome: name => `Hello${name ? ` ${name}` : ''}! I am ROVA, your Gouri Agency workspace assistant. Ask in English, Hindi, Bengali, or a mix of languages. I can help with your account, orders, analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.`,
+    spreadsheet: (count, name) => `I read ${count} medicine row${count === 1 ? '' : 's'} from "${name}". Review the preview, then choose Review imported order to load every row into your order form. You can edit the rows there before submitting.`,
+    placeOrder: 'I’ve prepared the medicine rows in your order form. Please review every item and submit the order yourself. It will then be sent to the agency for approval, and the portal will create the separate order PDF.',
+    profileOpen: 'Your profile is open. Use Edit to change the available details and Save to confirm.',
+    profileSaved: 'Your requested profile details were saved and reflected in your workspace.',
+    addressSaved: 'Your address was updated in your client record.',
+    gstVerified: 'I verified this GSTIN with the configured GST service. Review the official details below. Your profile will change only if you choose Apply.',
+    gstSaved: sent => `Verified GST details were saved to your profile and admin record.${sent ? ' A confirmation email was sent.' : ''}`,
+    cancelled: (id, summary) => `Order ${id} was cancelled. ${summary}`,
+    payment: 'Your payment area is open. Select the bill or bills, choose a payment gateway, review any charges, and confirm checkout. I will not initiate a payment for you.',
+    fallback: 'I am here to help. Could you tell me a little more?',
+    unavailable: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.',
+    actionFailed: 'I couldn’t complete that request. Please review the error details and try again.',
+  },
+  hi: {
+    welcome: name => `नमस्ते${name ? ` ${name}` : ''}! मैं ROVA हूँ, Gouri Agency का वर्कस्पेस सहायक। आप अंग्रेज़ी, हिन्दी, बंगाली या मिली-जुली भाषा में पूछ सकते हैं। मैं आपके अकाउंट, ऑर्डर, विश्लेषण, कोड और स्पष्ट प्रोफ़ाइल अपडेट में मदद कर सकता हूँ। फ़ोटो, छुट्टियों और बल्क ऑर्डर फ़ाइलों के लिए अलग तरीके उपलब्ध हैं।`,
+    spreadsheet: (count, name) => `मैंने "${name}" से दवा की ${count} पंक्तियाँ पढ़ ली हैं। ऑर्डर फ़ॉर्म में सभी पंक्तियाँ लोड करने के लिए प्रीव्यू देखें और फिर Review imported order चुनें। जमा करने से पहले आप पंक्तियों को संपादित कर सकते हैं।`,
+    placeOrder: 'दवा की पंक्तियाँ आपके ऑर्डर फ़ॉर्म में तैयार हैं। कृपया हर आइटम की समीक्षा करें और ऑर्डर स्वयं जमा करें। इसके बाद वह एजेंसी की मंज़ूरी के लिए भेजा जाएगा और पोर्टल अलग ऑर्डर PDF बनाएगा।',
+    profileOpen: 'आपकी प्रोफ़ाइल खुल गई है। उपलब्ध जानकारी बदलने के लिए Edit और पुष्टि के लिए Save चुनें।',
+    profileSaved: 'आपकी माँगी गई प्रोफ़ाइल जानकारी सहेज दी गई है और आपके वर्कस्पेस में अपडेट कर दी गई है।',
+    addressSaved: 'आपका पता क्लाइंट रिकॉर्ड में अपडेट कर दिया गया है।',
+    gstVerified: 'मैंने इस GSTIN को कॉन्फ़िगर की गई GST सेवा से सत्यापित किया है। नीचे आधिकारिक विवरण देखें। आपके Apply चुनने पर ही प्रोफ़ाइल बदलेगी।',
+    gstSaved: sent => `सत्यापित GST विवरण आपकी प्रोफ़ाइल और एडमिन रिकॉर्ड में सहेज दिए गए हैं।${sent ? ' पुष्टि ईमेल भेज दिया गया है।' : ''}`,
+    cancelled: (id, summary) => `ऑर्डर ${id} रद्द कर दिया गया है। ${summary}`,
+    payment: 'आपका भुगतान सेक्शन खुल गया है। बिल चुनें, भुगतान गेटवे चुनें, शुल्क देखें और चेकआउट की पुष्टि करें। मैं आपकी ओर से भुगतान शुरू नहीं करूँगा।',
+    fallback: 'मैं सहायता के लिए यहाँ हूँ। क्या आप थोड़ा और बता सकते हैं?',
+    unavailable: 'अभी सहायक सेवा से संपर्क नहीं हो पाया। आपका अकाउंट और ऑर्डर डेटा सुरक्षित है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
+    actionFailed: 'मैं यह अनुरोध पूरा नहीं कर पाया। कृपया त्रुटि विवरण देखें और फिर कोशिश करें।',
+  },
+  bn: {
+    welcome: name => `নমস্কার${name ? ` ${name}` : ''}! আমি ROVA, Gouri Agency-র ওয়ার্কস্পেস সহায়ক। আপনি ইংরেজি, হিন্দি, বাংলা বা মিশ্র ভাষায় প্রশ্ন করতে পারেন। আপনার অ্যাকাউন্ট, অর্ডার, বিশ্লেষণ, কোড এবং স্পষ্ট প্রোফাইল আপডেটে সাহায্য করতে পারি। ছবি, ছুটি এবং বাল্ক-অর্ডার ফাইলের জন্য আলাদা ধাপ রয়েছে।`,
+    spreadsheet: (count, name) => `"${name}" থেকে ${count}টি ওষুধের সারি পড়েছি। অর্ডার ফর্মে সব সারি লোড করতে প্রিভিউ দেখুন, তারপর Review imported order বেছে নিন। জমা দেওয়ার আগে সারিগুলি সম্পাদনা করতে পারবেন।`,
+    placeOrder: 'ওষুধের সারিগুলি আপনার অর্ডার ফর্মে তৈরি করা হয়েছে। অনুগ্রহ করে প্রতিটি আইটেম পর্যালোচনা করে নিজে অর্ডার জমা দিন। এরপর সেটি এজেন্সির অনুমোদনের জন্য পাঠানো হবে এবং পোর্টাল আলাদা অর্ডার PDF তৈরি করবে।',
+    profileOpen: 'আপনার প্রোফাইল খোলা হয়েছে। উপলভ্য তথ্য বদলাতে Edit এবং নিশ্চিত করতে Save বেছে নিন।',
+    profileSaved: 'আপনার অনুরোধ করা প্রোফাইলের তথ্য সংরক্ষণ করে ওয়ার্কস্পেসে আপডেট করা হয়েছে।',
+    addressSaved: 'আপনার ঠিকানা ক্লায়েন্ট রেকর্ডে আপডেট করা হয়েছে।',
+    gstVerified: 'কনফিগার করা GST পরিষেবায় আমি এই GSTIN যাচাই করেছি। নিচের সরকারি তথ্য পর্যালোচনা করুন। আপনি Apply বেছে নিলেই শুধু প্রোফাইল বদলাবে।',
+    gstSaved: sent => `যাচাইকৃত GST তথ্য আপনার প্রোফাইল এবং অ্যাডমিন রেকর্ডে সংরক্ষণ করা হয়েছে।${sent ? ' একটি নিশ্চিতকরণ ইমেল পাঠানো হয়েছে।' : ''}`,
+    cancelled: (id, summary) => `অর্ডার ${id} বাতিল করা হয়েছে। ${summary}`,
+    payment: 'আপনার পেমেন্ট বিভাগ খোলা হয়েছে। বিল বেছে নিন, পেমেন্ট গেটওয়ে নির্বাচন করুন, চার্জ দেখে চেকআউট নিশ্চিত করুন। আমি আপনার হয়ে পেমেন্ট শুরু করব না।',
+    fallback: 'আমি সাহায্য করতে প্রস্তুত। আপনি কি আরেকটু বিস্তারিত বলবেন?',
+    unavailable: 'এই মুহূর্তে সহায়ক পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। আপনার অ্যাকাউন্ট ও অর্ডারের তথ্য অপরিবর্তিত আছে। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।',
+    actionFailed: 'অনুরোধটি সম্পন্ন করতে পারিনি। অনুগ্রহ করে ত্রুটির বিবরণ দেখে আবার চেষ্টা করুন।',
+  },
+}
+
+function getStoredLanguage() {
+  try {
+    const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)
+    return LANGUAGES.includes(stored) ? stored : 'auto'
+  } catch {
+    return 'auto'
+  }
+}
+
+function getRovaCopy(language) {
+  return ROVA_COPY[language === 'hi' || language === 'bn' ? language : 'en']
+}
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -16,8 +78,8 @@ function readFileAsDataUrl(file) {
   })
 }
 
-function welcomeText(name) {
-  return 'Hello' + (name ? ' ' + name : '') + '! I am ROVA, your Gouri Agency workspace assistant. Ask in English, Hindi, Bengali, or a mix of languages. I can help with your account, orders, analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.'
+function welcomeText(name, language) {
+  return getRovaCopy(language).welcome(name)
 }
 
 function formatMoney(value) {
@@ -31,7 +93,8 @@ function RovaMark({ small = false }) {
 export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDraft, onProfileUpdated, onOrderUpdated }) {
   const name = user?.profile?.ownerName || user?.profile?.shopName || user?.name || ''
   const [open, setOpen] = useState(false)
-  const [messages, setMessages] = useState(() => [{ id: 'welcome', role: 'assistant', text: welcomeText(name) }])
+  const [language, setLanguage] = useState(getStoredLanguage)
+  const [messages, setMessages] = useState(() => [{ id: 'welcome', role: 'assistant', text: welcomeText(name, getStoredLanguage()) }])
   const [draft, setDraft] = useState('')
   const [attachment, setAttachment] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -44,9 +107,15 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const chimePlayedRef = useRef(false)
 
   useEffect(() => {
-    setMessages([{ id: 'welcome', role: 'assistant', text: welcomeText(name) }])
+    setMessages([{ id: 'welcome', role: 'assistant', text: welcomeText(name, language) }])
     setAttachment(null)
   }, [user?.token])
+
+  useEffect(() => {
+    try { window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language) }
+    catch { /* Language choice still applies for this session when storage is unavailable. */ }
+    setMessages(previous => previous.map(message => message.id === 'welcome' ? { ...message, text: welcomeText(name, language) } : message))
+  }, [language, name])
 
   useEffect(() => {
     if (open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
@@ -117,7 +186,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         userMessage,
         {
           id: crypto.randomUUID(), role: 'assistant',
-          text: `I read ${itemCount} medicine row${itemCount === 1 ? '' : 's'} from "${fileToSend.name}". Review the preview, then choose Review imported order to load every row into your order form. You can edit the rows there before submitting.`,
+          text: getRovaCopy(language).spreadsheet(itemCount, fileToSend.name),
           action: { type: 'place_order', source: 'spreadsheet', items: fileToSend.items }
         }
       ])
@@ -129,7 +198,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       const response = await fetch(`${API}/client/rova/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
-        body: JSON.stringify({ message: text, history, file: fileToSend })
+        body: JSON.stringify({ message: text, history, file: fileToSend, language })
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.error || `ROVA request failed (HTTP ${response.status}). Please check the server logs and try again.`)
@@ -137,7 +206,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       const immediateProfileFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
       const hasProfileChanges = action.type === 'update_profile' && immediateProfileFields.some(field => typeof action.profileUpdates?.[field] === 'string' && action.profileUpdates[field].trim())
       const hasAddressChange = action.type === 'update_address' && typeof action.address === 'string' && action.address.trim()
-      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: data.reply || 'I am here to help. Could you tell me a little more?', action }
+      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: data.reply || getRovaCopy(language).fallback, action }
       if (hasProfileChanges || hasAddressChange) {
         setMessages(previous => [...previous, { ...assistantMessage, action: null }])
         await handleAction(assistantMessage, action, data.successReply)
@@ -145,7 +214,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         setMessages(previous => [...previous, assistantMessage])
       }
     } catch (sendError) {
-      setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.' }])
+      setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: getRovaCopy(language).unavailable }])
       setError(sendError.message)
     } finally { setBusy(false) }
   }
@@ -164,7 +233,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         if (!items.length) throw new Error('I need a medicine name and quantity first. Add both in a message, then ask me to prepare the order.')
         onPlaceOrderDraft(items)
         onNavigate('orders')
-        appendAssistant('I’ve prepared the medicine rows in your order form. Please review every item and submit the order yourself. It will then be sent to the agency for approval, and the portal will create the separate order PDF.')
+        appendAssistant(getRovaCopy(language).placeOrder)
       } else if (action.type === 'update_profile') {
         const allowedFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
         const profileUpdates = action.profileUpdates && typeof action.profileUpdates === 'object' ? Object.fromEntries(Object.entries(action.profileUpdates).filter(([key, value]) => allowedFields.includes(key) && typeof value === 'string' && value.trim()).map(([key, value]) => [key, value.trim()])) : {}
@@ -173,10 +242,10 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
           const data = await response.json().catch(() => ({}))
           if (!response.ok) throw new Error(data.error || 'The profile update was not accepted.')
           onProfileUpdated(data.profile)
-          appendAssistant(successReply || 'Your requested profile details were saved and reflected in your workspace.')
+          appendAssistant(successReply || getRovaCopy(language).profileSaved)
         } else {
           onNavigate('profile')
-          appendAssistant('Your profile is open. Use Edit to change the available details and Save to confirm. Verified GST identity details remain protected by the portal’s registration rules.')
+          appendAssistant(getRovaCopy(language).profileOpen)
         }
       } else if (action.type === 'update_address') {
         const address = String(action.address || '').trim()
@@ -187,7 +256,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         const data = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(data.error || 'The address update was not accepted.')
         onProfileUpdated(data.profile)
-        appendAssistant(successReply || 'Your address was updated in your client record.')
+        appendAssistant(successReply || getRovaCopy(language).addressSaved)
       } else if (action.type === 'verify_gst') {
         const gstin = String(action.gstin || '').toUpperCase().replace(/\s+/g, '')
         if (!gstin) throw new Error('Send me the GSTIN you want checked.')
@@ -197,7 +266,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         const currentGstin = String(user?.profile?.gstNumber || '').replace(/\s+/g, '').toUpperCase()
         setMessages(previous => [...previous, {
           id: crypto.randomUUID(), role: 'assistant',
-          text: 'I verified this GSTIN with the configured GST service. Review the official details below. Your profile will change only if you choose Apply.',
+          text: getRovaCopy(language).gstVerified,
           action: { type: 'update_verified_gst', gstin, proof: data.proof, registeredName: data.registeredName, address: data.address, pincode: data.pincode, city: data.city, state: data.state, country: data.country }
         }])
       } else if (action.type === 'update_verified_gst') {
@@ -208,7 +277,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         const data = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(data.error || 'GST was verified, but the profile could not be updated.')
         onProfileUpdated(data.profile)
-        appendAssistant(`Verified GST details were saved to your profile and admin record. ${data.emailStatus === 'sent' ? 'A confirmation email was sent.' : ''}`)
+        appendAssistant(getRovaCopy(language).gstSaved(data.emailStatus === 'sent'))
       } else if (action.type === 'cancel_order') {
         const orderId = String(action.orderId || '').trim().toUpperCase()
         const order = orders.find(item => String(item.id || '').toUpperCase() === orderId)
@@ -218,14 +287,14 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         if (!response.ok) throw new Error(data.error || 'This order cannot be cancelled from the client portal.')
         onOrderUpdated(data.order)
         onNavigate('cancelled-orders')
-        appendAssistant(`Order ${order.id} was cancelled. ${data.refundSummary || 'Any eligible refund will be reconciled by the payment provider and shown in your refund history.'}`)
+        appendAssistant(getRovaCopy(language).cancelled(order.id, data.refundSummary || 'Any eligible refund will be reconciled by the payment provider and shown in your refund history.'))
       } else if (action.type === 'pay_order') {
         onNavigate('pay-dues')
-        appendAssistant('Your payment area is open. Select the bill or bills, choose a payment gateway, review any charges, and confirm checkout. I will not initiate a payment for you.')
+        appendAssistant(getRovaCopy(language).payment)
       }
     } catch (actionError) {
       setError(actionError.message || 'That request could not be completed.')
-      appendAssistant(actionError.message || 'That request could not be completed.')
+      appendAssistant(getRovaCopy(language).actionFailed)
     } finally { setActionBusy('') }
   }
 
@@ -251,7 +320,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
 
   return <div className="rova-widget">
     {open && <section className="rova-panel" aria-label="ROVA client assistant" aria-live="polite">
-      <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-close" onClick={() => setOpen(false)} aria-label="Close ROVA"><X size={18}/></button></div></header>
+      <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-close" onClick={() => setOpen(false)} aria-label="Close ROVA"><X size={18}/></button></div></header>
       <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached image or PDF content are sent to Groq for analysis. Groq may retain inference data for up to 30 days for reliability and abuse monitoring.</div>
       <div className="rova-messages" ref={listRef} aria-live="polite">
         {messages.map(message => <article className={`rova-message ${message.role}`} key={message.id}>
