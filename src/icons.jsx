@@ -19,6 +19,8 @@ export const Phone = p => <Icon {...p}><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 
 export const WhatsApp = ({ size = 24, ...props }) => <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" {...props}><path fill="#25D366" d="M16 1.5A14.3 14.3 0 0 0 3.7 23.1L2 30l7.1-1.8A14.3 14.3 0 1 0 16 1.5Z"/><path fill="#fff" d="M23.1 19.5c-.3-.2-2.1-1-2.4-1.1-.3-.1-.6-.2-.8.2-.2.3-.9 1.1-1.1 1.3-.2.2-.4.3-.7.1-.3-.2-1.4-.5-2.7-1.7-1-.9-1.7-2-1.9-2.3-.2-.3 0-.5.2-.7l.6-.7c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6-.1-.2-.8-2-1.1-2.7-.3-.7-.6-.6-.8-.6h-.7c-.2 0-.6.1-.9.4-.3.3-1.2 1.2-1.2 2.9s1.3 3.3 1.5 3.6c.2.2 2.4 3.7 5.8 5.2.8.4 1.5.6 2 .7.8.3 1.6.2 2.2.1.7-.1 2.1-.9 2.4-1.7.3-.8.3-1.5.2-1.7-.1-.1-.3-.2-.6-.4Z"/></svg>
 export const Pencil = p => <Icon {...p}><path d="m16 4 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/><path d="m14 6 4 4"/></Icon>
 export const Plus = p => <Icon {...p}><path d="M12 5v14M5 12h14"/></Icon>
+export const Paperclip = p => <Icon {...p}><path d="m8 12.5 6.8-6.8a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5"/><path d="m6.2 15.3 8.5-8.5"/></Icon>
+export const Send = p => <Icon {...p}><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></Icon>
 export const ShieldCheck = p => <Icon {...p}><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></Icon>
 export const Sparkles = p => <Icon {...p}><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3ZM19 14l1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14Z"/></Icon>
 export const X = p => <Icon {...p}><path d="m18 6-12 12M6 6l12 12"/></Icon>

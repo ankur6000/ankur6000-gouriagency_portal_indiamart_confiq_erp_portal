@@ -6,6 +6,7 @@ import { createHolidayCalendarPdf } from './holidayPdf.js'
 import { createNoticePdf } from './noticePdf.js'
 import { indiaHolidayStates } from './indiaHolidayStates.js'
 import SalesAnalysis from './SalesAnalysis.jsx'
+import RovaChat from './RovaChat.jsx'
 import './styles.css'
 
 const API = '/api'
@@ -4202,6 +4203,7 @@ function App() {
         {clientTab === 'messages' && <CommunicationsPanel token={user.token} role="client" profile={user?.profile}/>}
         {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline latest-pdf-button" disabled={!user.profile.orderIds?.length} onClick={() => downloadProtectedPdf(`${API}/client/profile/latest-ledger`, user.token).catch(error => setClientOrderNotice(error.message))}>Download latest order &amp; profile PDF <ArrowDown size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
         </div>
+        <RovaChat user={user} orders={clientOrders} onNavigate={setClientTab} onPlaceOrderDraft={draftItems => { go('orders'); setItems(draftItems) }} onProfileUpdated={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))} onOrderUpdated={updated => setClientOrders(previous => previous.map(order => order.id === updated.id ? updated : order))}/>
       </main>}
 
       {page === 'admin' && <main className="inner-page dashboard">

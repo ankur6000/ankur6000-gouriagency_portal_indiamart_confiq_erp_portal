@@ -46,10 +46,14 @@ The Blueprint asks for these secrets without storing their values in the reposit
 - `ADMIN_LOGIN_EMAIL` and `ADMIN_PASSWORD` (used to seed admin credentials only when Atlas has no saved portal state; otherwise use the existing admin credentials)
 - `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (use live values to accept live payments)
 - `RAZORPAY_WEBHOOK_SECRET` (must match the secret entered in Razorpay's webhook settings)
+- GROQ_API_KEY (Groq API key for ROVA; defaults to qwen/qwen3.8-27b)
 - `CASHFREE_CLIENT_ID` and `CASHFREE_CLIENT_SECRET` (matching sandbox or production credentials)
 - `CASHFREE_ENVIRONMENT` (`production` for live credentials, or `sandbox` for test credentials)
 - `CASHFREE_API_VERSION` (defaults to `2025-01-01`)
 - `PORTAL_PUBLIC_URL` (the public HTTPS Render URL used for Cashfree return and webhook URLs)
+
+
+ROVA sends the signed-in client's account summary, conversation, and attached image or extracted PDF content to Groq for the requested response. Scanned PDF pages are rendered locally before their images are sent. Groq may retain inference data for up to 30 days for reliability and abuse monitoring; usage may incur charges.
 
 The Blueprint supplies the database name and Gmail sender/SMTP settings. It intentionally does not ask for `GMAIL_APP_PASSWORD` on the Free plan because Render blocks Gmail SMTP there. Email jobs will remain marked as needing configuration. After upgrading to a paid service, add `GMAIL_APP_PASSWORD` in Render Environment to enable Gmail SMTP.
 
