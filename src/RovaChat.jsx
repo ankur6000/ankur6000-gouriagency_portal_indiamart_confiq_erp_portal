@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Paperclip, Send, Sparkles, X } from './icons.jsx'
+import { readMedicineOrderSheet } from './orderSheet.js'
 import './rova.css'
 
 const API = '/api'
 const MAX_FILE_BYTES = 5 * 1024 * 1024
+const ORDER_SHEET_TYPE = 'application/vnd.gouriagency.order-sheet+json'
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -15,7 +17,7 @@ function readFileAsDataUrl(file) {
 }
 
 function welcomeText(name) {
-  return `Hello${name ? ` ${name}` : ''}! I’m ROVA, your Gouri Agency workspace assistant. I can explain your orders and balances, help prepare a new order, guide profile updates, and review an image or PDF. You stay in control: I’ll ask before any profile change or cancellation, and payments always use the secure checkout.`
+  return `Hello${name ? ` ${name}` : ''}! I’m ROVA, your Gouri Agency workspace assistant. I can explain your orders and balances, help prepare an order from messages, CSV, or Excel sheets, guide profile updates, and review an image or PDF. You stay in control: I’ll ask before any profile change or cancellation, and payments always use the secure checkout.`
 }
 
 function formatMoney(value) {
@@ -82,9 +84,17 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const chooseFile = async file => {
     setFileError('')
     if (!file) return
+    const extension = String(file.name || '').split('.').pop().toLowerCase()
+    if (['csv', 'xlsx'].includes(extension)) {
+      try {
+        const items = await readMedicineOrderSheet(file)
+        setAttachment({ name: file.name, type: ORDER_SHEET_TYPE, items })
+      } catch (readError) { setFileError(readError.message || 'Could not read this order sheet.') }
+      return
+    }
     if (file.size > MAX_FILE_BYTES) { setFileError('Choose an image or PDF up to 5 MB.'); return }
     const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf']
-    if (!allowedTypes.includes(file.type)) { setFileError('ROVA accepts JPG, PNG, or PDF files.'); return }
+    if (!allowedTypes.includes(file.type)) { setFileError('ROVA accepts JPG, PNG, PDF, CSV, and Excel (.xlsx) files.'); return }
     try {
       const data = await readFileAsDataUrl(file)
       setAttachment({ name: file.name, type: file.type, data })
@@ -94,15 +104,27 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const sendMessage = async (event, presetText) => {
     event?.preventDefault()
     if (busy || (!draft.trim() && !attachment && !presetText)) return
-    const text = String(presetText || draft).trim() || (attachment ? `Please analyze this file: ${attachment.name}` : '')
+    const text = String(presetText || draft).trim() || (attachment?.type === ORDER_SHEET_TYPE ? `Please prepare an order from this spreadsheet: ${attachment.name}` : attachment ? `Please analyze this file: ${attachment.name}` : '')
     const userMessage = { id: crypto.randomUUID(), role: 'user', text, ...(attachment ? { fileName: attachment.name } : {}) }
     const history = messages.filter(message => message.id !== 'welcome').slice(-10).map(message => ({ role: message.role, content: message.text }))
-    setMessages(previous => [...previous, userMessage])
     setDraft('')
-    setBusy(true)
     setError('')
     const fileToSend = attachment
     setAttachment(null)
+    if (fileToSend?.type === ORDER_SHEET_TYPE) {
+      const itemCount = fileToSend.items.length
+      setMessages(previous => [...previous,
+        userMessage,
+        {
+          id: crypto.randomUUID(), role: 'assistant',
+          text: `I read ${itemCount} medicine row${itemCount === 1 ? '' : 's'} from "${fileToSend.name}". Review the preview, then choose Review imported order to load every row into your order form. You can edit the rows there before submitting.`,
+          action: { type: 'place_order', source: 'spreadsheet', items: fileToSend.items }
+        }
+      ])
+      return
+    }
+    setMessages(previous => [...previous, userMessage])
+    setBusy(true)
     try {
       const response = await fetch(`${API}/client/rova/chat`, {
         method: 'POST',
@@ -128,7 +150,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     setError('')
     try {
       if (action.type === 'place_order') {
-        const items = Array.isArray(action.items) ? action.items.filter(item => String(item?.name || '').trim() && String(item?.quantity || '').trim()).slice(0, 30).map(item => ({ name: String(item.name).trim(), quantity: String(item.quantity).trim() })) : []
+        const items = Array.isArray(action.items) ? action.items.filter(item => String(item?.name || '').trim() && String(item?.quantity || '').trim()).slice(0, 100).map(item => ({ name: String(item.name).trim(), quantity: String(item.quantity).trim() })) : []
         if (!items.length) throw new Error('I need a medicine name and quantity first. Add both in a message, then ask me to prepare the order.')
         onPlaceOrderDraft(items)
         onNavigate('orders')
@@ -197,16 +219,16 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     } finally { setActionBusy('') }
   }
 
-  const actionLabel = action => action?.type === 'update_profile' && !Object.values(action.profileUpdates || {}).some(Boolean) ? 'Open profile' : ({ place_order: 'Review order draft', update_profile: 'Confirm profile update', update_address: 'Confirm address update', verify_gst: 'Verify GST', update_verified_gst: 'Apply verified GST details', cancel_order: 'Confirm cancellation', pay_order: 'Open payment options' }[action?.type] || '')
+  const actionLabel = action => action?.type === 'update_profile' && !Object.values(action.profileUpdates || {}).some(Boolean) ? 'Open profile' : action?.type === 'place_order' && action?.source === 'spreadsheet' ? 'Review imported order' : ({ place_order: 'Review order draft', update_profile: 'Confirm profile update', update_address: 'Confirm address update', verify_gst: 'Verify GST', update_verified_gst: 'Apply verified GST details', cancel_order: 'Confirm cancellation', pay_order: 'Open payment options' }[action?.type] || '')
   const renderAction = message => {
     const action = message.action
     if (!action || action.type === 'none') return null
     const actionKey = `${message.id}:${action.type}`
     const order = action.orderId ? orders.find(item => String(item.id || '').toUpperCase() === String(action.orderId).toUpperCase()) : null
-    const items = Array.isArray(action.items) ? action.items.filter(item => item?.name && item?.quantity).slice(0, 30) : []
+    const items = Array.isArray(action.items) ? action.items.filter(item => item?.name && item?.quantity).slice(0, 100) : []
     const disabled = Boolean(actionBusy)
     return <div className="rova-action-card">
-      {action.type === 'place_order' && <><strong>Order draft</strong><ul>{items.map((item, index) => <li key={`${item.name}-${index}`}>{item.name} <span>· {item.quantity}</span></li>)}</ul><small>ROVA prepares the rows. You review and submit the order form.</small></>}
+      {action.type === 'place_order' && <><strong>{action.source === 'spreadsheet' ? 'Imported order' : 'Order draft'}</strong><ul>{items.map((item, index) => <li key={`${item.name}-${index}`}>{item.name} <span>· {item.quantity}</span></li>)}</ul><small>ROVA prepares the rows. You review and submit the order form.</small></>}
       {action.type === 'update_profile' && <><strong>Profile update</strong>{action.profileUpdates && Object.entries(action.profileUpdates).filter(([, value]) => value).length ? <dl className="rova-change-list">{Object.entries(action.profileUpdates).filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key.replace(/([A-Z])/g, ' $1').replace(/^./, letter => letter.toUpperCase())}</dt><dd>{value}</dd></div>)}</dl> : <p>Open your profile to review and edit your details.</p>}</>}
       {action.type === 'update_address' && <><strong>Address update</strong><p>{[action.address, action.city, action.state, action.pincode, action.country].filter(Boolean).join(', ') || 'Complete shop address was not recognized.'}</p><small>Confirm to save this address to your profile.</small></>}
       {action.type === 'verify_gst' && <><strong>GST verification</strong><p>ROVA will check this GSTIN with the configured verification service. Your profile will not change unless you review and confirm the verified details.</p></>}
@@ -233,7 +255,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       {fileError && <p className="rova-error" role="alert">{fileError}</p>}
       <form className="rova-composer" onSubmit={sendMessage}>
         {attachment && <div className="rova-attachment-preview"><span>📎 {attachment.name}</span><button type="button" aria-label="Remove attachment" onClick={() => setAttachment(null)}><X size={13}/></button></div>}
-        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image or PDF" title="Attach JPG, PNG, or PDF" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} placeholder="Ask ROVA anything…" aria-label="Message ROVA"/><button className="rova-send" type="submit" disabled={busy || (!draft.trim() && !attachment)} aria-label="Send message">{busy ? <span className="rova-send-spinner"/> : <Send size={16}/>}</button></div>
+        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} placeholder="Ask ROVA anything…" aria-label="Message ROVA"/><button className="rova-send" type="submit" disabled={busy || (!draft.trim() && !attachment)} aria-label="Send message">{busy ? <span className="rova-send-spinner"/> : <Send size={16}/>}</button></div>
       </form>
       <small className="rova-footer-note">AI can make mistakes. ROVA does not give medical advice or approve orders.</small>
     </section>}
