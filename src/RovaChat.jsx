@@ -28,6 +28,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'Help me review and pay my outstanding order balance(s). Show the recorded balance first; do not claim a payment has been made.',
     fallback: 'I am here to help. Could you tell me a little more?',
     unavailable: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.',
+    rateLimited: seconds => `ROVA is temporarily busy. Your message is back in the composer. Wait about ${seconds} seconds, then send it again.`,
     actionFailed: 'I couldn’t complete that request. Please review the error details and try again.',
     listening: 'Listening… speak now. Your words will appear in the message box.',
     micUnsupported: 'Voice input is not supported by this browser. Try the latest Chrome or Edge.',
@@ -62,6 +63,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'मेरे बकाया ऑर्डर बिल जाँचने और भुगतान करने में मदद करें। पहले दर्ज बकाया बताएं; भुगतान हो जाने का दावा न करें।',
     fallback: 'मैं सहायता के लिए यहाँ हूँ। क्या आप थोड़ा और बता सकते हैं?',
     unavailable: 'अभी सहायक सेवा से संपर्क नहीं हो पाया। आपका अकाउंट और ऑर्डर डेटा सुरक्षित है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
+    rateLimited: seconds => `ROVA अभी व्यस्त है। आपका संदेश लिखने के बॉक्स में वापस रखा गया है। लगभग ${seconds} सेकंड प्रतीक्षा करके फिर भेजें।`,
     actionFailed: 'मैं यह अनुरोध पूरा नहीं कर पाया। कृपया त्रुटि विवरण देखें और फिर कोशिश करें।',
     listening: 'सुन रहा हूँ… बोलें। आपके शब्द संदेश बॉक्स में दिखाई देंगे।',
     micUnsupported: 'इस ब्राउज़र में आवाज़ से लिखना समर्थित नहीं है। नवीनतम Chrome या Edge आज़माएँ।',
@@ -96,6 +98,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'আমার বকেয়া অর্ডারের বিল পর্যালোচনা ও পরিশোধে সাহায্য করুন। আগে নথিভুক্ত বকেয়া দেখান; পেমেন্ট হয়ে গেছে বলবেন না।',
     fallback: 'আমি সাহায্য করতে প্রস্তুত। আপনি কি আরেকটু বিস্তারিত বলবেন?',
     unavailable: 'এই মুহূর্তে সহায়ক পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। আপনার অ্যাকাউন্ট ও অর্ডারের তথ্য অপরিবর্তিত আছে। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।',
+    rateLimited: seconds => `ROVA এখন ব্যস্ত। আপনার বার্তাটি লেখার ঘরে ফিরিয়ে রাখা হয়েছে। প্রায় ${seconds} সেকেন্ড অপেক্ষা করে আবার পাঠান।`,
     actionFailed: 'অনুরোধটি সম্পন্ন করতে পারিনি। অনুগ্রহ করে ত্রুটির বিবরণ দেখে আবার চেষ্টা করুন।',
     listening: 'শুনছি… বলুন। আপনার কথা বার্তা বাক্সে দেখা যাবে।',
     micUnsupported: 'এই ব্রাউজারে ভয়েস ইনপুট সমর্থিত নয়। Chrome বা Edge-এর সর্বশেষ সংস্করণ ব্যবহার করুন।',
@@ -413,7 +416,12 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         body: JSON.stringify({ message: text, history, file: fileToSend, language })
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || `ROVA request failed (HTTP ${response.status}). Please check the server logs and try again.`)
+      if (!response.ok) {
+        const requestError = new Error(data.error || `ROVA request failed (HTTP ${response.status}). Please check the server logs and try again.`)
+        requestError.status = response.status
+        requestError.retryAfterSeconds = Number(data.retryAfterSeconds) || 5
+        throw requestError
+      }
       const action = data.action && typeof data.action === 'object' ? data.action : { type: 'none' }
       const immediateProfileFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
       const hasProfileChanges = action.type === 'update_profile' && immediateProfileFields.some(field => typeof action.profileUpdates?.[field] === 'string' && action.profileUpdates[field].trim())
@@ -427,7 +435,16 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       }
     } catch (sendError) {
-      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: getRovaCopy(language).unavailable }
+      setMessages(previous => previous.filter(message => message.id !== userMessage.id))
+      setDraft(current => current || text)
+      if (fileToSend) setAttachment(current => current || fileToSend)
+      const assistantMessage = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        text: sendError.status === 429
+          ? getRovaCopy(language).rateLimited(sendError.retryAfterSeconds)
+          : getRovaCopy(language).unavailable
+      }
       setMessages(previous => [...previous, assistantMessage])
       if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       setError(sendError.message)
@@ -565,7 +582,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       {voiceError && <p className="rova-error" role="alert">{voiceError}</p>}
       <form className="rova-composer" onSubmit={sendMessage}>
         {attachment && <div className="rova-attachment-preview"><span>📎 {attachment.name}</span><button type="button" aria-label="Remove attachment" onClick={() => setAttachment(null)}><X size={13}/></button></div>}
-        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} placeholder={listening ? getRovaCopy(language).listening : 'Ask ROVA anything…'} aria-label="Message ROVA"/><button type="button" className={`rova-mic${listening ? ' is-listening' : ''}`} disabled={busy} onClick={listening ? stopListening : startListening} aria-label={listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart} title={voiceInputSupported ? (listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart) : getRovaCopy(language).micUnsupported} aria-pressed={listening}>{listening ? <Square size={15}/> : <Mic size={17}/>}</button><button className="rova-send" type="submit" disabled={busy || listening || (!draft.trim() && !attachment)} aria-label="Send message">{busy ? <span className="rova-send-spinner"/> : <Send size={16}/>}</button></div>
+        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} disabled={busy} placeholder={listening ? getRovaCopy(language).listening : 'Ask ROVA anything…'} aria-label="Message ROVA"/><button type="button" className={`rova-mic${listening ? ' is-listening' : ''}`} disabled={busy} onClick={listening ? stopListening : startListening} aria-label={listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart} title={voiceInputSupported ? (listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart) : getRovaCopy(language).micUnsupported} aria-pressed={listening}>{listening ? <Square size={15}/> : <Mic size={17}/>}</button><button className="rova-send" type="submit" disabled={busy || listening || (!draft.trim() && !attachment)} aria-label="Send message">{busy ? <span className="rova-send-spinner"/> : <Send size={16}/>}</button></div>
       </form>
       <small className="rova-footer-note">AI can make mistakes. ROVA does not give medical advice or approve orders.</small>
     </section>}
