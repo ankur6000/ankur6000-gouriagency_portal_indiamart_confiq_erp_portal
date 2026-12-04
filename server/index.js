@@ -3190,7 +3190,13 @@ const server = http.createServer(async (req, res) => {
       })
       const result = await groqResponse.json().catch(() => ({}))
       if (!groqResponse.ok) {
-        console.warn('ROVA response failed with Groq status:', groqResponse.status)
+        const providerError = result.error || {}
+        const diagnostic = [providerError.type, providerError.code, providerError.message]
+          .filter(value => typeof value === 'string' && value.trim())
+          .join(' | ')
+          .replace(/(?:gsk_[A-Za-z0-9_-]{8,}|Bearer\s+\S+)/gi, '[redacted]')
+          .slice(0, 300)
+        console.warn('ROVA Groq request rejected:', groqResponse.status, diagnostic || 'provider returned no error details')
         return json(res, 502, { error: groqResponse.status === 429 ? 'ROVA is busy right now. Please try again shortly.' : 'ROVA could not complete that response. Please try again shortly.' })
       }
       const outputText = result.choices?.[0]?.message?.content
@@ -3217,7 +3223,7 @@ const server = http.createServer(async (req, res) => {
       }
       return json(res, 200, { reply: String(parsed.reply || '').trim().slice(0, 4000), action: cleanAction })
     } catch (error) {
-      console.warn('ROVA request failed:', error?.name || 'request error')
+      console.warn('ROVA request failed:', error?.name || 'request error', String(error?.message || '').slice(0, 200))
       return json(res, 502, { error: 'ROVA could not connect to its AI service. Please try again shortly.' })
     }
   }

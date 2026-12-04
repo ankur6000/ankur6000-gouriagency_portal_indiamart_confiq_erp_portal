@@ -110,7 +110,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         body: JSON.stringify({ message: text, history, file: fileToSend })
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || 'ROVA could not answer just now. Please try again.')
+      if (!response.ok) throw new Error(data.error || `ROVA request failed (HTTP ${response.status}). Please check the server logs and try again.`)
       setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: data.reply || 'I’m here to help. Could you tell me a little more?', action: data.action }])
     } catch (sendError) {
       setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.' }])
