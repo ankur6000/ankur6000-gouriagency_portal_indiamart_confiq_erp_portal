@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Paperclip, Send, Sparkles, X } from './icons.jsx'
+import { ArrowUpRight, Mic, Paperclip, Send, Sparkles, Square, Volume2, VolumeX, X } from './icons.jsx'
 import { readMedicineOrderSheet } from './orderSheet.js'
 import './rova.css'
 
@@ -7,6 +7,7 @@ const API = '/api'
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 const ORDER_SHEET_TYPE = 'application/vnd.gouriagency.order-sheet+json'
 const LANGUAGE_STORAGE_KEY = 'rova-language'
+const VOICE_STORAGE_KEY = 'rova-auto-speak'
 const LANGUAGES = ['auto', 'en', 'hi', 'bn']
 const ROVA_COPY = {
   en: {
@@ -23,6 +24,20 @@ const ROVA_COPY = {
     fallback: 'I am here to help. Could you tell me a little more?',
     unavailable: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.',
     actionFailed: 'I couldn’t complete that request. Please review the error details and try again.',
+    listening: 'Listening… speak now. Your words will appear in the message box.',
+    micUnsupported: 'Voice input is not supported by this browser. Try the latest Chrome or Edge.',
+    micPermission: 'Microphone access was denied. Allow it in your browser’s site settings, then try again.',
+    micNoSpeech: 'I did not hear speech. Try speaking closer to the microphone.',
+    micUnavailable: 'No microphone is available. Check that it is connected and enabled.',
+    micError: 'Voice input could not start. Check microphone access and try again.',
+    micStart: 'Start voice input',
+    micStop: 'Stop listening',
+    speechUnsupported: 'Spoken replies are not supported by this browser.',
+    speechError: 'Your browser could not play that reply. Check your device audio and try again.',
+    autoSpeakOn: 'Turn automatic spoken replies off',
+    autoSpeakOff: 'Turn automatic spoken replies on',
+    readAloud: 'Read this reply aloud',
+    stopSpeaking: 'Stop speaking',
   },
   hi: {
     welcome: name => `नमस्ते${name ? ` ${name}` : ''}! मैं ROVA हूँ, Gouri Agency का वर्कस्पेस सहायक। आप अंग्रेज़ी, हिन्दी, बंगाली या मिली-जुली भाषा में पूछ सकते हैं। मैं आपके अकाउंट, ऑर्डर, विश्लेषण, कोड और स्पष्ट प्रोफ़ाइल अपडेट में मदद कर सकता हूँ। फ़ोटो, छुट्टियों और बल्क ऑर्डर फ़ाइलों के लिए अलग तरीके उपलब्ध हैं।`,
@@ -38,6 +53,20 @@ const ROVA_COPY = {
     fallback: 'मैं सहायता के लिए यहाँ हूँ। क्या आप थोड़ा और बता सकते हैं?',
     unavailable: 'अभी सहायक सेवा से संपर्क नहीं हो पाया। आपका अकाउंट और ऑर्डर डेटा सुरक्षित है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
     actionFailed: 'मैं यह अनुरोध पूरा नहीं कर पाया। कृपया त्रुटि विवरण देखें और फिर कोशिश करें।',
+    listening: 'सुन रहा हूँ… बोलें। आपके शब्द संदेश बॉक्स में दिखाई देंगे।',
+    micUnsupported: 'इस ब्राउज़र में आवाज़ से लिखना समर्थित नहीं है। नवीनतम Chrome या Edge आज़माएँ।',
+    micPermission: 'माइक्रोफ़ोन की अनुमति नहीं मिली। ब्राउज़र की साइट सेटिंग में अनुमति दें और फिर कोशिश करें।',
+    micNoSpeech: 'आवाज़ सुनाई नहीं दी। माइक्रोफ़ोन के थोड़ा पास बोलकर देखें।',
+    micUnavailable: 'माइक्रोफ़ोन उपलब्ध नहीं है। जाँचें कि वह जुड़ा हुआ और चालू है।',
+    micError: 'आवाज़ से लिखना शुरू नहीं हो सका। माइक्रोफ़ोन की अनुमति जाँचकर फिर कोशिश करें।',
+    micStart: 'आवाज़ से बोलें',
+    micStop: 'सुनना रोकें',
+    speechUnsupported: 'इस ब्राउज़र में बोलकर जवाब देना समर्थित नहीं है।',
+    speechError: 'ब्राउज़र यह जवाब नहीं सुना सका। डिवाइस का ऑडियो जाँचकर फिर कोशिश करें।',
+    autoSpeakOn: 'अपने-आप बोले जाने वाले जवाब बंद करें',
+    autoSpeakOff: 'अपने-आप बोले जाने वाले जवाब चालू करें',
+    readAloud: 'यह जवाब सुनें',
+    stopSpeaking: 'बोलना रोकें',
   },
   bn: {
     welcome: name => `নমস্কার${name ? ` ${name}` : ''}! আমি ROVA, Gouri Agency-র ওয়ার্কস্পেস সহায়ক। আপনি ইংরেজি, হিন্দি, বাংলা বা মিশ্র ভাষায় প্রশ্ন করতে পারেন। আপনার অ্যাকাউন্ট, অর্ডার, বিশ্লেষণ, কোড এবং স্পষ্ট প্রোফাইল আপডেটে সাহায্য করতে পারি। ছবি, ছুটি এবং বাল্ক-অর্ডার ফাইলের জন্য আলাদা ধাপ রয়েছে।`,
@@ -53,6 +82,20 @@ const ROVA_COPY = {
     fallback: 'আমি সাহায্য করতে প্রস্তুত। আপনি কি আরেকটু বিস্তারিত বলবেন?',
     unavailable: 'এই মুহূর্তে সহায়ক পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। আপনার অ্যাকাউন্ট ও অর্ডারের তথ্য অপরিবর্তিত আছে। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।',
     actionFailed: 'অনুরোধটি সম্পন্ন করতে পারিনি। অনুগ্রহ করে ত্রুটির বিবরণ দেখে আবার চেষ্টা করুন।',
+    listening: 'শুনছি… বলুন। আপনার কথা বার্তা বাক্সে দেখা যাবে।',
+    micUnsupported: 'এই ব্রাউজারে ভয়েস ইনপুট সমর্থিত নয়। Chrome বা Edge-এর সর্বশেষ সংস্করণ ব্যবহার করুন।',
+    micPermission: 'মাইক্রোফোনের অনুমতি দেওয়া হয়নি। ব্রাউজারের সাইট সেটিংসে অনুমতি দিয়ে আবার চেষ্টা করুন।',
+    micNoSpeech: 'কোনও কথা শোনা যায়নি। মাইক্রোফোনের একটু কাছে কথা বলুন।',
+    micUnavailable: 'মাইক্রোফোন পাওয়া যাচ্ছে না। সংযোগ ও সেটিং পরীক্ষা করুন।',
+    micError: 'ভয়েস ইনপুট শুরু করা যায়নি। মাইক্রোফোনের অনুমতি পরীক্ষা করে আবার চেষ্টা করুন।',
+    micStart: 'ভয়েস ইনপুট চালু করুন',
+    micStop: 'শোনা বন্ধ করুন',
+    speechUnsupported: 'এই ব্রাউজারে কথায় উত্তর দেওয়া সমর্থিত নয়।',
+    speechError: 'ব্রাউজার এই উত্তরটি শোনাতে পারেনি। ডিভাইসের অডিও পরীক্ষা করে আবার চেষ্টা করুন।',
+    autoSpeakOn: 'স্বয়ংক্রিয় কথ্য উত্তর বন্ধ করুন',
+    autoSpeakOff: 'স্বয়ংক্রিয় কথ্য উত্তর চালু করুন',
+    readAloud: 'এই উত্তরটি শুনুন',
+    stopSpeaking: 'কথা বলা থামান',
   },
 }
 
@@ -67,6 +110,28 @@ function getStoredLanguage() {
 
 function getRovaCopy(language) {
   return ROVA_COPY[language === 'hi' || language === 'bn' ? language : 'en']
+}
+
+function getStoredAutoSpeak() {
+  try {
+    return window.localStorage.getItem(VOICE_STORAGE_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+function getSpeechLocale(language) {
+  if (language === 'hi') return 'hi-IN'
+  if (language === 'bn') return 'bn-IN'
+  if (language === 'en') return 'en-IN'
+  return typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-IN'
+}
+
+function getVoiceError(error, copy) {
+  if (error === 'not-allowed' || error === 'service-not-allowed') return copy.micPermission
+  if (error === 'no-speech') return copy.micNoSpeech
+  if (error === 'audio-capture') return copy.micUnavailable
+  return copy.micError
 }
 
 function readFileAsDataUrl(file) {
@@ -94,6 +159,12 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const name = user?.profile?.ownerName || user?.profile?.shopName || user?.name || ''
   const [open, setOpen] = useState(false)
   const [language, setLanguage] = useState(getStoredLanguage)
+  const [autoSpeak, setAutoSpeak] = useState(getStoredAutoSpeak)
+  const [voiceInputSupported, setVoiceInputSupported] = useState(false)
+  const [speechSupported, setSpeechSupported] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [voiceError, setVoiceError] = useState('')
+  const [speakingMessageId, setSpeakingMessageId] = useState('')
   const [messages, setMessages] = useState(() => [{ id: 'welcome', role: 'assistant', text: welcomeText(name, getStoredLanguage()) }])
   const [draft, setDraft] = useState('')
   const [attachment, setAttachment] = useState(null)
@@ -105,6 +176,8 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const inputRef = useRef(null)
   const fileRef = useRef(null)
   const chimePlayedRef = useRef(false)
+  const recognitionRef = useRef(null)
+  const recognitionBaseDraftRef = useRef('')
 
   useEffect(() => {
     setMessages([{ id: 'welcome', role: 'assistant', text: welcomeText(name, language) }])
@@ -118,8 +191,128 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   }, [language, name])
 
   useEffect(() => {
+    try { window.localStorage.setItem(VOICE_STORAGE_KEY, String(autoSpeak)) }
+    catch { /* Automatic speech still applies for this session when storage is unavailable. */ }
+  }, [autoSpeak])
+
+  useEffect(() => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    setVoiceInputSupported(typeof Recognition === 'function')
+    const canSpeak = Boolean(window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function')
+    setSpeechSupported(canSpeak)
+    if (!canSpeak) setAutoSpeak(false)
+    return () => {
+      const recognition = recognitionRef.current
+      recognitionRef.current = null
+      if (recognition) {
+        recognition.onend = null
+        recognition.onerror = null
+        recognition.abort()
+      }
+      window.speechSynthesis?.cancel()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!recognitionRef.current) return
+    const recognition = recognitionRef.current
+    recognitionRef.current = null
+    recognition.onend = null
+    recognition.onerror = null
+    recognition.abort()
+    setListening(false)
+  }, [language])
+
+  useEffect(() => {
     if (open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
   }, [messages, open, busy])
+
+  const stopSpeaking = () => {
+    window.speechSynthesis?.cancel()
+    setSpeakingMessageId('')
+  }
+
+  const speakText = (text, messageId, interrupt = true) => {
+    if (!speechSupported) {
+      setVoiceError(getRovaCopy(language).speechUnsupported)
+      return
+    }
+    if (!String(text || '').trim()) return
+    setVoiceError('')
+    if (interrupt) window.speechSynthesis.cancel()
+    const utterance = new window.SpeechSynthesisUtterance(String(text))
+    utterance.lang = getSpeechLocale(language)
+    utterance.onstart = () => setSpeakingMessageId(messageId)
+    utterance.onend = () => setSpeakingMessageId('')
+    utterance.onerror = event => {
+      setSpeakingMessageId('')
+      if (event.error !== 'canceled' && event.error !== 'interrupted') setVoiceError(getRovaCopy(language).speechError)
+    }
+    try {
+      window.speechSynthesis.speak(utterance)
+    } catch {
+      setSpeakingMessageId('')
+      setVoiceError(getRovaCopy(language).speechError)
+    }
+  }
+
+  const stopListening = () => {
+    recognitionRef.current?.stop()
+  }
+
+  const startListening = () => {
+    const copy = getRovaCopy(language)
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    setVoiceError('')
+    if (recognitionRef.current) return
+    stopSpeaking()
+    if (typeof Recognition !== 'function') {
+      setVoiceError(copy.micUnsupported)
+      return
+    }
+    const recognition = new Recognition()
+    recognition.lang = getSpeechLocale(language)
+    recognition.continuous = false
+    recognition.interimResults = true
+    recognition.maxAlternatives = 1
+    recognitionBaseDraftRef.current = draft.trim()
+    recognition.onstart = () => setListening(true)
+    recognition.onresult = event => {
+      const transcript = Array.from(event.results)
+        .map(result => result[0]?.transcript?.trim())
+        .filter(Boolean)
+        .join(' ')
+      setDraft([recognitionBaseDraftRef.current, transcript].filter(Boolean).join(' '))
+    }
+    recognition.onerror = event => {
+      setListening(false)
+      setVoiceError(getVoiceError(event.error, copy))
+    }
+    recognition.onend = () => {
+      setListening(false)
+      if (recognitionRef.current === recognition) recognitionRef.current = null
+    }
+    recognitionRef.current = recognition
+    try {
+      recognition.start()
+    } catch {
+      recognitionRef.current = null
+      setListening(false)
+      setVoiceError(copy.micError)
+    }
+  }
+
+  const toggleAutoSpeak = () => {
+    if (autoSpeak) {
+      setAutoSpeak(false)
+      stopSpeaking()
+    } else if (speechSupported) {
+      setVoiceError('')
+      setAutoSpeak(true)
+    } else {
+      setVoiceError(getRovaCopy(language).speechUnsupported)
+    }
+  }
 
   const playWelcomeChime = () => {
     if (chimePlayedRef.current || typeof window === 'undefined') return
@@ -172,7 +365,9 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
 
   const sendMessage = async (event, presetText) => {
     event?.preventDefault()
-    if (busy || (!draft.trim() && !attachment && !presetText)) return
+    if (busy || listening || (!draft.trim() && !attachment && !presetText)) return
+    stopSpeaking()
+    setVoiceError('')
     const text = String(presetText || draft).trim() || (attachment?.type === ORDER_SHEET_TYPE ? `Please prepare an order from this spreadsheet: ${attachment.name}` : attachment ? `Please analyze this file: ${attachment.name}` : '')
     const userMessage = { id: crypto.randomUUID(), role: 'user', text, ...(attachment ? { fileName: attachment.name } : {}) }
     const history = messages.filter(message => message.id !== 'welcome').slice(-10).map(message => ({ role: message.role, content: message.text }))
@@ -182,14 +377,16 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     setAttachment(null)
     if (fileToSend?.type === ORDER_SHEET_TYPE) {
       const itemCount = fileToSend.items.length
+      const assistantMessage = {
+        id: crypto.randomUUID(), role: 'assistant',
+        text: getRovaCopy(language).spreadsheet(itemCount, fileToSend.name),
+        action: { type: 'place_order', source: 'spreadsheet', items: fileToSend.items }
+      }
       setMessages(previous => [...previous,
         userMessage,
-        {
-          id: crypto.randomUUID(), role: 'assistant',
-          text: getRovaCopy(language).spreadsheet(itemCount, fileToSend.name),
-          action: { type: 'place_order', source: 'spreadsheet', items: fileToSend.items }
-        }
+        assistantMessage
       ])
+      if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       return
     }
     setMessages(previous => [...previous, userMessage])
@@ -212,14 +409,21 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         await handleAction(assistantMessage, action, data.successReply)
       } else {
         setMessages(previous => [...previous, assistantMessage])
+        if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       }
     } catch (sendError) {
-      setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text: getRovaCopy(language).unavailable }])
+      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: getRovaCopy(language).unavailable }
+      setMessages(previous => [...previous, assistantMessage])
+      if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       setError(sendError.message)
     } finally { setBusy(false) }
   }
 
-  const appendAssistant = text => setMessages(previous => [...previous, { id: crypto.randomUUID(), role: 'assistant', text }])
+  const appendAssistant = text => {
+    const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text }
+    setMessages(previous => [...previous, assistantMessage])
+    if (autoSpeak) speakText(text, assistantMessage.id, false)
+  }
 
   const handleAction = async (message, action, successReply = '') => {
     if (!action || action.type === 'none') return
@@ -264,11 +468,13 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         const data = await response.json().catch(() => ({}))
         if (!response.ok || !data.verified) throw new Error(data.error || 'GST could not be verified automatically. You can still update ordinary editable profile fields manually.')
         const currentGstin = String(user?.profile?.gstNumber || '').replace(/\s+/g, '').toUpperCase()
-        setMessages(previous => [...previous, {
+        const assistantMessage = {
           id: crypto.randomUUID(), role: 'assistant',
           text: getRovaCopy(language).gstVerified,
           action: { type: 'update_verified_gst', gstin, proof: data.proof, registeredName: data.registeredName, address: data.address, pincode: data.pincode, city: data.city, state: data.state, country: data.country }
-        }])
+        }
+        setMessages(previous => [...previous, assistantMessage])
+        if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       } else if (action.type === 'update_verified_gst') {
         const response = await fetch(`${API}/client/profile/verified-gst`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
@@ -320,21 +526,23 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
 
   return <div className="rova-widget">
     {open && <section className="rova-panel" aria-label="ROVA client assistant" aria-live="polite">
-      <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-close" onClick={() => setOpen(false)} aria-label="Close ROVA"><X size={18}/></button></div></header>
-      <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached image or PDF content are sent to Groq for analysis. Groq may retain inference data for up to 30 days for reliability and abuse monitoring.</div>
+      <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} disabled={listening} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><button type="button" className={`rova-voice-toggle${autoSpeak ? ' is-active' : ''}`} onClick={toggleAutoSpeak} disabled={!speechSupported} aria-label={autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff} title={speechSupported ? (autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff) : getRovaCopy(language).speechUnsupported} aria-pressed={autoSpeak}>{autoSpeak ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-close" onClick={() => { stopListening(); stopSpeaking(); setOpen(false) }} aria-label="Close ROVA"><X size={18}/></button></div></header>
+      <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached image or PDF content are sent to Groq for analysis. Groq may retain inference data for up to 30 days for reliability and abuse monitoring. Voice input uses your browser’s speech-recognition service; its provider may process audio. ROVA receives the resulting transcript.</div>
       <div className="rova-messages" ref={listRef} aria-live="polite">
         {messages.map(message => <article className={`rova-message ${message.role}`} key={message.id}>
           {message.role === 'assistant' && <RovaMark small/>}
-          <div className="rova-message-content"><p>{message.text}</p>{message.fileName && <small className="rova-file-chip">📎 {message.fileName}</small>}{renderAction(message)}<time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time></div>
+          <div className="rova-message-content"><p>{message.text}</p>{message.fileName && <small className="rova-file-chip">📎 {message.fileName}</small>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={`rova-speech-button${speakingMessageId === message.id ? ' is-speaking' : ''}`} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
         </article>)}
         {busy && <div className="rova-typing"><RovaMark small/><span><i/><i/><i/></span><small>ROVA is thinking</small></div>}
       </div>
-      <div className="rova-quick-prompts"><button type="button" onClick={event => sendMessage(event, 'Summarize my current orders and total outstanding balance.')}>My balances</button><button type="button" onClick={event => sendMessage(event, 'Help me prepare a new order.')}>New order</button><button type="button" onClick={event => sendMessage(event, 'Help me update my profile.')}>My profile</button></div>
+      <div className="rova-quick-prompts"><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Summarize my current orders and total outstanding balance.')}>My balances</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me prepare a new order.')}>New order</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me update my profile.')}>My profile</button></div>
       {error && <p className="rova-error" role="alert">{error}</p>}
       {fileError && <p className="rova-error" role="alert">{fileError}</p>}
+      {listening && <p className="rova-voice-status" role="status">{getRovaCopy(language).listening}</p>}
+      {voiceError && <p className="rova-error" role="alert">{voiceError}</p>}
       <form className="rova-composer" onSubmit={sendMessage}>
         {attachment && <div className="rova-attachment-preview"><span>📎 {attachment.name}</span><button type="button" aria-label="Remove attachment" onClick={() => setAttachment(null)}><X size={13}/></button></div>}
-        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} placeholder="Ask ROVA anything…" aria-label="Message ROVA"/><button className="rova-send" type="submit" disabled={busy || (!draft.trim() && !attachment)} aria-label="Send message">{busy ? <span className="rova-send-spinner"/> : <Send size={16}/>}</button></div>
+        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} placeholder={listening ? getRovaCopy(language).listening : 'Ask ROVA anything…'} aria-label="Message ROVA"/><button type="button" className={`rova-mic${listening ? ' is-listening' : ''}`} disabled={busy} onClick={listening ? stopListening : startListening} aria-label={listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart} title={voiceInputSupported ? (listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart) : getRovaCopy(language).micUnsupported} aria-pressed={listening}>{listening ? <Square size={15}/> : <Mic size={17}/>}</button><button className="rova-send" type="submit" disabled={busy || listening || (!draft.trim() && !attachment)} aria-label="Send message">{busy ? <span className="rova-send-spinner"/> : <Send size={16}/>}</button></div>
       </form>
       <small className="rova-footer-note">AI can make mistakes. ROVA does not give medical advice or approve orders.</small>
     </section>}

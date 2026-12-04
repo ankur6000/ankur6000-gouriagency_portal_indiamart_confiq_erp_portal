@@ -14,6 +14,9 @@
 .rova-header-brand,.rova-header-tools{display:flex;align-items:center;gap:11px}
 .rova-language-select{max-width:84px;height:30px;padding:0 6px;border:1px solid #d8e2d8;border-radius:6px;background:#fff;color:#405849;font:inherit;font-size:10px;font-weight:600;cursor:pointer}
 .rova-language-select:focus-visible{outline:2px solid #71977a;outline-offset:2px}
+.rova-voice-toggle{display:grid;place-items:center;flex:0 0 auto;width:30px;height:30px;border:1px solid #d8e2d8;border-radius:6px;background:#fff;color:#718077;cursor:pointer}
+.rova-voice-toggle.is-active{border-color:#c8dfcc;background:#eff7ef;color:#315d42}
+.rova-voice-toggle:disabled{opacity:.45;cursor:not-allowed}
 .rova-header-brand>div{display:flex;flex-direction:column;gap:2px}
 .rova-header-brand strong{font-size:13px;letter-spacing:.12em}
 .rova-header-brand span:not(.rova-mark){color:#63766a;font-size:10px}
@@ -29,8 +32,11 @@
 .rova-message-content{max-width:84%;padding:11px 12px 8px;border:1px solid #e1e8df;border-radius:5px 14px 14px 14px;background:#fff;box-shadow:0 3px 10px rgba(43,65,51,.035)}
 .rova-message.user .rova-message-content{border-color:#315a49;border-radius:14px 5px 14px 14px;background:#315646;color:#fff}
 .rova-message-content>p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.65}
-.rova-message-content>time{display:block;margin-top:7px;color:#89978c;font-size:8px;font-weight:700;letter-spacing:.1em}
-.rova-message.user .rova-message-content>time{color:#c2d8c8;text-align:right}
+.rova-message-meta{display:flex;align-items:center;justify-content:space-between;min-height:20px;margin-top:5px}
+.rova-message-meta>time{display:block;color:#89978c;font-size:8px;font-weight:700;letter-spacing:.1em}
+.rova-message.user .rova-message-meta>time{margin-left:auto;color:#c2d8c8;text-align:right}
+.rova-speech-button{display:grid;place-items:center;width:25px;height:23px;margin:-2px -3px -2px 6px;border:0;border-radius:5px;background:transparent;color:#607a68;cursor:pointer}
+.rova-speech-button:hover,.rova-speech-button.is-speaking{background:#edf4ed;color:#244b37}
 .rova-file-chip{display:block;margin-top:7px;color:#8ca192;font-size:9px}
 .rova-action-card{margin-top:10px;padding:11px;border:1px solid #dce7dc;border-radius:9px;background:linear-gradient(145deg,#f7faf6,#f7f8fb);color:#293d32}
 .rova-action-card>strong{display:block;font-size:11px}
@@ -51,17 +57,21 @@
 .rova-quick-prompts button{flex:0 0 auto;padding:6px 9px;border:1px solid #dce5db;border-radius:999px;background:#fff;color:#526b5b;font:inherit;font-size:9px;cursor:pointer}
 .rova-quick-prompts button:hover{border-color:#93b49b;background:#f4f8f2}
 .rova-error{margin:0;padding:7px 14px;color:#a14c40;font-size:10px;line-height:1.5}
+.rova-voice-status{margin:0;padding:6px 14px;color:#4f745b;font-size:10px;line-height:1.5}
 .rova-composer{padding:0 12px 8px}
 .rova-composer-row{display:flex;align-items:center;gap:7px;min-height:46px;padding:5px;border:1px solid #d8e2d8;border-radius:9px;background:#fff;box-shadow:0 4px 16px rgba(40,67,47,.04)}
 .rova-composer-row:focus-within{border-color:#71977a;box-shadow:0 0 0 3px rgba(113,151,122,.12)}
 .rova-composer-row>input:not([type=file]){flex:1;min-width:0;height:34px;border:0;outline:0;background:transparent;color:#20352b;font:inherit;font-size:11px}
 .rova-composer-row>input::placeholder{color:#a0aaa1}
-.rova-attach,.rova-send{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;border:0;border-radius:7px;cursor:pointer}
+.rova-attach,.rova-mic,.rova-send{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;border:0;border-radius:7px;cursor:pointer}
 .rova-attach{background:#f3f6f2;color:#617a68}
 .rova-attach:hover:not(:disabled){background:#e7efe6}
+.rova-mic{background:#eef4ee;color:#456c50}
+.rova-mic:hover:not(:disabled){background:#e1eee2}
+.rova-mic.is-listening{background:#fae8e5;color:#aa4439;box-shadow:0 0 0 3px rgba(170,68,57,.12);animation:rova-mic-pulse 1.2s ease-in-out infinite}
 .rova-send{background:#294b3a;color:white}
 .rova-send:hover:not(:disabled){background:#1f3e2e}
-.rova-send:disabled,.rova-attach:disabled{opacity:.45;cursor:not-allowed}
+.rova-send:disabled,.rova-attach:disabled,.rova-mic:disabled{opacity:.45;cursor:not-allowed}
 .rova-send-spinner{width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:white;border-radius:50%;animation:rova-spin .7s linear infinite}
 .rova-attachment-preview{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;padding:6px 9px;border:1px solid #e0e9df;border-radius:6px;background:#f7faf6;color:#607264;font-size:9px}
 .rova-attachment-preview button{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:50%;background:transparent;color:#738076;cursor:pointer}
@@ -72,5 +82,6 @@
 @keyframes rova-message-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 @keyframes rova-typing-dot{to{transform:translateY(-3px);opacity:.48}}
 @keyframes rova-spin{to{transform:rotate(360deg)}}
+@keyframes rova-mic-pulse{50%{box-shadow:0 0 0 6px rgba(170,68,57,.08)}}
 @media(max-width:640px){.rova-widget{right:13px;bottom:13px}.rova-panel{width:min(410px,calc(100vw - 26px));height:min(670px,calc(100dvh - 26px))}.rova-launcher{min-height:54px}}
-@media(prefers-reduced-motion:reduce){.rova-mark,.rova-mark:before,.rova-panel,.rova-message,.rova-typing>span i,.rova-send-spinner{animation:none!important;transition:none!important}.rova-launcher:hover,.rova-action-button:hover:not(:disabled){transform:none}}
+@media(prefers-reduced-motion:reduce){.rova-mark,.rova-mark:before,.rova-panel,.rova-message,.rova-typing>span i,.rova-send-spinner,.rova-mic.is-listening{animation:none!important;transition:none!important}.rova-launcher:hover,.rova-action-button:hover:not(:disabled){transform:none}}
