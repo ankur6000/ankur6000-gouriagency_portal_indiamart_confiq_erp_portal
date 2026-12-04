@@ -423,7 +423,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         throw requestError
       }
       const action = data.action && typeof data.action === 'object' ? data.action : { type: 'none' }
-      const immediateProfileFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
+      const immediateProfileFields = ['shopName', 'businessType', 'ownerName', 'partnerOne', 'partnerTwo', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber', 'drugLicenseExpiresAt']
       const hasProfileChanges = action.type === 'update_profile' && immediateProfileFields.some(field => typeof action.profileUpdates?.[field] === 'string' && action.profileUpdates[field].trim())
       const hasAddressChange = action.type === 'update_address' && typeof action.address === 'string' && action.address.trim()
       const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: data.reply || getRovaCopy(language).fallback, action, successReply: typeof data.successReply === 'string' ? data.successReply : '' }
@@ -471,7 +471,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         onNavigate('orders')
         appendAssistant(successReply || getRovaCopy(language).placeOrder)
       } else if (action.type === 'update_profile') {
-        const allowedFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
+        const allowedFields = ['shopName', 'businessType', 'ownerName', 'partnerOne', 'partnerTwo', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber', 'drugLicenseExpiresAt']
         const profileUpdates = action.profileUpdates && typeof action.profileUpdates === 'object' ? Object.fromEntries(Object.entries(action.profileUpdates).filter(([key, value]) => allowedFields.includes(key) && typeof value === 'string' && value.trim()).map(([key, value]) => [key, value.trim()])) : {}
         if (Object.keys(profileUpdates).length) {
           const response = await fetch(`${API}/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` }, body: JSON.stringify(profileUpdates) })

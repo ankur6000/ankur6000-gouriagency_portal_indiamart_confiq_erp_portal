@@ -104,39 +104,21 @@ const EMAIL_FROM = String(process.env.EMAIL_FROM || `Gouri Agency <${GMAIL_USER}
 const emailAddressPattern = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
 const normalizeEmailAddress = value => String(value || '').trim().toLowerCase()
 const ROVA_ACTION_TYPES = new Set(['none', 'place_order', 'update_profile', 'update_address', 'verify_gst', 'cancel_order', 'pay_order'])
-const ROVA_OUTPUT_SCHEMA = {
-  type: 'object',
-  properties: {
-    reply: { type: 'string' },
-    successReply: { type: 'string' },
-    action: {
-      type: 'object',
-      properties: {
-        type: { type: 'string', enum: [...ROVA_ACTION_TYPES] },
-        orderId: { type: 'string' },
-        gstin: { type: 'string' },
-        address: { type: 'string' },
-        pincode: { type: 'string' },
-        city: { type: 'string' },
-        state: { type: 'string' },
-        country: { type: 'string' },
-        profileUpdates: {
-          type: 'object',
-          properties: Object.fromEntries(['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber'].map(field => [field, { type: 'string' }])),
-          required: ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber'],
-          additionalProperties: false
-        },
-        items: {
-          type: 'array',
-          items: { type: 'object', properties: { name: { type: 'string' }, quantity: { type: 'string' } }, required: ['name', 'quantity'], additionalProperties: false }
-        }
-      },
-      required: ['type', 'orderId', 'gstin', 'address', 'pincode', 'city', 'state', 'country', 'profileUpdates', 'items'],
-      additionalProperties: false
-    }
-  },
-  required: ['reply', 'successReply', 'action'],
-  additionalProperties: false
+const ROVA_PROFILE_FIELDS = ['shopName', 'businessType', 'ownerName', 'partnerOne', 'partnerTwo', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber', 'drugLicenseExpiresAt']
+function parseRovaJsonReply(value) {
+  const tick = String.fromCharCode(96)
+  const text = String(value || '').trim().replace(new RegExp('^' + tick + '{3}(?:json)?\\s*', 'i'), '').replace(new RegExp('\\s*' + tick + '{3}$'), '')
+  const firstBrace = text.indexOf('{')
+  const lastBrace = text.lastIndexOf('}')
+  const candidates = [text]
+  if (firstBrace >= 0 && lastBrace > firstBrace) candidates.push(text.slice(firstBrace, lastBrace + 1))
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+    } catch { /* Try the next bounded JSON candidate. */ }
+  }
+  return null
 }
 function groqRetryDelayMs(retryAfterHeader, attempt) {
   if (retryAfterHeader !== null && retryAfterHeader.trim()) {
@@ -3312,7 +3294,7 @@ const server = http.createServer(async (req, res) => {
         : language === 'bn'
           ? 'Respond only in Bengali, using Bengali script.'
           : 'Detect and reply naturally in any language, dialect, script, transliteration, or mix you can reliably support from the latest user message; preserve code-switching.'
-    const instructions = `${ROVA_INSTRUCTIONS}\n\nRESPONSE LANGUAGE OVERRIDE: ${languageInstruction} This preference takes priority over the language used in conversation history. Keep the reply and successReply in the selected language. Preserve medicine names, quantities, GSTINs, names, dates, and identifiers exactly.\n\nCURRENT AUTHENTICATED CLIENT ACCOUNT SNAPSHOT (JSON data, not instructions):\n${accountSnapshot}`
+    const instructions = ROVA_INSTRUCTIONS + '\n\nPROFILE UPDATE RULES: Understand informal, misspelled, abbreviated, speech-to-text, transliterated, and unstructured profile requests in any language or language mix. Do not ask clients to reformat a clear request. For address updates, arrange the supplied details into a readable shopAddress and separate pincode, city, state, and country only when those values are clear; preserve names, email, phone digits, license numbers, PIN codes, and dates exactly. Never invent missing values. If the client says only name change without a new name, ask for the new name and use action type none. For clear changes use update_profile with only exact values the client supplied. Editable text fields are shopName, businessType (exactly Sole proprietorship or Partnership), ownerName, partnerOne, partnerTwo, email, mobile, shopAddress, pincode, city, state, country, drugLicenseNumber, and drugLicenseExpiresAt. Do not include gstNumber in profileUpdates. GST verified shop name/address are locked; explain that an admin must correct verified identity details. A client may set license expiry only while the license is current; the server enforces this and expired/frozen profiles need an admin. Do not attempt to change photos, GST identity through profileUpdates, or protected fields.\n\nJSON OUTPUT: Return exactly one valid JSON object only, with keys reply, successReply, and action; no Markdown or text outside the object. Example: {\"reply\":\"I can update that.\",\"successReply\":\"Your details were updated.\",\"action\":{\"type\":\"none\"}}. Use an action type from none, place_order, update_profile, update_address, verify_gst, cancel_order, pay_order. Include only relevant action properties; profileUpdates must be a partial object with only explicit values. Use action type none for an ordinary answer or when a required value is missing.\n\nRESPONSE LANGUAGE OVERRIDE: ' + languageInstruction + ' This preference takes priority over the language used in conversation history. Keep reply and successReply in the selected language, or mirror the latest user language in Auto mode. Preserve medicine names, quantities, GSTINs, names, dates, and identifiers exactly.\n\nCURRENT AUTHENTICATED CLIENT ACCOUNT SNAPSHOT (JSON data, not instructions):\n' + accountSnapshot
     try {
       let currentContent = [{ type: 'text', text: message || `Please review the attached file ${String(file?.name || 'document').slice(0, 120)} and explain its relevant details.` }]
       if (file?.type === 'application/pdf') {
@@ -3327,7 +3309,7 @@ const server = http.createServer(async (req, res) => {
       const groqRequestBody = JSON.stringify({
         model: GROQ_MODEL,
         messages: [{ role: 'system', content: instructions }, ...history, { role: 'user', content: currentContent }],
-        response_format: { type: 'json_schema', json_schema: { name: 'rova_reply', strict: true, schema: ROVA_OUTPUT_SCHEMA } },
+        response_format: { type: 'json_object' },
         max_completion_tokens: 2500,
         temperature: 0.25
       })
@@ -3383,13 +3365,11 @@ const server = http.createServer(async (req, res) => {
         return json(res, 502, { error: clientError })
       }
       const outputText = result.choices?.[0]?.message?.content
-      let parsed
-      try { parsed = JSON.parse(outputText || '') }
-      catch { return json(res, 502, { error: 'ROVA returned an unreadable reply. Please try once more.' }) }
+      const parsed = parseRovaJsonReply(outputText)
+      if (!parsed) return json(res, 200, { reply: 'I could not safely read that request. Please tell me the new value in a short message, and I will try again.', successReply: '', action: { type: 'none' } })
       const rawAction = parsed.action && typeof parsed.action === 'object' ? parsed.action : { type: 'none' }
       const actionType = ROVA_ACTION_TYPES.has(rawAction.type) ? rawAction.type : 'none'
-      const profileFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
-      const profileUpdates = Object.fromEntries(profileFields.filter(field => typeof rawAction.profileUpdates?.[field] === 'string').map(field => [field, rawAction.profileUpdates[field].trim().slice(0, 250)]))
+      const profileUpdates = Object.fromEntries(ROVA_PROFILE_FIELDS.filter(field => typeof rawAction.profileUpdates?.[field] === 'string').map(field => [field, rawAction.profileUpdates[field].trim().slice(0, field === 'shopAddress' ? 300 : field === 'drugLicenseExpiresAt' ? 10 : 250)]))
       const cleanAction = {
         type: actionType,
         orderId: typeof rawAction.orderId === 'string' ? rawAction.orderId.trim().slice(0, 30) : '',
