@@ -3232,7 +3232,13 @@ const server = http.createServer(async (req, res) => {
           .replace(/(?:gsk_[A-Za-z0-9_-]{8,}|Bearer\s+\S+)/gi, '[redacted]')
           .slice(0, 300)
         console.warn('ROVA Groq request rejected:', groqResponse.status, diagnostic || 'provider returned no error details')
-        return json(res, 502, { error: groqResponse.status === 429 ? 'ROVA is busy right now. Please try again shortly.' : 'ROVA could not complete that response. Please try again shortly.' })
+        let clientError = diagnostic ? `Groq rejected the ROVA request: ${diagnostic}` : `Groq rejected the ROVA request (HTTP ${groqResponse.status}).`
+        if (groqResponse.status === 401) clientError = 'Groq rejected GROQ_API_KEY. Check that the Render value is a valid Groq API key, then redeploy.'
+        else if (groqResponse.status === 403) clientError = 'Groq denied this request. Check API key access and the Groq account status.'
+        else if (groqResponse.status === 404) clientError = `Groq could not find the configured model. Set GROQ_MODEL to qwen/qwen3.8-27b. ${diagnostic}`.trim()
+        else if (groqResponse.status === 402) clientError = 'Groq reports that this account has no available API credits. Check the Groq console billing and limits.'
+        else if (groqResponse.status === 429) clientError = 'Groq rate limit or usage limit reached. Wait briefly and check the Groq console usage limits.'
+        return json(res, 502, { error: clientError })
       }
       const outputText = result.choices?.[0]?.message?.content
       let parsed
