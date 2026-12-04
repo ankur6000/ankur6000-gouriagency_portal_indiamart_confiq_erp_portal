@@ -11,7 +11,7 @@ const VOICE_STORAGE_KEY = 'rova-auto-speak'
 const LANGUAGES = ['auto', 'en', 'hi', 'bn']
 const ROVA_COPY = {
   en: {
-    welcome: name => `Hello${name ? ` ${name}` : ''}! I am ROVA, your Gouri Agency workspace assistant. Ask in English, Hindi, Bengali, or a mix of languages. I can help with your account, orders, analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.`,
+    welcome: name => `Hello${name ? ` ${name}` : ''}! I am ROVA, your Gouri Agency workspace assistant. Ask in any language I can support, including mixed languages. I can help with your account, orders, dashboard analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.`,
     spreadsheet: (count, name) => `I read ${count} medicine row${count === 1 ? '' : 's'} from "${name}". Review the preview, then choose Review imported order to load every row into your order form. You can edit the rows there before submitting.`,
     placeOrder: 'I’ve prepared the medicine rows in your order form. Please review every item and submit the order yourself. It will then be sent to the agency for approval, and the portal will create the separate order PDF.',
     profileOpen: 'Your profile is open. Use Edit to change the available details and Save to confirm.',
@@ -20,7 +20,12 @@ const ROVA_COPY = {
     gstVerified: 'I verified this GSTIN with the configured GST service. Review the official details below. Your profile will change only if you choose Apply.',
     gstSaved: sent => `Verified GST details were saved to your profile and admin record.${sent ? ' A confirmation email was sent.' : ''}`,
     cancelled: (id, summary) => `Order ${id} was cancelled. ${summary}`,
-    payment: 'Your payment area is open. Select the bill or bills, choose a payment gateway, review any charges, and confirm checkout. I will not initiate a payment for you.',
+    payment: 'Your payment area is open. I can guide you, but I cannot submit or authorize a payment. Select the bill(s) and gateway, review the total and fees, then confirm in the secure payment provider.',
+    reviewPayment: 'Review payment options',
+    analyzeDashboardLabel: 'Analyze dashboard',
+    analyzeDashboardPrompt: 'Analyze my client dashboard orders and payments: totals, outstanding balance, statuses, recent trends, and notable patterns. State the period and separate recorded facts from estimates.',
+    payBillsLabel: 'Pay bills',
+    payBillsPrompt: 'Help me review and pay my outstanding order balance(s). Show the recorded balance first; do not claim a payment has been made.',
     fallback: 'I am here to help. Could you tell me a little more?',
     unavailable: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.',
     actionFailed: 'I couldn’t complete that request. Please review the error details and try again.',
@@ -40,7 +45,7 @@ const ROVA_COPY = {
     stopSpeaking: 'Stop speaking',
   },
   hi: {
-    welcome: name => `नमस्ते${name ? ` ${name}` : ''}! मैं ROVA हूँ, Gouri Agency का वर्कस्पेस सहायक। आप अंग्रेज़ी, हिन्दी, बंगाली या मिली-जुली भाषा में पूछ सकते हैं। मैं आपके अकाउंट, ऑर्डर, विश्लेषण, कोड और स्पष्ट प्रोफ़ाइल अपडेट में मदद कर सकता हूँ। फ़ोटो, छुट्टियों और बल्क ऑर्डर फ़ाइलों के लिए अलग तरीके उपलब्ध हैं।`,
+    welcome: name => `नमस्ते${name ? ` ${name}` : ''}! मैं ROVA हूँ, Gouri Agency का वर्कस्पेस सहायक। आप किसी भी समर्थित भाषा या मिली-जुली भाषा में पूछ सकते हैं। मैं आपके अकाउंट, ऑर्डर, डैशबोर्ड विश्लेषण, कोड और स्पष्ट प्रोफ़ाइल अपडेट में मदद कर सकता हूँ। फ़ोटो, छुट्टियों और बल्क ऑर्डर फ़ाइलों के लिए अलग तरीके उपलब्ध हैं।`,
     spreadsheet: (count, name) => `मैंने "${name}" से दवा की ${count} पंक्तियाँ पढ़ ली हैं। ऑर्डर फ़ॉर्म में सभी पंक्तियाँ लोड करने के लिए प्रीव्यू देखें और फिर Review imported order चुनें। जमा करने से पहले आप पंक्तियों को संपादित कर सकते हैं।`,
     placeOrder: 'दवा की पंक्तियाँ आपके ऑर्डर फ़ॉर्म में तैयार हैं। कृपया हर आइटम की समीक्षा करें और ऑर्डर स्वयं जमा करें। इसके बाद वह एजेंसी की मंज़ूरी के लिए भेजा जाएगा और पोर्टल अलग ऑर्डर PDF बनाएगा।',
     profileOpen: 'आपकी प्रोफ़ाइल खुल गई है। उपलब्ध जानकारी बदलने के लिए Edit और पुष्टि के लिए Save चुनें।',
@@ -49,7 +54,12 @@ const ROVA_COPY = {
     gstVerified: 'मैंने इस GSTIN को कॉन्फ़िगर की गई GST सेवा से सत्यापित किया है। नीचे आधिकारिक विवरण देखें। आपके Apply चुनने पर ही प्रोफ़ाइल बदलेगी।',
     gstSaved: sent => `सत्यापित GST विवरण आपकी प्रोफ़ाइल और एडमिन रिकॉर्ड में सहेज दिए गए हैं।${sent ? ' पुष्टि ईमेल भेज दिया गया है।' : ''}`,
     cancelled: (id, summary) => `ऑर्डर ${id} रद्द कर दिया गया है। ${summary}`,
-    payment: 'आपका भुगतान सेक्शन खुल गया है। बिल चुनें, भुगतान गेटवे चुनें, शुल्क देखें और चेकआउट की पुष्टि करें। मैं आपकी ओर से भुगतान शुरू नहीं करूँगा।',
+    payment: 'आपका भुगतान सेक्शन खुल गया है। मैं मार्गदर्शन कर सकता हूँ, लेकिन आपकी ओर से भुगतान सबमिट या अधिकृत नहीं करूँगा। बिल और गेटवे चुनें, कुल राशि व शुल्क जाँचें, फिर सुरक्षित भुगतान प्रदाता पर पुष्टि करें।',
+    reviewPayment: 'भुगतान विकल्प देखें',
+    analyzeDashboardLabel: 'डैशबोर्ड विश्लेषण',
+    analyzeDashboardPrompt: 'मेरे क्लाइंट डैशबोर्ड के ऑर्डर और भुगतान का विश्लेषण करें: कुल राशि, बकाया, स्थितियाँ, हाल के रुझान और महत्वपूर्ण पैटर्न। अवधि बताएं और दर्ज तथ्यों को अनुमान से अलग रखें।',
+    payBillsLabel: 'बिल का भुगतान',
+    payBillsPrompt: 'मेरे बकाया ऑर्डर बिल जाँचने और भुगतान करने में मदद करें। पहले दर्ज बकाया बताएं; भुगतान हो जाने का दावा न करें।',
     fallback: 'मैं सहायता के लिए यहाँ हूँ। क्या आप थोड़ा और बता सकते हैं?',
     unavailable: 'अभी सहायक सेवा से संपर्क नहीं हो पाया। आपका अकाउंट और ऑर्डर डेटा सुरक्षित है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
     actionFailed: 'मैं यह अनुरोध पूरा नहीं कर पाया। कृपया त्रुटि विवरण देखें और फिर कोशिश करें।',
@@ -69,7 +79,7 @@ const ROVA_COPY = {
     stopSpeaking: 'बोलना रोकें',
   },
   bn: {
-    welcome: name => `নমস্কার${name ? ` ${name}` : ''}! আমি ROVA, Gouri Agency-র ওয়ার্কস্পেস সহায়ক। আপনি ইংরেজি, হিন্দি, বাংলা বা মিশ্র ভাষায় প্রশ্ন করতে পারেন। আপনার অ্যাকাউন্ট, অর্ডার, বিশ্লেষণ, কোড এবং স্পষ্ট প্রোফাইল আপডেটে সাহায্য করতে পারি। ছবি, ছুটি এবং বাল্ক-অর্ডার ফাইলের জন্য আলাদা ধাপ রয়েছে।`,
+    welcome: name => `নমস্কার${name ? ` ${name}` : ''}! আমি ROVA, Gouri Agency-র ওয়ার্কস্পেস সহায়ক। সমর্থিত যে কোনও ভাষা বা মিশ্র ভাষায় প্রশ্ন করতে পারেন। আপনার অ্যাকাউন্ট, অর্ডার, ড্যাশবোর্ড বিশ্লেষণ, কোড এবং স্পষ্ট প্রোফাইল আপডেটে সাহায্য করতে পারি। ছবি, ছুটি এবং বাল্ক-অর্ডার ফাইলের জন্য আলাদা ধাপ রয়েছে।`,
     spreadsheet: (count, name) => `"${name}" থেকে ${count}টি ওষুধের সারি পড়েছি। অর্ডার ফর্মে সব সারি লোড করতে প্রিভিউ দেখুন, তারপর Review imported order বেছে নিন। জমা দেওয়ার আগে সারিগুলি সম্পাদনা করতে পারবেন।`,
     placeOrder: 'ওষুধের সারিগুলি আপনার অর্ডার ফর্মে তৈরি করা হয়েছে। অনুগ্রহ করে প্রতিটি আইটেম পর্যালোচনা করে নিজে অর্ডার জমা দিন। এরপর সেটি এজেন্সির অনুমোদনের জন্য পাঠানো হবে এবং পোর্টাল আলাদা অর্ডার PDF তৈরি করবে।',
     profileOpen: 'আপনার প্রোফাইল খোলা হয়েছে। উপলভ্য তথ্য বদলাতে Edit এবং নিশ্চিত করতে Save বেছে নিন।',
@@ -78,7 +88,12 @@ const ROVA_COPY = {
     gstVerified: 'কনফিগার করা GST পরিষেবায় আমি এই GSTIN যাচাই করেছি। নিচের সরকারি তথ্য পর্যালোচনা করুন। আপনি Apply বেছে নিলেই শুধু প্রোফাইল বদলাবে।',
     gstSaved: sent => `যাচাইকৃত GST তথ্য আপনার প্রোফাইল এবং অ্যাডমিন রেকর্ডে সংরক্ষণ করা হয়েছে।${sent ? ' একটি নিশ্চিতকরণ ইমেল পাঠানো হয়েছে।' : ''}`,
     cancelled: (id, summary) => `অর্ডার ${id} বাতিল করা হয়েছে। ${summary}`,
-    payment: 'আপনার পেমেন্ট বিভাগ খোলা হয়েছে। বিল বেছে নিন, পেমেন্ট গেটওয়ে নির্বাচন করুন, চার্জ দেখে চেকআউট নিশ্চিত করুন। আমি আপনার হয়ে পেমেন্ট শুরু করব না।',
+    payment: 'আপনার পেমেন্ট বিভাগ খোলা হয়েছে। আমি সাহায্য করতে পারি, কিন্তু আপনার হয়ে পেমেন্ট জমা বা অনুমোদন করতে পারি না। বিল ও গেটওয়ে বেছে নিন, মোট টাকা ও চার্জ দেখে নিরাপদ পেমেন্ট প্রদানকারীর কাছে নিশ্চিত করুন।',
+    reviewPayment: 'পেমেন্ট বিকল্প দেখুন',
+    analyzeDashboardLabel: 'ড্যাশবোর্ড বিশ্লেষণ',
+    analyzeDashboardPrompt: 'আমার ক্লায়েন্ট ড্যাশবোর্ডের অর্ডার ও পেমেন্ট বিশ্লেষণ করুন: মোট, বকেয়া, অবস্থা, সাম্প্রতিক প্রবণতা এবং উল্লেখযোগ্য ধারা। সময়সীমা বলুন এবং নথিভুক্ত তথ্যকে অনুমান থেকে আলাদা করুন।',
+    payBillsLabel: 'বিল পরিশোধ',
+    payBillsPrompt: 'আমার বকেয়া অর্ডারের বিল পর্যালোচনা ও পরিশোধে সাহায্য করুন। আগে নথিভুক্ত বকেয়া দেখান; পেমেন্ট হয়ে গেছে বলবেন না।',
     fallback: 'আমি সাহায্য করতে প্রস্তুত। আপনি কি আরেকটু বিস্তারিত বলবেন?',
     unavailable: 'এই মুহূর্তে সহায়ক পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। আপনার অ্যাকাউন্ট ও অর্ডারের তথ্য অপরিবর্তিত আছে। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।',
     actionFailed: 'অনুরোধটি সম্পন্ন করতে পারিনি। অনুগ্রহ করে ত্রুটির বিবরণ দেখে আবার চেষ্টা করুন।',
@@ -403,7 +418,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       const immediateProfileFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
       const hasProfileChanges = action.type === 'update_profile' && immediateProfileFields.some(field => typeof action.profileUpdates?.[field] === 'string' && action.profileUpdates[field].trim())
       const hasAddressChange = action.type === 'update_address' && typeof action.address === 'string' && action.address.trim()
-      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: data.reply || getRovaCopy(language).fallback, action }
+      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: data.reply || getRovaCopy(language).fallback, action, successReply: typeof data.successReply === 'string' ? data.successReply : '' }
       if (hasProfileChanges || hasAddressChange) {
         setMessages(previous => [...previous, { ...assistantMessage, action: null }])
         await handleAction(assistantMessage, action, data.successReply)
@@ -437,7 +452,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         if (!items.length) throw new Error('I need a medicine name and quantity first. Add both in a message, then ask me to prepare the order.')
         onPlaceOrderDraft(items)
         onNavigate('orders')
-        appendAssistant(getRovaCopy(language).placeOrder)
+        appendAssistant(successReply || getRovaCopy(language).placeOrder)
       } else if (action.type === 'update_profile') {
         const allowedFields = ['ownerName', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber']
         const profileUpdates = action.profileUpdates && typeof action.profileUpdates === 'object' ? Object.fromEntries(Object.entries(action.profileUpdates).filter(([key, value]) => allowedFields.includes(key) && typeof value === 'string' && value.trim()).map(([key, value]) => [key, value.trim()])) : {}
@@ -493,10 +508,17 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         if (!response.ok) throw new Error(data.error || 'This order cannot be cancelled from the client portal.')
         onOrderUpdated(data.order)
         onNavigate('cancelled-orders')
-        appendAssistant(getRovaCopy(language).cancelled(order.id, data.refundSummary || 'Any eligible refund will be reconciled by the payment provider and shown in your refund history.'))
+        appendAssistant(successReply || getRovaCopy(language).cancelled(order.id, data.refundSummary || 'Any eligible refund will be reconciled by the payment provider and shown in your refund history.'))
       } else if (action.type === 'pay_order') {
+        if (action.orderId) {
+          const order = orders.find(item => String(item.id || '').toUpperCase() === String(action.orderId).toUpperCase())
+          if (!order) throw new Error('I couldn’t match that order to your signed-in account. Check the order number and try again.')
+          if (order.status === 'Cancelled' || Math.max(0, (Number(order.amountDue) || 0) - (Number(order.amountPaid) || 0)) <= 0) {
+            throw new Error('That order has no recorded payable balance. Check the Pay dues section for other available bills.')
+          }
+        }
         onNavigate('pay-dues')
-        appendAssistant(getRovaCopy(language).payment)
+        appendAssistant(successReply || getRovaCopy(language).payment)
       }
     } catch (actionError) {
       setError(actionError.message || 'That request could not be completed.')
@@ -504,13 +526,14 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     } finally { setActionBusy('') }
   }
 
-  const actionLabel = action => action?.type === 'update_profile' && !Object.values(action.profileUpdates || {}).some(Boolean) ? 'Open profile' : action?.type === 'place_order' && action?.source === 'spreadsheet' ? 'Review imported order' : ({ place_order: 'Review order draft', update_profile: 'Confirm profile update', update_address: 'Confirm address update', verify_gst: 'Verify GST', update_verified_gst: 'Apply verified GST details', cancel_order: 'Confirm cancellation', pay_order: 'Open payment options' }[action?.type] || '')
+  const actionLabel = action => action?.type === 'update_profile' && !Object.values(action.profileUpdates || {}).some(Boolean) ? 'Open profile' : action?.type === 'place_order' && action?.source === 'spreadsheet' ? 'Review imported order' : action?.type === 'pay_order' ? getRovaCopy(language).reviewPayment : ({ place_order: 'Review order draft', update_profile: 'Confirm profile update', update_address: 'Confirm address update', verify_gst: 'Verify GST', update_verified_gst: 'Apply verified GST details', cancel_order: 'Confirm cancellation' }[action?.type] || '')
   const renderAction = message => {
     const action = message.action
     if (!action || action.type === 'none') return null
     const actionKey = `${message.id}:${action.type}`
     const order = action.orderId ? orders.find(item => String(item.id || '').toUpperCase() === String(action.orderId).toUpperCase()) : null
     const items = Array.isArray(action.items) ? action.items.filter(item => item?.name && item?.quantity).slice(0, 100) : []
+    const orderOutstanding = order ? Math.max(0, (Number(order.amountDue) || 0) - (Number(order.amountPaid) || 0)) : 0
     const disabled = Boolean(actionBusy)
     return <div className="rova-action-card">
       {action.type === 'place_order' && <><strong>{action.source === 'spreadsheet' ? 'Imported order' : 'Order draft'}</strong><ul>{items.map((item, index) => <li key={`${item.name}-${index}`}>{item.name} <span>· {item.quantity}</span></li>)}</ul><small>ROVA prepares the rows. You review and submit the order form.</small></>}
@@ -519,8 +542,8 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       {action.type === 'verify_gst' && <><strong>GST verification</strong><p>ROVA will check this GSTIN with the configured verification service. Your profile will not change unless you review and confirm the verified details.</p></>}
       {action.type === 'update_verified_gst' && <><strong>Apply verified GST details?</strong><dl className="rova-change-list"><div><dt>GST number</dt><dd>{action.gstin}</dd></div><div><dt>Registered name</dt><dd>{action.registeredName}</dd></div><div><dt>Registered address</dt><dd>{[action.address, action.city, action.state, action.pincode, action.country].filter(Boolean).join(', ')}</dd></div></dl><small>This replaces the GST number and registered name/address on this profile. Existing orders keep their original record.</small></>}
       {action.type === 'cancel_order' && <><strong>Cancel {order?.id || action.orderId || 'order'}?</strong><p>{order ? `${order.status} · ${formatMoney(order.amountPaid)} paid · ${formatMoney(Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))} balance` : 'The order number must match a bill in your account.'}</p><small>Confirming will submit cancellation through the portal; any eligible refund follows the payment provider’s process.</small></>}
-      {action.type === 'pay_order' && <><strong>Payment options</strong><p>Open bills to select order balances and a gateway. Checkout requires your final confirmation.</p></>}
-      <button type="button" className="rova-action-button" disabled={disabled || (action.type === 'cancel_order' && !order) || (action.type === 'place_order' && !items.length)} onClick={() => handleAction(message, action)}>{actionBusy === actionKey ? 'Working…' : actionLabel(action)} <ArrowUpRight size={14}/></button>
+      {action.type === 'pay_order' && <><strong>{order ? `Payment for ${order.id}` : 'Payment options'}</strong><p>{order ? `${order.status} · Recorded balance ${formatMoney(orderOutstanding)}` : 'Open bills to select one or more order balances and a gateway.'}</p><small>ROVA only opens the payment area. You review the bill, total, and fees, then confirm in the secure provider checkout.</small></>}
+      <button type="button" className="rova-action-button" disabled={disabled || (action.type === 'cancel_order' && !order) || (action.type === 'place_order' && !items.length) || (action.type === 'pay_order' && action.orderId && (!order || order.status === 'Cancelled' || orderOutstanding <= 0))} onClick={() => handleAction(message, action, message.successReply)}>{actionBusy === actionKey ? 'Working…' : actionLabel(action)} <ArrowUpRight size={14}/></button>
     </div>
   }
 
@@ -535,7 +558,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         </article>)}
         {busy && <div className="rova-typing"><RovaMark small/><span><i/><i/><i/></span><small>ROVA is thinking</small></div>}
       </div>
-      <div className="rova-quick-prompts"><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Summarize my current orders and total outstanding balance.')}>My balances</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me prepare a new order.')}>New order</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me update my profile.')}>My profile</button></div>
+      <div className="rova-quick-prompts"><button type="button" disabled={listening} onClick={event => sendMessage(event, getRovaCopy(language).analyzeDashboardPrompt)}>{getRovaCopy(language).analyzeDashboardLabel}</button><button type="button" disabled={listening} onClick={event => sendMessage(event, getRovaCopy(language).payBillsPrompt)}>{getRovaCopy(language).payBillsLabel}</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me prepare a new order.')}>New order</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me update my profile.')}>My profile</button></div>
       {error && <p className="rova-error" role="alert">{error}</p>}
       {fileError && <p className="rova-error" role="alert">{fileError}</p>}
       {listening && <p className="rova-voice-status" role="status">{getRovaCopy(language).listening}</p>}
