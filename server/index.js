@@ -5815,7 +5815,7 @@ const server = http.createServer(async (req, res) => {
     if (data.businessType === 'Partnership') {
       const savedSignatory = String(existingProfileForOrder?.authorizedSignatoryName || existingProfileForOrder?.partnerOne || existingProfileForOrder?.partnerTwo || '').trim()
       const savedDocumentsMatch = signatoryKey(savedSignatory) === signatoryKey(selectedSignatory)
-        && Boolean(existingProfileForOrder?.attachments?.ownerPhoto && existingProfileForOrder?.attachments?.signature)
+        && Boolean((existingProfileForOrder?.attachments?.ownerPhoto || existingProfileForOrder?.attachments?.profilePhoto) && existingProfileForOrder?.attachments?.signature)
       const freshDocumentsProvided = Boolean(suppliedAttachments.profilePhoto && suppliedAttachments.signature)
       if (signedInProfile && !savedDocumentsMatch) {
         return json(res, 409, { error: 'Saved partnership signatory documents are incomplete. Contact Gouri Agency to update your profile; you do not need to upload these again with each order.' })
