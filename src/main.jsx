@@ -18,6 +18,60 @@ const MAX_BULK_ORDER_FILE_BYTES = 10 * 1024 * 1024
 const API_RESPONSE_FALLBACK = 'The server returned an unexpected response. Please refresh and try again.'
 const TECHNICAL_API_ERROR = /(?:<!doctype\s+html|<html\b|unexpected token|syntaxerror:|typeerror:|referenceerror:|mongoservererror:|mongonetworkerror:|mongotopologyclosederror:|querysrv|econn(?:refused|reset|aborted)|etimedout|eai_again|enotfound|\b(?:internal )?server error\b|\bat\s+[^\n]+:\d+:\d+)/i
 
+let googleIdentityScriptPromise
+let googleClientConfigPromise
+function loadGoogleIdentityScript() {
+  if (window.google?.accounts?.id) return Promise.resolve()
+  if (googleIdentityScriptPromise) return googleIdentityScriptPromise
+  googleIdentityScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://accounts.google.com/gsi/client'
+    script.async = true
+    script.defer = true
+    script.onload = () => window.google?.accounts?.id ? resolve() : reject(new Error('Google sign-in could not be loaded.'))
+    script.onerror = () => { googleIdentityScriptPromise = null; reject(new Error('Google sign-in could not be loaded. Check your connection and try again.')) }
+    document.head.appendChild(script)
+  })
+  return googleIdentityScriptPromise
+}
+async function getGoogleClientConfig() {
+  if (!googleClientConfigPromise) googleClientConfigPromise = fetch(`${API}/google/client-config`, { cache: 'no-store' }).then(response => readApiJson(response, 'Google sign-in configuration could not be loaded.'))
+  return googleClientConfigPromise
+}
+function GoogleIdentityButton({ text = 'signin_with', disabled = false, onCredential }) {
+  const hostRef = useRef(null)
+  const onCredentialRef = useRef(onCredential)
+  const [message, setMessage] = useState('')
+  useEffect(() => { onCredentialRef.current = onCredential }, [onCredential])
+  useEffect(() => {
+    let active = true
+    const render = async () => {
+      try {
+        const config = await getGoogleClientConfig()
+        if (!active) return
+        if (!config.enabled || !config.clientId) { setMessage('Google sign-in is not configured yet. Contact the agency administrator.'); return }
+        await loadGoogleIdentityScript()
+        if (!active || !hostRef.current) return
+        hostRef.current.replaceChildren()
+        window.google.accounts.id.initialize({
+          client_id: config.clientId,
+          callback: response => {
+            if (response?.credential) onCredentialRef.current?.(response.credential)
+            else setMessage('Google did not return a sign-in credential. Please try again.')
+          }
+        })
+        window.google.accounts.id.renderButton(hostRef.current, { type: 'standard', theme: 'outline', size: 'large', text, shape: 'rectangular', logo_alignment: 'left', width: Math.max(220, Math.min(380, Math.floor(hostRef.current.clientWidth || 320))) })
+      } catch (error) { if (active) setMessage(error.message || 'Google sign-in is unavailable right now.') }
+    }
+    render()
+    return () => { active = false; hostRef.current?.replaceChildren() }
+  }, [text])
+  return <div className={`google-identity-wrap${disabled ? ' is-disabled' : ''}`} aria-disabled={disabled}>
+    <div className="google-identity-host" ref={hostRef}/>
+    {message && <small className="google-identity-message" role="status">{message}</small>}
+  </div>
+}
+
 async function readApiJson(response, fallbackMessage = API_RESPONSE_FALLBACK) {
   const contentType = response.headers.get('content-type') || ''
   if (!contentType.toLowerCase().includes('application/json')) {
@@ -842,7 +896,7 @@ function ProfileEditor({ profile, token, admin = false, onSaved, onViewDocument,
     <div className="form-row"><label>Shop name<input value={draft.shopName || ''} onChange={event => change('shopName', event.target.value)} disabled={frozen || gstIdentityLocked} required />{gstIdentityLocked && <small className="locked-field-note">Locked to the verified GST registration.</small>}</label><label>Business type<span className="select-wrap"><select value={draft.businessType || ''} onChange={event => change('businessType', event.target.value)} disabled={frozen} required><option value="" disabled>Select business type</option><option>Sole proprietorship</option><option>Partnership</option></select><ChevronDown size={15}/></span></label></div>
     {draft.businessType === 'Sole proprietorship' && <label>Shop owner name<input value={draft.ownerName || ''} onChange={event => change('ownerName', event.target.value)} disabled={frozen} required /></label>}
     {draft.businessType === 'Partnership' && <div className="form-row"><label>Partner 1 name<input value={draft.partnerOne || ''} onChange={event => change('partnerOne', event.target.value)} disabled={frozen} required /></label><label>Partner 2 name<input value={draft.partnerTwo || ''} onChange={event => change('partnerTwo', event.target.value)} disabled={frozen} required /></label></div>}
-    <div className="form-row"><label>Email address<input type="email" value={draft.email || ''} onChange={event => change('email', event.target.value)} disabled={frozen} required /></label><label>Mobile number<input type="tel" inputMode="tel" value={draft.mobile || ''} onChange={event => change('mobile', event.target.value)} pattern="[+]?[0-9 ()-]{10,20}" title="Enter a valid mobile number with 10 to 15 digits." disabled={frozen} required /></label></div>
+    <div className="form-row"><label>Email address<input type="email" value={draft.email || ''} onChange={event => change('email', event.target.value)} readOnly={!admin && Boolean(profile.googleEmailConnected)} disabled={frozen} required />{!admin && profile.googleEmailConnected && <small className="google-email-lock-note">Verified with Google and locked. Contact an administrator if this email needs to change.</small>}</label><label>Mobile number<input type="tel" inputMode="tel" value={draft.mobile || ''} onChange={event => change('mobile', event.target.value)} pattern="[+]?[0-9 ()-]{10,20}" title="Enter a valid mobile number with 10 to 15 digits." disabled={frozen} required /></label></div>
     <label>Shop address<textarea rows="3" value={draft.shopAddress || ''} onChange={event => change('shopAddress', event.target.value)} disabled={frozen || gstIdentityLocked} required />{gstIdentityLocked && <small className="locked-field-note">Locked to the verified GST registration.</small>}</label>
     <div className="form-row"><label>PIN code<input inputMode="numeric" maxLength="6" value={draft.pincode || ''} onChange={event => changeProfilePincode(event.target.value)} disabled={frozen} /></label><label>City / district<input value={draft.city || ''} onChange={event => change('city', event.target.value)} disabled={frozen} /></label></div>
     {pincodeMessage && <small className="gst-verification-note" role="status">{pincodeMessage}</small>}
@@ -944,6 +998,19 @@ function maskProfileValue(value) {
 
 function ClientProfileDetails({ profile, token, onSaved, onViewDocument }) {
   const [editing, setEditing] = useState(false)
+  const [googleLinkError, setGoogleLinkError] = useState('')
+  const [googleLinkBusy, setGoogleLinkBusy] = useState(false)
+  const connectGoogle = async credential => {
+    setGoogleLinkBusy(true); setGoogleLinkError('')
+    try {
+      const response = await fetch(`${API}/client/google-link`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ credential }) })
+      const data = await readApiJson(response)
+      if (!response.ok) throw new Error(data.error || 'Google could not be connected to this profile.')
+      onSaved(data.profile)
+      notifyActionSuccess('Google verified and connected to your registered email.')
+    } catch (error) { setGoogleLinkError(error.message || 'Google connection failed. Please try again.') }
+    finally { setGoogleLinkBusy(false) }
+  }
   useEffect(() => { setEditing(false) }, [profile.id])
   if (editing) return <div className="client-profile-edit-mode"><ProfileEditor profile={profile} token={token} onViewDocument={onViewDocument} onSaved={updated => { onSaved(updated); setEditing(false) }} onCancel={() => setEditing(false)}/></div>
   const fields = [
@@ -958,6 +1025,11 @@ function ClientProfileDetails({ profile, token, onSaved, onViewDocument }) {
   return <section className="client-profile-readonly" aria-label="Masked profile details">
     <div className="client-profile-readonly-heading"><div className="profile-editor-intro"><ProfileAvatar profile={profile} token={token} alt="Client profile"/><div><strong>Profile information</strong><p>Only the last four letters or digits are shown. Use Edit to view or change your details.</p></div></div><button type="button" className="button outline profile-pencil-button" aria-label="Edit profile details" title="Edit profile details" onClick={() => setEditing(true)}><Pencil size={15}/> Edit</button></div>
     <dl className="client-profile-masked-grid">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{maskProfileValue(value)}</dd></div>)}</dl>
+    <section className={`google-profile-connection${profile.googleEmailConnected ? ' connected' : ''}`} aria-label="Google email connection">
+      <div><strong>{profile.googleEmailConnected ? <>Google email verified <Check size={15}/></> : 'Connect Google to your registered email'}</strong><p>{profile.googleEmailConnected ? 'Your registered email is verified and locked to your Google account.' : 'Verify the current registered email with Google. Once connected, only an administrator can change it.'}</p></div>
+      {!profile.googleEmailConnected && <GoogleIdentityButton text="continue_with" disabled={googleLinkBusy} onCredential={connectGoogle}/>}
+      {googleLinkError && <small className="google-profile-error" role="alert">{googleLinkError}</small>}
+    </section>
     {profile.profileFrozen && <div className="license-freeze-alert" role="status"><strong>Profile frozen</strong><span>{profile.drugLicenseExpiryMissing ? 'Drug license expiry is missing.' : `Drug license expired on ${profile.drugLicenseExpiresAt}.`} Contact the agency for any update that requires admin action.</span></div>}
     <DocumentLinks attachments={profile.attachments} profileId={profile.id} token={token} onView={onViewDocument}/>
   </section>
@@ -3524,8 +3596,27 @@ function App() {
     if (user?.token) await fetch(`${API}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } }).catch(() => {})
     setExternalPortal(null); setUser(null); setPaymentSuccess(null); go('home')
   }
+  const loginWithGoogle = async credential => {
+    if (busy) return
+    if (!clientTermsAccepted) { setNotice('Accept the Terms & Conditions before signing in.'); setNoticeIsError(true); return }
+    if (!loginCaptcha?.challengeId || !loginCaptchaAnswer.trim()) { setNotice('Complete the security check before signing in with Google.'); setNoticeIsError(true); return }
+    setBusy(true); setNotice(''); setNoticeIsError(false)
+    try {
+      const response = await fetch(`${API}/client/google-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential, termsAccepted: true, captchaId: loginCaptcha.challengeId, captchaAnswer: loginCaptchaAnswer }), signal: AbortSignal.timeout(15000) })
+      const data = await readApiJson(response)
+      if (!response.ok) throw new Error(data.error || 'Google sign-in failed.')
+      setUser(data.user); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); go('client'); notifyActionSuccess('You are signed in successfully with Google.')
+    } catch (error) {
+      setNotice(error.message || 'Google sign-in could not be completed. Please try again.')
+      setNoticeIsError(true)
+      setLoginCaptchaAnswer('')
+      setLoginCaptchaRevision(value => value + 1)
+    } finally { setBusy(false) }
+  }
   const login = async (e) => {
-    e.preventDefault(); setBusy(true); setNotice(''); setNoticeIsError(false)
+    e.preventDefault()
+    if (role === 'client') return
+    setBusy(true); setNotice(''); setNoticeIsError(false)
     const form = new FormData(e.currentTarget)
     try {
       const body = { identifier: form.get('identifier'), password: form.get('password'), role }
@@ -4174,14 +4265,14 @@ function App() {
       </main>}
 
       {page === 'login' && <main className="login-page"><div className="login-card"><div className="login-mark"><Mark/></div><div className="eyebrow"><span className="live-dot"/> CLIENT OR ADMIN</div><h1>Sign in</h1><p>Choose your account type and enter your details.</p><div className="role-tabs" role="group" aria-label="Sign-in type"><button type="button" aria-pressed={role === 'client'} className={role === 'client' ? 'selected' : ''} onClick={() => changeLoginRole('client')}>Client</button><button type="button" aria-pressed={role === 'admin'} className={role === 'admin' ? 'selected' : ''} onClick={() => changeLoginRole('admin')}>Admin</button></div><form key={role} onSubmit={login}>
-        <label>{role === 'admin' ? 'Email address' : 'Registered email, phone, or GST'}<input type="text" name="identifier" autoComplete="username" placeholder={role === 'admin' ? 'Admin email address' : 'Email, mobile number, or GSTIN'} required/></label>
-        {role === 'admin' && <label>Password<input type="password" name="password" autoComplete="current-password" placeholder="Your password" required/></label>}
+        {role === 'admin' && <><label>Email address<input type="email" name="identifier" autoComplete="username" placeholder="Admin email address" required/></label><label>Password<input type="password" name="password" autoComplete="current-password" placeholder="Your password" required/></label></>}
         {role === 'client' && <>
+          <div className="google-login-panel"><strong>Sign in with Google</strong><p>Use the Google account for your existing registered email. Google sign-in does not create a new profile.</p><GoogleIdentityButton disabled={busy || !clientTermsAccepted || !loginCaptcha || loginCaptchaLoading || Boolean(loginCaptchaError) || !loginCaptchaAnswer.trim()} onCredential={loginWithGoogle}/>{(!clientTermsAccepted || !loginCaptcha || loginCaptchaLoading || !loginCaptchaAnswer.trim()) && <small>Complete the security check and accept the terms below to enable sign-in.</small>}</div>
           <section className="login-captcha" aria-labelledby="login-captcha-title"><div className="login-captcha-heading"><div><span className="eyebrow">HUMAN VERIFICATION</span><strong id="login-captcha-title">Quick security check</strong></div><button type="button" className="captcha-refresh" onClick={() => setLoginCaptchaRevision(value => value + 1)} disabled={loginCaptchaLoading}><Sparkles size={14}/> New code</button></div><div className="login-captcha-body"><div className="captcha-image-frame">{loginCaptchaLoading ? <span>Loading secure code…</span> : loginCaptcha?.image ? <img src={loginCaptcha.image} alt="Five-character CAPTCHA code. Enter the characters shown."/> : <span>Code unavailable</span>}</div><label htmlFor="client-captcha-answer">Enter the code<input id="client-captcha-answer" name="captchaAnswer" type="text" autoComplete="off" autoCapitalize="characters" spellCheck="false" maxLength={5} value={loginCaptchaAnswer} onChange={event => setLoginCaptchaAnswer(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="5 characters" required aria-describedby="login-captcha-help"/></label></div><p id="login-captcha-help">Enter the five letters and numbers shown. The code expires in four minutes.</p>{loginCaptchaError && <small className="login-captcha-error" role="alert">{loginCaptchaError} <button type="button" onClick={() => setLoginCaptchaRevision(value => value + 1)}>Try again</button></small>}</section>
           <div className="login-terms-row"><label className="login-terms-accept"><input type="checkbox" name="termsAccepted" required checked={clientTermsAccepted} onChange={event => setClientTermsAccepted(event.target.checked)}/><span>I have read and accept the Terms &amp; Conditions.</span></label><button type="button" className="login-terms-link" onClick={() => go('terms')}>Read terms</button></div>
         </>}
         {noticeIsError && notice && <div className="error-note" role="alert">{notice}</div>}
-        <button className="button dark full" disabled={busy || (role === 'client' && (!loginCaptcha || loginCaptchaLoading || Boolean(loginCaptchaError) || !clientTermsAccepted))}>{busy ? <LoadingAction loading label="Signing in…"/> : <>Sign in <ArrowRight size={16}/></>}</button>
+        {role === 'admin' && <button className="button dark full" disabled={busy}>{busy ? <LoadingAction loading label="Signing in…"/> : <>Sign in <ArrowRight size={16}/></>}</button>}
       </form><div className="login-help"><CircleHelp size={14}/> Need help? <a href="mailto:gouriagency185@gmail.com">Contact us</a></div></div></main>}
 
       {page === 'payment-success' && user?.role === 'client' && paymentSuccess && <PaymentSuccessPage details={paymentSuccess} token={user.token} email={user.profile?.email || user.email} onReturn={() => { setClientTab('orders'); go('client') }}/>}

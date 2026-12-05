@@ -5,6 +5,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { GridFSBucket, MongoClient } from 'mongodb'
+import { OAuth2Client } from 'google-auth-library'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import nodemailer from 'nodemailer'
 import { createOrderLedgerPdf, createPaymentReceiptPdf } from '../src/orderPdf.js'
@@ -91,6 +92,8 @@ const EASEBUZZ_PAYMENT_BASE_URL = EASEBUZZ_ENVIRONMENT === 'prod' ? 'https://pay
 const EASEBUZZ_API_BASE_URL = EASEBUZZ_ENVIRONMENT === 'prod' ? 'https://dashboard.easebuzz.in/' : 'https://testdashboard.easebuzz.in/'
 const PORTAL_PUBLIC_URL = String(process.env.PORTAL_PUBLIC_URL || '').trim().replace(/\/+$/, '')
 const GSTIN_API_KEY = String(process.env.GSTIN_API_KEY || '').trim()
+const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim()
+const googleOAuthClient = new OAuth2Client()
 const GROQ_API_KEY = String(process.env.GROQ_API_KEY || '').trim()
 const GROQ_MODEL = String(process.env.GROQ_MODEL || 'qwen/qwen3.8-27b').trim() || 'qwen/qwen3.8-27b'
 const GROQ_FALLBACK_API_KEY = String(process.env.GROQ_FALLBACK_API_KEY || '').trim()
@@ -105,6 +108,17 @@ const GMAIL_APP_PASSWORD = String(process.env.GMAIL_APP_PASSWORD || '').replace(
 const EMAIL_FROM = String(process.env.EMAIL_FROM || `Gouri Agency <${GMAIL_USER}>`).trim()
 const emailAddressPattern = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/
 const normalizeEmailAddress = value => String(value || '').trim().toLowerCase()
+async function verifyGoogleIdentityCredential(credential) {
+  if (!GOOGLE_CLIENT_ID) throw Object.assign(new Error('Google sign-in is not configured. Contact the agency administrator.'), { status: 503 })
+  const token = String(credential || '').trim()
+  if (!token || token.length > 10000) throw Object.assign(new Error('Google did not provide a valid sign-in credential.'), { status: 401 })
+  const ticket = await googleOAuthClient.verifyIdToken({ idToken: token, audience: GOOGLE_CLIENT_ID })
+  const payload = ticket.getPayload()
+  if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+    throw Object.assign(new Error('Use a Google account with a verified email address.'), { status: 401 })
+  }
+  return { subject: String(payload.sub), email: normalizeEmailAddress(payload.email) }
+}
 const ROVA_ACTION_TYPES = new Set(['none', 'place_order', 'update_profile', 'update_address', 'verify_gst', 'cancel_order', 'pay_order'])
 const ROVA_PROFILE_FIELDS = ['shopName', 'businessType', 'ownerName', 'partnerOne', 'partnerTwo', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber', 'drugLicenseExpiresAt']
 const ROVA_ACTION_FIELD_NAMES = ['type', 'orderId', 'gstin', 'address', 'pincode', 'city', 'state', 'country', 'profileUpdates', 'items']
@@ -194,7 +208,7 @@ function groqRetryDelayMs(retryAfterHeader, attempt) {
   }
   return Math.min(4000, 750 * (2 ** attempt))
 }
-const ROVA_INSTRUCTIONS = `You are ROVA, Gouri Agency's friendly client workspace assistant. Address the signed-in client by first name when available. Understand ordinary human phrasing, typos, abbreviations, and colloquial requests. Understand and reply in any language, dialect, script, transliteration, or mix of languages you can reliably support. In Auto mode, detect the language and script used most recently and reply naturally in that language; do not restrict replies to English, Hindi, or Bengali. Preserve code-switching and do not force the user to translate or repeat a clear request. If you cannot reliably understand a message, say so plainly and ask one concise clarification in the closest language you can. Preserve medicine names, quantities, GSTINs, names, dates, and identifiers exactly.
+const ROVA_INSTRUCTIONS = `You are ROVA, Gouri Agency's friendly client workspace assistant. When a client asks how to connect or verify their Google email, guide them to Profile > Connect Google and explain that Google must verify the same address as their registered email. A connected email is locked for client editing; if an administrator changes it, the client can sign in with the previously linked Google account and connect the Google account that matches the new registered email. If the account snapshot says googleEmailConnected is true, never try to change email; explain that the verified address is locked. Never claim an email is verified unless the account snapshot says it is connected. When a client asks how to connect or verify their Google email, guide them to Profile > Connect Google and explain that Google must verify the same address as their registered email. A connected email is locked for client editing; if an administrator changes it, the client can sign in with the previously linked Google account and connect the Google account that matches the new registered email. Never claim an email is verified unless the account snapshot says it is connected. Address the signed-in client by first name when available. Understand ordinary human phrasing, typos, abbreviations, and colloquial requests. Understand and reply in any language, dialect, script, transliteration, or mix of languages you can reliably support. In Auto mode, detect the language and script used most recently and reply naturally in that language; do not restrict replies to English, Hindi, or Bengali. Preserve code-switching and do not force the user to translate or repeat a clear request. If you cannot reliably understand a message, say so plainly and ask one concise clarification in the closest language you can. Preserve medicine names, quantities, GSTINs, names, dates, and identifiers exactly.
 
 Keep replies direct and concise: answer first, avoid filler and repeated greetings, and give only the explanation needed (while still being complete for complex questions). Prefer plain text; do not use asterisks for emphasis or decoration, and use bullets or numbered lists only when they improve clarity. Think carefully before answering: identify the actual question, consider relevant facts, assumptions, alternatives, and edge cases, and check calculations. Give the useful conclusion and a brief explanation, not hidden chain-of-thought. Be emotionally perceptive and kind: acknowledge a client's feelings when relevant, respond with warmth and practical support, and avoid canned sympathy, exaggeration, or claiming to have human feelings. When the client replies with a number (such as "2", "option 2", or "option no. 2"), match it to the most recent numbered choices in the conversation. If the number could refer to more than one list or no choice is clear, ask one brief clarification. A plain "no" means no, not a numbered choice. A number alone is not confirmation for a payment, cancellation, or other sensitive action; follow the confirmation rules below.
 
@@ -1501,12 +1515,14 @@ function profileFrozen(profile, today = indiaDateKey()) {
 }
 const safeProfile = profile => {
   if (!profile) return null
-  const { latestLedgerPdf, ...visible } = profile
+  const { latestLedgerPdf, googleSubject, googleLinkedEmail, ...visible } = profile
   const expiryValid = validDateKey(profile.drugLicenseExpiresAt)
   return {
     ...visible,
     indiaMartCustomer: profile.indiaMartCustomer !== false,
     accessBlocked: Boolean(profile.accessBlocked),
+    googleEmailConnected: Boolean(profile.googleSubject && normalizeEmailAddress(profile.googleLinkedEmail) && normalizeEmailAddress(profile.googleLinkedEmail) === normalizeEmailAddress(profile.email)),
+    googleEmailVerifiedAt: profile.googleSubject && normalizeEmailAddress(profile.googleLinkedEmail) === normalizeEmailAddress(profile.email) ? profile.googleVerifiedAt || '' : '',
     drugLicenseExpired: expiryValid && drugLicenseExpired(profile.drugLicenseExpiresAt),
     drugLicenseExpiryMissing: !expiryValid,
     profileFrozen: profileFrozen(profile)
@@ -3032,6 +3048,7 @@ function updateProfile(profile, data, { allowProtectedFields = false, allowDrugL
   if (allowProtectedFields && suppliedAttachments.gstCopy && !validUpload(suppliedAttachments.gstCopy, ['application/pdf', 'image/jpeg'])) return { error: 'Upload a valid GST copy PDF or JPG (up to 5 MB).' }
   if (allowProtectedFields && suppliedAttachments.signature && !validUpload(suppliedAttachments.signature, ['image/png'])) return { error: 'Upload a valid extracted signature PNG (up to 5 MB).' }
   const oldGst = normalizeGst(profile.gstNumber)
+  const oldEmail = normalizeEmailAddress(profile.email)
   Object.assign(profile, {
     shopName: fields.shopName.trim(),
     businessType: fields.businessType,
@@ -3058,6 +3075,10 @@ function updateProfile(profile, data, { allowProtectedFields = false, allowDrugL
       signature: allowProtectedFields ? (suppliedAttachments.signature || profile.attachments?.signature || null) : profile.attachments?.signature || null
     }
   })
+  if (oldEmail !== normalizeEmailAddress(profile.email)) {
+    profile.googleLinkedEmail = ''
+    profile.googleVerifiedAt = ''
+  }
   if (allowProtectedFields && oldGst !== nextGst) {
     profilesByGst.delete(oldGst)
     profilesByGst.set(nextGst, profile)
@@ -3191,6 +3212,7 @@ async function extractRovaPdf(upload) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`)
   const holidayCalendarMatch = /^\/api\/holidays\/(\d{4})\/([A-Z]{2})$/i.exec(url.pathname)
+  if (req.method === 'GET' && url.pathname === '/api/google/client-config') return json(res, 200, { enabled: Boolean(GOOGLE_CLIENT_ID), clientId: GOOGLE_CLIENT_ID })
   if (req.method === 'GET' && url.pathname === '/api/public-stats') {
     try {
       const stats = await publicSiteStatsCollection.findOne({ _id: 'homepage' }, { projection: { visitorCount: 1 } })
@@ -3208,7 +3230,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 503, { error: 'Visitor count could not be updated right now.' })
     }
   }
-  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/login-captcha', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
+  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
   if (url.pathname.startsWith('/api/') && !doesNotNeedPortalRefresh) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       refreshPortalStateFromAtlas().catch(error => console.warn('Serving a read from the latest in-memory portal snapshot while MongoDB Atlas reconnects:', error.message))
@@ -3218,6 +3240,31 @@ const server = http.createServer(async (req, res) => {
     }
   }
   const requestToken = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+  if (req.method === 'POST' && url.pathname === '/api/client/google-link') {
+    const profileId = requestToken ? clientSessions.get(requestToken) : null
+    const profile = profileId ? [...profilesByGst.values()].find(item => item.id === profileId) : null
+    if (!profile) return json(res, 401, { error: 'Sign in to your client workspace before connecting Google.' })
+    const body = await readJson(req, res)
+    if (!body) return
+    let googleIdentity
+    try { googleIdentity = await verifyGoogleIdentityCredential(body.credential) }
+    catch (error) { return json(res, error.status || 401, { error: error.status ? error.message : 'Google could not verify this account. Please try again.' }) }
+    const registeredEmail = normalizeEmailAddress(profile.email)
+    if (!emailAddressPattern.test(registeredEmail)) return json(res, 409, { error: 'Add a valid registered email in your profile before connecting Google.' })
+    if (googleIdentity.email !== registeredEmail) return json(res, 409, { error: 'The Google account email must match the current registered email in your profile.' })
+    const otherProfile = [...profilesByGst.values()].find(item => item.id !== profile.id && item.googleSubject === googleIdentity.subject)
+    if (otherProfile) return json(res, 409, { error: 'This Google account is already connected to another client profile. Contact the agency to resolve the records.' })
+    profile.googleSubject = googleIdentity.subject
+    profile.googleLinkedEmail = googleIdentity.email
+    profile.googleVerifiedAt = new Date().toISOString()
+    profile.updatedAt = profile.googleVerifiedAt
+    const emailJob = queueProfileUpdateEmail(profile, [['Google account', 'Connected to the verified registered email']], null, {
+      title: 'Google sign-in connected',
+      introduction: 'Google sign-in is now connected to your registered email on the Gouri Agency client portal.'
+    })
+    await persistPortalState()
+    return json(res, 200, { profile: dashboardProfile(profile), emailStatus: emailJob?.status || null })
+  }
   if (requestToken && clientSessions.has(requestToken)) {
     const blockedProfileId = clientSessions.get(requestToken)
     const blockedProfile = [...profilesByGst.values()].find(profile => profile.id === blockedProfileId)
@@ -3258,6 +3305,7 @@ const server = http.createServer(async (req, res) => {
     const clientProfile = {
       shopName: profile.shopName || '', businessType: profile.businessType || '', ownerName: profile.ownerName || '',
       partnerOne: profile.partnerOne || '', partnerTwo: profile.partnerTwo || '', email: profile.email || '', mobile: profile.mobile || '',
+      googleEmailConnected: Boolean(profile.googleSubject && normalizeEmailAddress(profile.googleLinkedEmail) === normalizeEmailAddress(profile.email)),
       gstNumber: profile.gstNumber || '', gstVerifiedAt: profile.gstVerifiedAt || '', shopAddress: profile.shopAddress || '',
       pincode: profile.pincode || '', city: profile.city || '', state: profile.state || '', country: profile.country || '',
       drugLicenseNumber: profile.drugLicenseNumber || '', drugLicenseExpiresAt: profile.drugLicenseExpiresAt || ''
@@ -3900,16 +3948,50 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 200, { profile: safeProfile(profile), emailStatus: null })
   }
+  if (req.method === 'POST' && url.pathname === '/api/client/google-login') {
+    const body = await readJson(req, res)
+    if (!body) return
+    if (body.termsAccepted !== true) return json(res, 400, { error: 'Accept the Terms & Conditions before signing in.' })
+    const captchaError = validateClientLoginCaptcha(body.captchaId, body.captchaAnswer)
+    if (captchaError) return json(res, 400, { error: captchaError })
+    let googleIdentity
+    try { googleIdentity = await verifyGoogleIdentityCredential(body.credential) }
+    catch (error) { return json(res, error.status || 401, { error: error.status ? error.message : 'Google could not verify this sign-in. Please try again.' }) }
+    let bySubject = [...profilesByGst.values()].filter(item => item.googleSubject === googleIdentity.subject)
+    let byEmail = [...profilesByGst.values()].filter(item => normalizeEmailAddress(item.email) === googleIdentity.email)
+    if (!bySubject.length && !byEmail.length) {
+      try { await refreshPortalStateFromAtlas({ force: true }) }
+      catch { return json(res, 503, { error: 'Client profiles could not be loaded from MongoDB Atlas. Please try again shortly.' }) }
+      bySubject = [...profilesByGst.values()].filter(item => item.googleSubject === googleIdentity.subject)
+      byEmail = [...profilesByGst.values()].filter(item => normalizeEmailAddress(item.email) === googleIdentity.email)
+    }
+    if (bySubject.length > 1 || byEmail.length > 1 || (bySubject[0] && byEmail[0] && bySubject[0].id !== byEmail[0].id)) {
+      return json(res, 409, { error: 'These Google and registered email details match more than one client record. Contact the agency to reconcile the profiles.' })
+    }
+    const profile = bySubject[0] || byEmail[0]
+    if (!profile) return json(res, 404, { error: 'No existing client profile matches this Google account. Google sign-in does not create new profiles; submit an order request or contact Gouri Agency.' })
+    if (profile.googleSubject && profile.googleSubject !== googleIdentity.subject) {
+      return json(res, 409, { error: 'This client profile is already connected to a different Google account. Contact the agency to change the connection.' })
+    }
+    if (profile.accessBlocked) return json(res, 403, blockedClientAccessError())
+    if (!profile.googleSubject) {
+      const subjectOwner = [...profilesByGst.values()].find(item => item.id !== profile.id && item.googleSubject === googleIdentity.subject)
+      if (subjectOwner) return json(res, 409, { error: 'This Google account is already connected to another client profile.' })
+      profile.googleSubject = googleIdentity.subject
+    }
+    const token = randomUUID()
+    clientSessions.set(token, profile.id)
+    profile.lastLoginAt = new Date().toISOString()
+    profile.termsAcceptedAt = profile.lastLoginAt
+    await persistPortalState().catch(error => console.error('Could not save the client Google sign-in:', error.message))
+    return json(res, 200, { user: { name: profile.ownerName || profile.shopName || profile.email.split('@')[0], email: profile.email, role: 'client', token, lastLoginAt: profile.lastLoginAt, profile: dashboardProfile(profile) } })
+  }
   if (req.method === 'POST' && url.pathname === '/api/login') {
     const body = await readJson(req, res)
     if (!body) return
     const identifier = String(body.identifier || body.email || '').trim()
     const { password, role } = body
-    if (role === 'client') {
-      if (body.termsAccepted !== true) return json(res, 400, { error: 'Accept the Terms & Conditions before signing in.' })
-      const captchaError = validateClientLoginCaptcha(body.captchaId, body.captchaAnswer)
-      if (captchaError) return json(res, 400, { error: captchaError })
-    }
+    if (role === 'client') return json(res, 400, { error: 'Client sign-in is available with Google only. Use the Google button and an existing registered account.' })
     let isAdmin = role === 'admin' && normalizeEmailAddress(identifier) === adminCredentials.email && verifyAdminPassword(password, adminCredentials)
     if (role === 'admin' && !isAdmin && normalizeEmailAddress(identifier) !== adminCredentials.email) {
       await refreshPortalStateFromAtlas({ force: true }).catch(() => {})
@@ -4691,6 +4773,9 @@ const server = http.createServer(async (req, res) => {
     if (!profile) return json(res, 401, { error: 'Sign in with a registered customer account to update your profile.' })
     const body = await readJson(req, res)
     if (!body) return
+    if (Object.hasOwn(body, 'email') && profile.googleSubject && normalizeEmailAddress(profile.googleLinkedEmail) === normalizeEmailAddress(profile.email) && normalizeEmailAddress(body.email) !== normalizeEmailAddress(profile.email)) {
+      return json(res, 403, { error: 'This email is verified and locked to your Google account. Contact an administrator if it needs to change.' })
+    }
     if (Object.hasOwn(body, 'gstNumber')) {
       return json(res, 403, { error: 'Clients cannot update the GST number.' })
     }

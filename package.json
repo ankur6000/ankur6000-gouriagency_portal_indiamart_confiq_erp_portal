@@ -18,6 +18,7 @@
     "@bitplane/rars": "^0.12.4",
     "@napi-rs/canvas": "^1.2.1",
     "@vitejs/plugin-react": "latest",
+    "google-auth-library": "^11.3.4",
     "mongodb": "^7.9.0",
     "nodemailer": "^10.6.0",
     "pdfjs-dist": "^6.5.438",
