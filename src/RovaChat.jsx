@@ -5,6 +5,7 @@ import './rova.css'
 
 const API = '/api'
 const MAX_FILE_BYTES = 5 * 1024 * 1024
+const MAX_ROVA_ATTACHMENTS = 5
 const ORDER_SHEET_TYPE = 'application/vnd.gouriagency.order-sheet+json'
 const LANGUAGE_STORAGE_KEY = 'rova-language'
 const VOICE_STORAGE_KEY = 'rova-auto-speak'
@@ -318,7 +319,8 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const [responsePreferencesNotice, setResponsePreferencesNotice] = useState('')
   const [messages, setMessages] = useState(() => [{ id: 'welcome', role: 'assistant', text: welcomeText(name, getStoredLanguage()) }])
   const [draft, setDraft] = useState('')
-  const [attachment, setAttachment] = useState(null)
+  const [attachments, setAttachments] = useState([])
+  const [fileBusy, setFileBusy] = useState(false)
   const [busy, setBusy] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [editingMessageId, setEditingMessageId] = useState('')
@@ -344,7 +346,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     }
     setMessages([{ id: 'welcome', role: 'assistant', text: welcomeText(name, language) }])
     setDraft('')
-    setAttachment(null)
+    setAttachments([])
     setEditingMessageId('')
     setBusy(false)
     setGenerating(false)
@@ -597,52 +599,100 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     window.setTimeout(() => inputRef.current?.focus(), 80)
   }
 
-  const chooseFile = async file => {
+  const chooseFiles = async fileList => {
+    const selectedFiles = Array.from(fileList || [])
+    if (!selectedFiles.length) return
     setFileError('')
-    if (!file) return
-    const extension = String(file.name || '').split('.').pop().toLowerCase()
-    if (['csv', 'xlsx'].includes(extension)) {
-      try {
-        const items = await readMedicineOrderSheet(file)
-        setAttachment({ name: file.name, type: ORDER_SHEET_TYPE, items })
-      } catch (readError) { setFileError(readError.message || 'Could not read this order sheet.') }
-      return
-    }
-    if (file.size > MAX_FILE_BYTES) { setFileError('Choose an image or PDF up to 5 MB.'); return }
-    const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf']
-    if (!allowedTypes.includes(file.type)) { setFileError('ROVA accepts JPG, PNG, PDF, CSV, and Excel (.xlsx) files.'); return }
+    setFileBusy(true)
     try {
-      const data = await readFileAsDataUrl(file)
-      setAttachment({ name: file.name, type: file.type, data })
-    } catch (readError) { setFileError(readError.message) }
+      const sheetFiles = selectedFiles.filter(file => ['csv', 'xlsx'].includes(String(file.name || '').split('.').pop().toLowerCase()))
+      if (sheetFiles.length) {
+        if (selectedFiles.length !== 1 || attachments.length) {
+          setFileError('Upload one CSV/Excel order sheet on its own.')
+          return
+        }
+        const file = sheetFiles[0]
+        const items = await readMedicineOrderSheet(file)
+        setAttachments([{ name: file.name, type: ORDER_SHEET_TYPE, items }])
+        return
+      }
+
+      const nextFiles = [...attachments, ...selectedFiles]
+      if (nextFiles.length > MAX_ROVA_ATTACHMENTS) {
+        setFileError(`Attach up to ${MAX_ROVA_ATTACHMENTS} images at a time.`)
+        return
+      }
+      const pdfFiles = nextFiles.filter(file => file.type === 'application/pdf')
+      const imageFiles = nextFiles.filter(file => ['image/jpeg', 'image/png'].includes(file.type))
+      if (pdfFiles.length > 1 || (pdfFiles.length && nextFiles.length > 1)) {
+        setFileError('Upload one order-list PDF on its own, or up to five images.')
+        return
+      }
+      if (imageFiles.length !== nextFiles.length && !pdfFiles.length) {
+        setFileError('ROVA accepts JPG, PNG, or PDF files for order review.')
+        return
+      }
+      if (imageFiles.length > MAX_ROVA_ATTACHMENTS) {
+        setFileError(`Attach up to ${MAX_ROVA_ATTACHMENTS} images at a time.`)
+        return
+      }
+      if (selectedFiles.some(file => file.size > MAX_FILE_BYTES)) {
+        setFileError('Each image or PDF must be 5 MB or smaller.')
+        return
+      }
+      const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf']
+      if (selectedFiles.some(file => !allowedTypes.includes(file.type))) {
+        setFileError('ROVA accepts JPG, PNG, and PDF files for order review.')
+        return
+      }
+      const loadedFiles = await Promise.all(selectedFiles.map(async file => ({
+        name: file.name,
+        type: file.type,
+        data: await readFileAsDataUrl(file)
+      })))
+      setAttachments(current => [...current, ...loadedFiles])
+    } catch (readError) {
+      setFileError(readError.message || 'Could not read the selected file.')
+    } finally {
+      setFileBusy(false)
+    }
   }
 
   const sendMessage = async (event, presetText, options = {}) => {
     event?.preventDefault()
-    if (busy || listening || (!draft.trim() && !attachment && !presetText && !options.messageId)) return
+    if (busy || fileBusy || listening || (!draft.trim() && !attachments.length && !presetText && !options.messageId)) return
     stopSpeaking()
     setVoiceError('')
     const targetId = options.messageId || editingMessageId
     const targetIndex = targetId ? messages.findIndex(message => message.id === targetId && message.role === 'user') : -1
     const targetMessage = targetIndex >= 0 ? messages[targetIndex] : null
-    const fileToSend = options.attachment !== undefined ? options.attachment : attachment
-    const text = String(presetText ?? draft).trim() || (fileToSend?.type === ORDER_SHEET_TYPE ? 'Please prepare an order from this spreadsheet: ' + fileToSend.name : fileToSend ? 'Please analyze this file: ' + fileToSend.name : targetMessage?.text || '')
-    if (!text && !fileToSend) return
+    const filesToSend = options.attachments !== undefined ? options.attachments : attachments
+    const text = String(presetText ?? draft).trim() || (filesToSend[0]?.type === ORDER_SHEET_TYPE
+      ? 'Please prepare an order from this spreadsheet: ' + filesToSend[0].name
+      : filesToSend.length
+        ? 'Please review the attached order image(s) or PDF. If they contain a medicine list, read each clearly visible medicine name and quantity and prepare a draft only for clear items. Ask me to confirm anything unclear. Do not submit the order.'
+        : targetMessage?.text || '')
+    if (!text && !filesToSend.length) return
     const originalMessages = messages
     const baseMessages = targetMessage ? messages.slice(0, targetIndex) : messages
     const history = baseMessages.filter(message => message.id !== 'welcome').slice(-10).map(message => ({ role: message.role, content: message.text }))
-    const userMessage = { id: targetMessage?.id || crypto.randomUUID(), role: 'user', text, ...(fileToSend ? { fileName: fileToSend.name, attachment: fileToSend } : {}) }
+    const userMessage = {
+      id: targetMessage?.id || crypto.randomUUID(),
+      role: 'user',
+      text,
+      ...(filesToSend.length ? { fileNames: filesToSend.map(file => file.name), attachments: filesToSend } : {})
+    }
     setDraft('')
     setError('')
     setEditingMessageId('')
-    setAttachment(null)
+    setAttachments([])
     setMessages([...baseMessages, userMessage])
-    if (fileToSend?.type === ORDER_SHEET_TYPE) {
-      const itemCount = fileToSend.items.length
+    if (filesToSend[0]?.type === ORDER_SHEET_TYPE) {
+      const itemCount = filesToSend[0].items.length
       const assistantMessage = {
         id: crypto.randomUUID(), role: 'assistant',
-        text: getRovaCopy(language).spreadsheet(itemCount, fileToSend.name),
-        action: { type: 'place_order', source: 'spreadsheet', items: fileToSend.items }
+        text: getRovaCopy(language).spreadsheet(itemCount, filesToSend[0].name),
+        action: { type: 'place_order', source: 'spreadsheet', items: filesToSend[0].items }
       }
       setMessages(previous => [...previous, assistantMessage])
       if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
@@ -659,7 +709,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         method: 'POST',
 headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.token },
         signal: request.controller.signal,
-        body: JSON.stringify({ message: text, history, file: fileToSend, language, responsePreferences })
+        body: JSON.stringify({ message: text, history, files: filesToSend, language, responsePreferences })
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
@@ -691,7 +741,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         if (!request.discardOnAbort) {
           setMessages(originalMessages)
           setDraft(current => current || text)
-          if (fileToSend) setAttachment(current => current || fileToSend)
+          if (filesToSend.length) setAttachments(current => current.length ? current : filesToSend)
           setEditingMessageId(targetMessage?.id || '')
         }
       } else {
@@ -711,7 +761,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
               : getRovaCopy(language).unavailable
         }])
         setDraft(current => current || text)
-        if (fileToSend) setAttachment(current => current || fileToSend)
+        if (filesToSend.length) setAttachments(current => current.length ? current : filesToSend)
         setEditingMessageId(targetMessage?.id || '')
         setError(sendError.code === 'provider_quota' || sendError.status === 429 ? '' : sendError.message)
       }
@@ -734,7 +784,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
     if (busy || actionBusy) return
     setEditingMessageId(message.id)
     setDraft(message.text)
-    setAttachment(message.attachment || null)
+    setAttachments(message.attachments || [])
     setError('')
     inputRef.current?.focus()
   }
@@ -742,7 +792,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
   const cancelEdit = () => {
     setEditingMessageId('')
     setDraft('')
-    setAttachment(null)
+    setAttachments([])
   }
 
   const clearChat = () => {
@@ -758,7 +808,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
     const initialMessage = { id: 'welcome', role: 'assistant', text: welcomeText(name, language) }
     setMessages([initialMessage])
     setDraft('')
-    setAttachment(null)
+    setAttachments([])
     setEditingMessageId('')
     setBusy(false)
     setGenerating(false)
@@ -882,13 +932,13 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
   return <div className="rova-widget">
     {open && <section className="rova-panel" aria-label="ROVA client assistant" aria-live="polite">
       <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} disabled={listening || busy} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><button type="button" className={`rova-voice-toggle${autoSpeak ? ' is-active' : ''}`} onClick={toggleAutoSpeak} disabled={!speechSupported} aria-label={autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff} title={speechSupported ? (autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff) : getRovaCopy(language).speechUnsupported} aria-pressed={autoSpeak}>{autoSpeak ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-clear-chat" onClick={clearChat} disabled={Boolean(actionBusy)} aria-label="Delete chat" title="Delete chat"><Trash2 size={15}/></button><button type="button" className="rova-close" onClick={() => { stopListening(); stopSpeaking(); setOpen(false) }} aria-label="Close ROVA"><X size={18}/></button></div></header>
-      <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached image or PDF content are sent to ROVA’s AI service for analysis. Its AI service provider may retain inference data for up to 30 days for reliability and abuse monitoring. Voice input uses your browser’s speech-recognition service; its provider may process audio. ROVA receives the resulting transcript.</div>
+      <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached images or PDF content are sent to ROVA’s AI service for analysis. Its AI service provider may retain inference data for up to 30 days for reliability and abuse monitoring. Voice input uses your browser’s speech-recognition service; its provider may process audio. ROVA receives the resulting transcript.</div>
       <div className="rova-messages" ref={listRef} aria-live="polite">
         {messages.map(message => <article className={'rova-message ' + message.role} key={message.id}>
           {message.role === 'assistant' && <RovaMark small/>}
           <div className={'rova-message-stack ' + (message.role === 'user' ? 'is-user' : '')}>
-            <div className="rova-message-content"><p>{message.text}</p>{message.fileName && <small className="rova-file-chip"><Paperclip size={11}/> {message.fileName}</small>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
-            {message.role === 'user' && message.id !== 'welcome' && !busy && !actionBusy && <div className="rova-message-actions"><button type="button" onClick={() => editMessage(message)} aria-label="Edit message" title="Edit message"><Pencil size={12}/> Edit</button><button type="button" onClick={event => sendMessage(event, message.text, { messageId: message.id, attachment: message.attachment || null })} aria-label="Retry message" title="Retry message"><RotateCcw size={12}/> Retry</button></div>}
+            <div className="rova-message-content"><p>{message.text}</p>{(message.fileNames || (message.fileName ? [message.fileName] : [])).map((fileName, index) => <small className="rova-file-chip" key={`${fileName}-${index}`}><Paperclip size={11}/> {fileName}</small>)}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
+            {message.role === 'user' && message.id !== 'welcome' && !busy && !actionBusy && <div className="rova-message-actions"><button type="button" onClick={() => editMessage(message)} aria-label="Edit message" title="Edit message"><Pencil size={12}/> Edit</button><button type="button" onClick={event => sendMessage(event, message.text, { messageId: message.id, attachments: message.attachments || [] })} aria-label="Retry message" title="Retry message"><RotateCcw size={12}/> Retry</button></div>}
           </div>
         </article>)}
         {busy && <div className="rova-typing" role="status"><RovaMark small/><span><i/><i/><i/></span><small>{getRovaCopy(getGreetingLanguage(language)).processing}</small></div>}
@@ -902,8 +952,9 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
       {voiceError && <p className="rova-error" role="alert">{voiceError}</p>}
       <form className="rova-composer" onSubmit={sendMessage}>
         {editingMessageId && <div className="rova-editing-banner"><span>Editing your message. Sending will replace it and rerun ROVA.</span><button type="button" onClick={cancelEdit} aria-label="Cancel edit">Cancel</button></div>}
-        {attachment && <div className="rova-attachment-preview"><span>📎 {attachment.name}</span><button type="button" aria-label="Remove attachment" onClick={() => setAttachment(null)}><X size={13}/></button></div>}
-        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} disabled={busy} placeholder={listening ? getRovaCopy(language).listening : 'Ask ROVA anything…'} aria-label="Message ROVA"/><button type="button" className={`rova-mic${listening ? ' is-listening' : ''}`} disabled={busy} onClick={listening ? stopListening : startListening} aria-label={listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart} title={voiceInputSupported ? (listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart) : getRovaCopy(language).micUnsupported} aria-pressed={listening}>{listening ? <Square size={15}/> : <Mic size={17}/>}</button>{generating ? <button type="button" className="rova-stop" onClick={stopGeneration} aria-label="Stop ROVA response" title="Stop response"><Square size={13}/> Stop</button> : <button className="rova-send" type="submit" disabled={busy || listening || (!draft.trim() && !attachment)} aria-label="Send message"><Send size={16}/></button>}</div>
+        {fileBusy && <small className="rova-upload-status" role="status">Reading selected files…</small>}
+        {attachments.length > 0 && <div className="rova-attachments-preview">{attachments.map((file, index) => <div className="rova-attachment-preview" key={`${file.name}-${index}`}><span>📎 {file.name}</span><button type="button" aria-label={`Remove ${file.name}`} onClick={() => setAttachments(current => current.filter((_, fileIndex) => fileIndex !== index))}><X size={13}/></button></div>)}</div>}
+        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden onChange={event => { chooseFiles(event.currentTarget.files); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach up to five order images or one PDF, CSV, or Excel sheet" title="Attach up to five JPG/PNG images, or one PDF, CSV, or Excel order sheet" disabled={busy || fileBusy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} disabled={busy} placeholder={listening ? getRovaCopy(language).listening : 'Ask ROVA anything…'} aria-label="Message ROVA"/><button type="button" className={`rova-mic${listening ? ' is-listening' : ''}`} disabled={busy} onClick={listening ? stopListening : startListening} aria-label={listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart} title={voiceInputSupported ? (listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart) : getRovaCopy(language).micUnsupported} aria-pressed={listening}>{listening ? <Square size={15}/> : <Mic size={17}/>}</button>{generating ? <button type="button" className="rova-stop" onClick={stopGeneration} aria-label="Stop ROVA response" title="Stop response"><Square size={13}/> Stop</button> : <button className="rova-send" type="submit" disabled={busy || fileBusy || listening || (!draft.trim() && !attachments.length)} aria-label="Send message"><Send size={16}/></button>}</div>
       </form>
       <small className="rova-footer-note">AI can make mistakes. ROVA does not give medical advice or approve orders.</small>
     </section>}
