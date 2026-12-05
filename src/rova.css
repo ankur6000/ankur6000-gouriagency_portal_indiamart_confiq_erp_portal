@@ -103,7 +103,7 @@
 @keyframes rova-typing-dot{to{transform:translateY(-3px);opacity:.48}}
 @keyframes rova-spin{to{transform:rotate(360deg)}}
 @keyframes rova-mic-pulse{50%{box-shadow:0 0 0 6px rgba(170,68,57,.08)}}
-@media(max-width:640px){.rova-widget{right:13px;bottom:13px}.rova-panel{width:min(410px,calc(100vw - 26px));height:min(670px,calc(100dvh - 26px))}.rova-launcher{min-height:54px}}
+@media(max-width:640px){.rova-widget{right:13px;bottom:13px}.rova-panel{width:min(410px,calc(100vw - 26px));height:min(670px,calc(100dvh - 26px))}.rova-launcher{min-height:48px;gap:8px;padding:6px 12px 6px 7px}.rova-launcher .rova-mark{box-sizing:border-box;width:34px;height:34px;min-width:34px;max-width:34px;flex:0 0 34px;aspect-ratio:1}.rova-launcher .rova-mark:before{inset:-3px;filter:blur(5px)}.rova-launcher .rova-mark-face{font-size:17px}.rova-launcher-spark{width:18px;height:18px;flex:0 0 18px}}
 @media(prefers-reduced-motion:reduce){.rova-mark,.rova-mark:before,.rova-mark-wave,.rova-panel,.rova-message,.rova-typing>span i,.rova-send-spinner,.rova-mic.is-listening{animation:none!important;transition:none!important}.rova-launcher:hover,.rova-action-button:hover:not(:disabled){transform:none}}
 
 @media(max-width:640px){.rova-panel .rova-mark.is-small{flex:0 0 24px;width:24px;height:24px;box-shadow:0 0 0 1px white,0 0 6px rgba(121,208,155,.4),0 0 10px rgba(130,158,255,.2)}.rova-panel .rova-mark.is-small:before{inset:-2px;filter:blur(3px)}.rova-panel .rova-mark.is-small .rova-mark-face{font-size:12px}.rova-header-brand,.rova-header-tools{gap:7px}.rova-message,.rova-typing{gap:6px}}
