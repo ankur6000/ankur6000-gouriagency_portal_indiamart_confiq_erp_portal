@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Mic, Paperclip, Send, Sparkles, Square, Volume2, VolumeX, X } from './icons.jsx'
+import { ArrowUpRight, Mic, Paperclip, Pencil, RotateCcw, Send, Sparkles, Square, Trash2, Volume2, VolumeX, X } from './icons.jsx'
 import { readMedicineOrderSheet, readPronunciationGlossary } from './orderSheet.js'
 import './rova.css'
 
@@ -317,6 +317,8 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const [draft, setDraft] = useState('')
   const [attachment, setAttachment] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [editingMessageId, setEditingMessageId] = useState('')
   const [actionBusy, setActionBusy] = useState('')
   const [error, setError] = useState('')
   const [fileError, setFileError] = useState('')
@@ -328,10 +330,21 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const greetingSpokenRef = useRef(false)
   const recognitionRef = useRef(null)
   const recognitionBaseDraftRef = useRef('')
+  const activeRequestRef = useRef(null)
 
   useEffect(() => {
+    const request = activeRequestRef.current
+    if (request) {
+      request.discardOnAbort = true
+      activeRequestRef.current = null
+      request.controller.abort()
+    }
     setMessages([{ id: 'welcome', role: 'assistant', text: welcomeText(name, language) }])
+    setDraft('')
     setAttachment(null)
+    setEditingMessageId('')
+    setBusy(false)
+    setGenerating(false)
     greetingSpokenRef.current = false
   }, [user?.token])
 
@@ -601,18 +614,26 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     } catch (readError) { setFileError(readError.message) }
   }
 
-  const sendMessage = async (event, presetText) => {
+  const sendMessage = async (event, presetText, options = {}) => {
     event?.preventDefault()
-    if (busy || listening || (!draft.trim() && !attachment && !presetText)) return
+    if (busy || listening || (!draft.trim() && !attachment && !presetText && !options.messageId)) return
     stopSpeaking()
     setVoiceError('')
-    const text = String(presetText || draft).trim() || (attachment?.type === ORDER_SHEET_TYPE ? `Please prepare an order from this spreadsheet: ${attachment.name}` : attachment ? `Please analyze this file: ${attachment.name}` : '')
-    const userMessage = { id: crypto.randomUUID(), role: 'user', text, ...(attachment ? { fileName: attachment.name } : {}) }
-    const history = messages.filter(message => message.id !== 'welcome').slice(-10).map(message => ({ role: message.role, content: message.text }))
+    const targetId = options.messageId || editingMessageId
+    const targetIndex = targetId ? messages.findIndex(message => message.id === targetId && message.role === 'user') : -1
+    const targetMessage = targetIndex >= 0 ? messages[targetIndex] : null
+    const fileToSend = options.attachment !== undefined ? options.attachment : attachment
+    const text = String(presetText ?? draft).trim() || (fileToSend?.type === ORDER_SHEET_TYPE ? 'Please prepare an order from this spreadsheet: ' + fileToSend.name : fileToSend ? 'Please analyze this file: ' + fileToSend.name : targetMessage?.text || '')
+    if (!text && !fileToSend) return
+    const originalMessages = messages
+    const baseMessages = targetMessage ? messages.slice(0, targetIndex) : messages
+    const history = baseMessages.filter(message => message.id !== 'welcome').slice(-10).map(message => ({ role: message.role, content: message.text }))
+    const userMessage = { id: targetMessage?.id || crypto.randomUUID(), role: 'user', text, ...(fileToSend ? { fileName: fileToSend.name, attachment: fileToSend } : {}) }
     setDraft('')
     setError('')
-    const fileToSend = attachment
+    setEditingMessageId('')
     setAttachment(null)
+    setMessages([...baseMessages, userMessage])
     if (fileToSend?.type === ORDER_SHEET_TYPE) {
       const itemCount = fileToSend.items.length
       const assistantMessage = {
@@ -620,28 +641,33 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         text: getRovaCopy(language).spreadsheet(itemCount, fileToSend.name),
         action: { type: 'place_order', source: 'spreadsheet', items: fileToSend.items }
       }
-      setMessages(previous => [...previous,
-        userMessage,
-        assistantMessage
-      ])
+      setMessages(previous => [...previous, assistantMessage])
       if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       return
     }
-    setMessages(previous => [...previous, userMessage])
     setBusy(true)
+    setGenerating(true)
+    const request = { controller: new AbortController(), discardOnAbort: false }
+    activeRequestRef.current = request
     try {
-      const response = await fetch(`${API}/client/rova/chat`, {
+      const response = await fetch(API + '/client/rova/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
+headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.token },
+        signal: request.controller.signal,
         body: JSON.stringify({ message: text, history, file: fileToSend, language, responsePreferences })
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        const requestError = new Error(data.error || `ROVA request failed (HTTP ${response.status}). Please check the server logs and try again.`)
+        const requestError = new Error(data.error || 'ROVA request failed (HTTP ' + response.status + '). Please check the server logs and try again.')
         requestError.status = response.status
         requestError.retryAfterSeconds = Number(data.retryAfterSeconds) || 5
         requestError.code = typeof data.code === 'string' ? data.code : ''
         throw requestError
+      }
+      if (activeRequestRef.current === request) {
+        activeRequestRef.current = null
+        setGenerating(false)
+        setBusy(false)
       }
       const action = data.action && typeof data.action === 'object' ? data.action : { type: 'none' }
       const immediateProfileFields = ['shopName', 'businessType', 'ownerName', 'partnerOne', 'partnerTwo', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber', 'drugLicenseExpiresAt']
@@ -656,22 +682,83 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
         if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       }
     } catch (sendError) {
-      setMessages(previous => previous.filter(message => message.id !== userMessage.id))
-      setDraft(current => current || text)
-      if (fileToSend) setAttachment(current => current || fileToSend)
-      const assistantMessage = {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        text: sendError.code === 'provider_quota'
-          ? getRovaCopy(language).providerQuota
-          : sendError.status === 429
-            ? getRovaCopy(language).rateLimited(sendError.retryAfterSeconds)
-            : getRovaCopy(language).unavailable
+      if (sendError.name === 'AbortError') {
+        if (!request.discardOnAbort) {
+          setMessages(originalMessages)
+          setDraft(current => current || text)
+          if (fileToSend) setAttachment(current => current || fileToSend)
+          setEditingMessageId(targetMessage?.id || '')
+        }
+      } else {
+        setMessages(targetMessage ? [...originalMessages, {
+          id: crypto.randomUUID(), role: 'assistant',
+          text: sendError.code === 'provider_quota'
+            ? getRovaCopy(language).providerQuota
+            : sendError.status === 429
+              ? getRovaCopy(language).rateLimited(sendError.retryAfterSeconds)
+              : getRovaCopy(language).unavailable
+        }] : [...originalMessages.filter(message => message.id !== userMessage.id), {
+          id: crypto.randomUUID(), role: 'assistant',
+          text: sendError.code === 'provider_quota'
+            ? getRovaCopy(language).providerQuota
+            : sendError.status === 429
+              ? getRovaCopy(language).rateLimited(sendError.retryAfterSeconds)
+              : getRovaCopy(language).unavailable
+        }])
+        setDraft(current => current || text)
+        if (fileToSend) setAttachment(current => current || fileToSend)
+        setEditingMessageId(targetMessage?.id || '')
+        setError(sendError.code === 'provider_quota' || sendError.status === 429 ? '' : sendError.message)
       }
-      setMessages(previous => [...previous, assistantMessage])
-      if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
-      setError(sendError.code === 'provider_quota' || sendError.status === 429 ? '' : sendError.message)
-    } finally { setBusy(false) }
+    } finally {
+      if (activeRequestRef.current === request) {
+        activeRequestRef.current = null
+        setBusy(false)
+        setGenerating(false)
+      }
+    }
+  }
+
+  const stopGeneration = () => {
+    const request = activeRequestRef.current
+    if (!request) return
+    request.controller.abort()
+  }
+
+  const editMessage = message => {
+    if (busy || actionBusy) return
+    setEditingMessageId(message.id)
+    setDraft(message.text)
+    setAttachment(message.attachment || null)
+    setError('')
+    inputRef.current?.focus()
+  }
+
+  const cancelEdit = () => {
+    setEditingMessageId('')
+    setDraft('')
+    setAttachment(null)
+  }
+
+  const clearChat = () => {
+    if (actionBusy || !window.confirm('Delete this chat history? This only clears the messages in this ROVA window.')) return
+    const request = activeRequestRef.current
+    if (request) {
+      request.discardOnAbort = true
+      activeRequestRef.current = null
+      request.controller.abort()
+    }
+    stopListening()
+    stopSpeaking()
+    const initialMessage = { id: 'welcome', role: 'assistant', text: welcomeText(name, language) }
+    setMessages([initialMessage])
+    setDraft('')
+    setAttachment(null)
+    setEditingMessageId('')
+    setBusy(false)
+    setGenerating(false)
+    setError('')
+    setFileError('')
   }
 
   const appendAssistant = text => {
@@ -789,12 +876,15 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
 
   return <div className="rova-widget">
     {open && <section className="rova-panel" aria-label="ROVA client assistant" aria-live="polite">
-      <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} disabled={listening} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><button type="button" className={`rova-voice-toggle${autoSpeak ? ' is-active' : ''}`} onClick={toggleAutoSpeak} disabled={!speechSupported} aria-label={autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff} title={speechSupported ? (autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff) : getRovaCopy(language).speechUnsupported} aria-pressed={autoSpeak}>{autoSpeak ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-close" onClick={() => { stopListening(); stopSpeaking(); setOpen(false) }} aria-label="Close ROVA"><X size={18}/></button></div></header>
+      <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} disabled={listening} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><button type="button" className={`rova-voice-toggle${autoSpeak ? ' is-active' : ''}`} onClick={toggleAutoSpeak} disabled={!speechSupported} aria-label={autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff} title={speechSupported ? (autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff) : getRovaCopy(language).speechUnsupported} aria-pressed={autoSpeak}>{autoSpeak ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-clear-chat" onClick={clearChat} disabled={Boolean(actionBusy)} aria-label="Delete chat" title="Delete chat"><Trash2 size={15}/></button><button type="button" className="rova-close" onClick={() => { stopListening(); stopSpeaking(); setOpen(false) }} aria-label="Close ROVA"><X size={18}/></button></div></header>
       <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached image or PDF content are sent to Groq for analysis. Groq may retain inference data for up to 30 days for reliability and abuse monitoring. Voice input uses your browser’s speech-recognition service; its provider may process audio. ROVA receives the resulting transcript.</div>
       <div className="rova-messages" ref={listRef} aria-live="polite">
-        {messages.map(message => <article className={`rova-message ${message.role}`} key={message.id}>
+        {messages.map(message => <article className={'rova-message ' + message.role} key={message.id}>
           {message.role === 'assistant' && <RovaMark small/>}
-          <div className="rova-message-content"><p>{message.text}</p>{message.fileName && <small className="rova-file-chip">📎 {message.fileName}</small>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={`rova-speech-button${speakingMessageId === message.id ? ' is-speaking' : ''}`} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
+          <div className={'rova-message-stack ' + (message.role === 'user' ? 'is-user' : '')}>
+            <div className="rova-message-content"><p>{message.text}</p>{message.fileName && <small className="rova-file-chip"><Paperclip size={11}/> {message.fileName}</small>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
+            {message.role === 'user' && message.id !== 'welcome' && !busy && !actionBusy && <div className="rova-message-actions"><button type="button" onClick={() => editMessage(message)} aria-label="Edit message" title="Edit message"><Pencil size={12}/> Edit</button><button type="button" onClick={event => sendMessage(event, message.text, { messageId: message.id, attachment: message.attachment || null })} aria-label="Retry message" title="Retry message"><RotateCcw size={12}/> Retry</button></div>}
+          </div>
         </article>)}
         {busy && <div className="rova-typing"><RovaMark small/><span><i/><i/><i/></span><small>ROVA is thinking</small></div>}
       </div>
@@ -806,8 +896,9 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       {listening && <p className="rova-voice-status" role="status">{getRovaCopy(language).listening}</p>}
       {voiceError && <p className="rova-error" role="alert">{voiceError}</p>}
       <form className="rova-composer" onSubmit={sendMessage}>
+        {editingMessageId && <div className="rova-editing-banner"><span>Editing your message. Sending will replace it and rerun ROVA.</span><button type="button" onClick={cancelEdit} aria-label="Cancel edit">Cancel</button></div>}
         {attachment && <div className="rova-attachment-preview"><span>📎 {attachment.name}</span><button type="button" aria-label="Remove attachment" onClick={() => setAttachment(null)}><X size={13}/></button></div>}
-        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} disabled={busy} placeholder={listening ? getRovaCopy(language).listening : 'Ask ROVA anything…'} aria-label="Message ROVA"/><button type="button" className={`rova-mic${listening ? ' is-listening' : ''}`} disabled={busy} onClick={listening ? stopListening : startListening} aria-label={listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart} title={voiceInputSupported ? (listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart) : getRovaCopy(language).micUnsupported} aria-pressed={listening}>{listening ? <Square size={15}/> : <Mic size={17}/>}</button><button className="rova-send" type="submit" disabled={busy || listening || (!draft.trim() && !attachment)} aria-label="Send message">{busy ? <span className="rova-send-spinner"/> : <Send size={16}/>}</button></div>
+        <div className="rova-composer-row"><input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.pdf,.csv,.xlsx,image/jpeg,image/png,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { chooseFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-attach" aria-label="Attach image, PDF, CSV, or Excel order sheet" title="Attach JPG, PNG, PDF, CSV, or Excel (.xlsx)" disabled={busy} onClick={() => fileRef.current?.click()}><Paperclip size={17}/></button><input ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000} disabled={busy} placeholder={listening ? getRovaCopy(language).listening : 'Ask ROVA anything…'} aria-label="Message ROVA"/><button type="button" className={`rova-mic${listening ? ' is-listening' : ''}`} disabled={busy} onClick={listening ? stopListening : startListening} aria-label={listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart} title={voiceInputSupported ? (listening ? getRovaCopy(language).micStop : getRovaCopy(language).micStart) : getRovaCopy(language).micUnsupported} aria-pressed={listening}>{listening ? <Square size={15}/> : <Mic size={17}/>}</button>{generating ? <button type="button" className="rova-stop" onClick={stopGeneration} aria-label="Stop ROVA response" title="Stop response"><Square size={13}/> Stop</button> : <button className="rova-send" type="submit" disabled={busy || listening || (!draft.trim() && !attachment)} aria-label="Send message"><Send size={16}/></button>}</div>
       </form>
       <small className="rova-footer-note">AI can make mistakes. ROVA does not give medical advice or approve orders.</small>
     </section>}
