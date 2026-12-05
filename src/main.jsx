@@ -38,6 +38,9 @@ async function getGoogleClientConfig() {
   if (!googleClientConfigPromise) googleClientConfigPromise = fetch(`${API}/google/client-config`, { cache: 'no-store' }).then(response => readApiJson(response, 'Google sign-in configuration could not be loaded.'))
   return googleClientConfigPromise
 }
+function GoogleBrandMark() {
+  return <svg className="google-brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.05 5.05 0 0 1-2.2 3.31v2.77h3.57c2.09-1.92 3.27-4.75 3.27-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.99 7.28-2.66l-3.57-2.77c-.99.66-2.25 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.84 14.1A6.6 6.6 0 0 1 5.5 12c0-.73.13-1.43.34-2.1V7.06H2.15A11 11 0 0 0 1 12c0 1.78.43 3.46 1.15 4.94l3.69-2.84z"/><path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.85 6.06L5.84 9.9C6.71 7.29 9.14 5.36 12 5.36z"/></svg>
+}
 function GoogleIdentityButton({ text = 'signin_with', disabled = false, onCredential }) {
   const hostRef = useRef(null)
   const onCredentialRef = useRef(onCredential)
@@ -49,7 +52,7 @@ function GoogleIdentityButton({ text = 'signin_with', disabled = false, onCreden
       try {
         const config = await getGoogleClientConfig()
         if (!active) return
-        if (!config.enabled || !config.clientId) { setMessage('Google sign-in is not configured yet. Contact the agency administrator.'); return }
+        if (!config.enabled || !config.clientId) { setMessage('Google sign-in is unavailable. The administrator must add GOOGLE_CLIENT_ID in Render settings.'); return }
         await loadGoogleIdentityScript()
         if (!active || !hostRef.current) return
         hostRef.current.replaceChildren()
@@ -67,6 +70,7 @@ function GoogleIdentityButton({ text = 'signin_with', disabled = false, onCreden
     return () => { active = false; hostRef.current?.replaceChildren() }
   }, [text])
   return <div className={`google-identity-wrap${disabled ? ' is-disabled' : ''}`} aria-disabled={disabled}>
+    {message && <button className="google-identity-fallback" type="button" disabled><GoogleBrandMark/><span>Sign in with Google</span></button>}
     <div className="google-identity-host" ref={hostRef}/>
     {message && <small className="google-identity-message" role="status">{message}</small>}
   </div>
