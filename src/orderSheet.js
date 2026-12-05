@@ -126,22 +126,32 @@ async function parseXlsxRows(file) {
 function toMedicineOrderRows(rows) {
   const nonEmpty = rows.filter(row => row.some(value => String(value ?? '').trim()))
   if (!nonEmpty.length) throw new Error('No medicine rows were found. Add “Medicine name” and “Quantity” columns to the sheet.')
-  const normalizeHeading = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
-  const names = new Set(['medicinename', 'medicine', 'productname', 'product', 'itemname', 'item', 'drugname'])
-  const quantities = new Set(['quantity', 'qty', 'quantitypcs', 'quantityboxes', 'quantityboxespcs', 'pcs', 'boxes'])
-  const header = nonEmpty[0].map(normalizeHeading)
+  const normalizeHeading = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  const names = new Set([
+    'medicinename', 'medicine', 'productname', 'product', 'itemname', 'item', 'drugname',
+    'दवाकानाम', 'दवाईकानाम', 'औषधिकानाम', 'मेडिसिनकानाम', 'ওষুধেরনাম', 'ঔষধেরনাম', 'মেডিসিনেরনাম', 'পণ্যেরনাম'
+  ].map(normalizeHeading))
+  const quantities = new Set([
+    'quantity', 'qty', 'quantitypcs', 'quantityboxes', 'quantityboxespcs', 'pcs', 'boxes',
+    'मात्रा', 'परिमाण', 'संख्या', 'क्वांटिटी', 'পরিমাণ', 'সংখ্যা', 'কোয়ান্টিটি'
+  ].map(normalizeHeading))
+  const headerRowIndex = nonEmpty.slice(0, 5).findIndex(row => {
+    const headings = row.map(normalizeHeading)
+    return headings.some(value => names.has(value)) && headings.some(value => quantities.has(value))
+  })
+  const header = headerRowIndex >= 0 ? nonEmpty[headerRowIndex].map(normalizeHeading) : nonEmpty[0].map(normalizeHeading)
   const nameColumn = header.findIndex(value => names.has(value))
   const quantityColumn = header.findIndex(value => quantities.has(value))
-  const hasHeader = nameColumn >= 0 && quantityColumn >= 0
-  const dataRows = hasHeader ? nonEmpty.slice(1) : nonEmpty
+  const hasHeader = headerRowIndex >= 0 && nameColumn >= 0 && quantityColumn >= 0
+  const dataRows = hasHeader ? nonEmpty.slice(headerRowIndex + 1) : nonEmpty
   const nameIndex = hasHeader ? nameColumn : 0
   const quantityIndex = hasHeader ? quantityColumn : 1
   const items = dataRows.map(row => ({ name: String(row[nameIndex] ?? '').trim(), quantity: String(row[quantityIndex] ?? '').trim() }))
     .filter(item => item.name || item.quantity)
   if (!items.length) throw new Error('No medicine entries were found beneath the column headings.')
   if (items.length > 100) throw new Error('A single order can contain up to 100 medicine rows. Split this sheet into smaller orders.')
-  const incomplete = items.findIndex(item => !item.name || !item.quantity || !/^[A-Za-z0-9][A-Za-z0-9 ./-]{0,59}$/.test(item.quantity))
-  if (incomplete >= 0) throw new Error(`Check spreadsheet row ${incomplete + (hasHeader ? 2 : 1)}: enter a medicine name and a quantity of up to 60 letters, numbers, spaces, dots, slashes, or hyphens.`)
+  const incomplete = items.findIndex(item => !item.name || !item.quantity || !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} ./-]{0,59}$/u.test(item.quantity))
+  if (incomplete >= 0) throw new Error(`Check spreadsheet row ${incomplete + (hasHeader ? headerRowIndex + 2 : 1)}: enter a medicine name and a quantity of up to 60 letters, numbers, spaces, dots, slashes, or hyphens.`)
   return items
 }
 

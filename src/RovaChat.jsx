@@ -670,7 +670,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     const text = String(presetText ?? draft).trim() || (filesToSend[0]?.type === ORDER_SHEET_TYPE
       ? 'Please prepare an order from this spreadsheet: ' + filesToSend[0].name
       : filesToSend.length
-        ? 'Please review the attached order image(s) or PDF. If they contain a medicine list, read each clearly visible medicine name and quantity and prepare a draft only for clear items. Ask me to confirm anything unclear. Do not submit the order.'
+        ? 'Read the attached order image(s) or PDF and prepare a reviewable order draft with every clearly readable medicine name and quantity. Do not guess missing details; ask me about unclear rows. Do not submit the order.'
         : targetMessage?.text || '')
     if (!text && !filesToSend.length) return
     const originalMessages = messages
