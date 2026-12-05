@@ -50,6 +50,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'Help me review my outstanding order balances and open Pay dues so I can choose Pay all bills or Pay one bill, select an available payment method, review charges, and confirm checkout myself. Show recorded balances first; do not claim a payment has been made.',
     fallback: 'I am here to help. Could you tell me a little more?',
     unavailable: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.',
+    sessionExpired: 'Your client session has expired. Sign in again to continue; your message is saved in the box.',
     providerQuota: 'ROVA has temporarily reached its AI service usage limit. Your message is back in the box. Please contact the agency administrator.',
     rateLimited: seconds => `ROVA is temporarily busy. Your message is back in the composer. Wait about ${seconds} seconds, then send it again.`,
     actionFailed: 'I couldn’t complete that request. Please review the error details and try again.',
@@ -105,6 +106,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'मेरे बकाया ऑर्डर बिल जाँचकर Pay dues खोलें, जहाँ मैं सभी बिल या एक बिल चुनकर भुगतान का तरीका चुनूँगा और चेकआउट स्वयं पुष्टि करूँगा। पहले दर्ज बकाया बताएं; भुगतान हो जाने का दावा न करें।',
     fallback: 'मैं सहायता के लिए यहाँ हूँ। क्या आप थोड़ा और बता सकते हैं?',
     unavailable: 'अभी सहायक सेवा से संपर्क नहीं हो पाया। आपका अकाउंट और ऑर्डर डेटा सुरक्षित है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
+    sessionExpired: 'आपका क्लाइंट सत्र समाप्त हो गया है। जारी रखने के लिए फिर से साइन इन करें; आपका संदेश बॉक्स में सुरक्षित है।',
     providerQuota: 'ROVA की AI सेवा उपयोग सीमा अस्थायी रूप से पूरी हो गई है। आपका संदेश लिखने के बॉक्स में सुरक्षित रखा है। कृपया एजेंसी व्यवस्थापक से संपर्क करें।',
     rateLimited: seconds => `ROVA अभी व्यस्त है। आपका संदेश लिखने के बॉक्स में वापस रखा गया है। लगभग ${seconds} सेकंड प्रतीक्षा करके फिर भेजें।`,
     actionFailed: 'मैं यह अनुरोध पूरा नहीं कर पाया। कृपया त्रुटि विवरण देखें और फिर कोशिश करें।',
@@ -160,6 +162,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'আমার বকেয়া অর্ডারের হিসাব দেখে Pay dues খুলুন, যেখানে আমি সব বিল বা একটি বিল বেছে পেমেন্ট পদ্ধতি নির্বাচন করে নিজে চেকআউট নিশ্চিত করব। আগে নথিভুক্ত বকেয়া দেখান; পেমেন্ট হয়ে গেছে বলবেন না।',
     fallback: 'আমি সাহায্য করতে প্রস্তুত। আপনি কি আরেকটু বিস্তারিত বলবেন?',
     unavailable: 'এই মুহূর্তে সহায়ক পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। আপনার অ্যাকাউন্ট ও অর্ডারের তথ্য অপরিবর্তিত আছে। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।',
+    sessionExpired: 'আপনার ক্লায়েন্ট সেশনের মেয়াদ শেষ হয়েছে। চালিয়ে যেতে আবার সাইন ইন করুন; আপনার বার্তাটি লেখার ঘরে সংরক্ষিত আছে।',
     providerQuota: 'ROVA-র AI পরিষেবার ব্যবহারের সীমা সাময়িকভাবে শেষ হয়েছে। আপনার বার্তাটি লেখার ঘরে রাখা হয়েছে। অনুগ্রহ করে এজেন্সি প্রশাসকের সঙ্গে যোগাযোগ করুন।',
     rateLimited: seconds => `ROVA এখন ব্যস্ত। আপনার বার্তাটি লেখার ঘরে ফিরিয়ে রাখা হয়েছে। প্রায় ${seconds} সেকেন্ড অপেক্ষা করে আবার পাঠান।`,
     actionFailed: 'অনুরোধটি সম্পন্ন করতে পারিনি। অনুগ্রহ করে ত্রুটির বিবরণ দেখে আবার চেষ্টা করুন।',
@@ -692,9 +695,10 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       const assistantMessage = {
         id: crypto.randomUUID(), role: 'assistant',
         text: getRovaCopy(language).spreadsheet(itemCount, filesToSend[0].name),
-        action: { type: 'place_order', source: 'spreadsheet', items: filesToSend[0].items }
       }
       setMessages(previous => [...previous, assistantMessage])
+      onPlaceOrderDraft(filesToSend[0].items)
+      onNavigate('orders')
       if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       return
     }
@@ -729,9 +733,15 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
       const hasProfileChanges = action.type === 'update_profile' && immediateProfileFields.some(field => typeof action.profileUpdates?.[field] === 'string' && action.profileUpdates[field].trim())
       const hasAddressChange = action.type === 'update_address' && typeof action.address === 'string' && action.address.trim()
       const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: data.reply || getRovaCopy(language).fallback, action, successReply: typeof data.successReply === 'string' ? data.successReply : '' }
+      const hasOrderDraft = action.type === 'place_order' && Array.isArray(action.items) && action.items.some(item => String(item?.name || '').trim() && String(item?.quantity || '').trim())
       if (hasProfileChanges || hasAddressChange) {
         setMessages(previous => [...previous, { ...assistantMessage, action: null }])
         await handleAction(assistantMessage, action, data.successReply)
+      } else if (hasOrderDraft) {
+        setMessages(previous => [...previous, { ...assistantMessage, action: null }])
+        onPlaceOrderDraft(action.items, assistantMessage.text)
+        onNavigate('orders')
+        if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       } else {
         setMessages(previous => [...previous, assistantMessage])
         if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
@@ -745,25 +755,24 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
           setEditingMessageId(targetMessage?.id || '')
         }
       } else {
+        const responseText = sendError.code === 'provider_quota'
+          ? getRovaCopy(language).providerQuota
+          : sendError.status === 401
+            ? getRovaCopy(language).sessionExpired
+            : sendError.status === 429
+              ? getRovaCopy(language).rateLimited(sendError.retryAfterSeconds)
+              : getRovaCopy(language).unavailable
         setMessages(targetMessage ? [...originalMessages, {
           id: crypto.randomUUID(), role: 'assistant',
-          text: sendError.code === 'provider_quota'
-            ? getRovaCopy(language).providerQuota
-            : sendError.status === 429
-              ? getRovaCopy(language).rateLimited(sendError.retryAfterSeconds)
-              : getRovaCopy(language).unavailable
+          text: responseText
         }] : [...originalMessages.filter(message => message.id !== userMessage.id), {
           id: crypto.randomUUID(), role: 'assistant',
-          text: sendError.code === 'provider_quota'
-            ? getRovaCopy(language).providerQuota
-            : sendError.status === 429
-              ? getRovaCopy(language).rateLimited(sendError.retryAfterSeconds)
-              : getRovaCopy(language).unavailable
+          text: responseText
         }])
         setDraft(current => current || text)
         if (filesToSend.length) setAttachments(current => current.length ? current : filesToSend)
         setEditingMessageId(targetMessage?.id || '')
-        setError(sendError.code === 'provider_quota' || sendError.status === 429 ? '' : sendError.message)
+        setError(sendError.code === 'provider_quota' || sendError.status === 429 || sendError.status === 401 ? '' : sendError.message)
       }
     } finally {
       if (activeRequestRef.current === request) {
