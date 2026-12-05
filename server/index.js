@@ -3164,7 +3164,7 @@ const server = http.createServer(async (req, res) => {
     const profileId = requestToken ? clientSessions.get(requestToken) : null
     const profile = profileId ? [...profilesByGst.values()].find(item => item.id === profileId) : null
     if (!profile) return json(res, 401, { error: 'Sign in to your client workspace to use ROVA.' })
-    if (!GROQ_API_KEY) return json(res, 503, { error: 'ROVA is not configured yet. The administrator needs to add GROQ_API_KEY in the server environment.' })
+    if (!GROQ_API_KEY) return json(res, 503, { error: 'ROVA’s AI service is not configured yet. Please contact the agency administrator.' })
     const body = await readJson(req, res)
     if (!body) return
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 4000) : ''
@@ -3380,16 +3380,13 @@ const server = http.createServer(async (req, res) => {
           .replace(/(?:gsk_[A-Za-z0-9_-]{8,}|Bearer\s+\S+)/gi, '[redacted]')
           .slice(0, 300)
         console.warn('ROVA Groq request rejected:', groqResponse.status, diagnostic || 'provider returned no error details')
-        let clientError = diagnostic ? `Groq rejected the ROVA request: ${diagnostic}` : `Groq rejected the ROVA request (HTTP ${groqResponse.status}).`
-        if (groqResponse.status === 401) clientError = 'Groq rejected GROQ_API_KEY. Check that the Render value is a valid Groq API key, then redeploy.'
-        else if (groqResponse.status === 403) clientError = 'Groq denied this request. Check API key access and the Groq account status.'
-        else if (groqResponse.status === 404) clientError = `Groq could not find the configured model. Set GROQ_MODEL to qwen/qwen3.8-27b. ${diagnostic}`.trim()
-        else if (groqResponse.status === 402) return json(res, 503, { error: 'ROVA reached the Groq account usage limit. Your message is safe and back in the composer. Restore Groq usage or add a funded fallback key in Render.', code: 'provider_quota' })
+        const clientError = 'ROVA could not get a response from its AI service. Please try again later or contact the agency administrator.'
+        if (groqResponse.status === 402) return json(res, 503, { error: 'ROVA reached its AI service usage limit. Your message is safe and back in the composer. Please contact the agency administrator.', code: 'provider_quota' })
         else if (groqResponse.status === 429) {
           const providerErrorText = [providerError.type, providerError.code, providerError.message].filter(value => typeof value === 'string').join(' ').toLowerCase()
           const quotaExhausted = /(insufficient[_ -]?quota|quota.{0,30}(exceed|reach)|usage.{0,30}limit|billing|credits?.{0,30}(exhaust|deplet)|daily.{0,30}limit|monthly.{0,30}limit|spend.{0,30}limit)/i.test(providerErrorText)
           if (quotaExhausted) {
-            return json(res, 503, { error: 'ROVA reached the Groq account or model usage limit. Your message is safe and back in the composer. ROVA tried its alternate model; if the limit remains, restore Groq usage or add a funded fallback key in Render.', code: 'provider_quota' })
+            return json(res, 503, { error: 'ROVA reached its AI service usage limit. Your message is safe and back in the composer. Please contact the agency administrator.', code: 'provider_quota' })
           }
           const retryDelayMs = groqRetryDelayMs(groqResponse.headers.get('retry-after'), 2)
           const retryAfterSeconds = retryDelayMs === null ? 5 : Math.max(1, Math.ceil(retryDelayMs / 1000))
@@ -3421,7 +3418,11 @@ const server = http.createServer(async (req, res) => {
           name: String(item?.name || '').trim().slice(0, 120), quantity: String(item?.quantity || '').trim().slice(0, 60)
         })).filter(item => item.name && item.quantity)
       }
-      return json(res, 200, { reply: String(parsed.reply || '').trim().slice(0, 4000), successReply: String(parsed.successReply || '').trim().slice(0, 1000), action: cleanAction })
+      return json(res, 200, {
+        reply: String(parsed.reply || '').trim().replace(/\bGroq\b/gi, 'ROVA').slice(0, 4000),
+        successReply: String(parsed.successReply || '').trim().replace(/\bGroq\b/gi, 'ROVA').slice(0, 1000),
+        action: cleanAction
+      })
     } catch (error) {
       console.warn('ROVA request failed:', error?.name || 'request error', String(error?.message || '').slice(0, 200))
       return json(res, 502, { error: 'ROVA could not connect to its AI service. Please try again shortly.' })

@@ -26,7 +26,7 @@ const ROVA_COPY = {
     responsePreferencesTitle: 'Personalize ROVA',
     responsePreferencesLabel: 'Response preferences or corrections',
     responsePreferencesPlaceholder: 'For example: Use simple English; when I say “check,” I mean review the information, not submit it.',
-    responsePreferencesPrivacy: 'Saved only in this browser and sent to Groq with chat requests. This does not train the model. Do not enter passwords, OTPs, or payment details.',
+    responsePreferencesPrivacy: 'Saved only in this browser and included with ROVA chat requests to personalize replies. This does not train ROVA. Do not enter passwords, OTPs, or payment details.',
     responsePreferencesSave: 'Save preferences',
     responsePreferencesClear: 'Clear',
     responsePreferencesSaved: 'Response preferences saved on this device.',
@@ -49,7 +49,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'Help me review my outstanding order balances and open Pay dues so I can choose Pay all bills or Pay one bill, select an available payment method, review charges, and confirm checkout myself. Show recorded balances first; do not claim a payment has been made.',
     fallback: 'I am here to help. Could you tell me a little more?',
     unavailable: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.',
-    providerQuota: "ROVA is temporarily paused because its Groq usage limit was reached. Your message is back in the box. Ask the agency administrator to restore AI access.",
+    providerQuota: 'ROVA has temporarily reached its AI service usage limit. Your message is back in the box. Please contact the agency administrator.',
     rateLimited: seconds => `ROVA is temporarily busy. Your message is back in the composer. Wait about ${seconds} seconds, then send it again.`,
     actionFailed: 'I couldn’t complete that request. Please review the error details and try again.',
     listening: 'Listening… speak now. Your words will appear in the message box.',
@@ -80,7 +80,7 @@ const ROVA_COPY = {
     responsePreferencesTitle: 'ROVA को अपनी पसंद के अनुसार बनाएँ',
     responsePreferencesLabel: 'जवाब की पसंद या सुधार',
     responsePreferencesPlaceholder: 'उदाहरण: सरल हिंदी में जवाब दें; “जाँचें” का अर्थ जानकारी देखना है, भुगतान करना नहीं।',
-    responsePreferencesPrivacy: 'यह केवल इस ब्राउज़र में सहेजा जाता है और चैट के साथ Groq को भेजा जाता है। इससे मॉडल प्रशिक्षित नहीं होता। पासवर्ड, OTP या भुगतान विवरण न लिखें।',
+    responsePreferencesPrivacy: 'यह केवल इस ब्राउज़र में सहेजा जाता है और जवाब को आपकी पसंद के अनुसार बनाने के लिए ROVA चैट के साथ भेजा जाता है। इससे ROVA प्रशिक्षित नहीं होता। पासवर्ड, OTP या भुगतान विवरण न लिखें।',
     responsePreferencesSave: 'पसंद सहेजें',
     responsePreferencesClear: 'मिटाएँ',
     responsePreferencesSaved: 'जवाब की पसंद इस डिवाइस पर सहेजी गई।',
@@ -103,7 +103,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'मेरे बकाया ऑर्डर बिल जाँचकर Pay dues खोलें, जहाँ मैं सभी बिल या एक बिल चुनकर भुगतान का तरीका चुनूँगा और चेकआउट स्वयं पुष्टि करूँगा। पहले दर्ज बकाया बताएं; भुगतान हो जाने का दावा न करें।',
     fallback: 'मैं सहायता के लिए यहाँ हूँ। क्या आप थोड़ा और बता सकते हैं?',
     unavailable: 'अभी सहायक सेवा से संपर्क नहीं हो पाया। आपका अकाउंट और ऑर्डर डेटा सुरक्षित है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
-    providerQuota: "ROVA की Groq उपयोग सीमा पूरी हो गई है। आपका संदेश लिखने के बॉक्स में सुरक्षित रखा है। AI सेवा फिर चालू करने के लिए एजेंसी व्यवस्थापक से कहें।",
+    providerQuota: 'ROVA की AI सेवा उपयोग सीमा अस्थायी रूप से पूरी हो गई है। आपका संदेश लिखने के बॉक्स में सुरक्षित रखा है। कृपया एजेंसी व्यवस्थापक से संपर्क करें।',
     rateLimited: seconds => `ROVA अभी व्यस्त है। आपका संदेश लिखने के बॉक्स में वापस रखा गया है। लगभग ${seconds} सेकंड प्रतीक्षा करके फिर भेजें।`,
     actionFailed: 'मैं यह अनुरोध पूरा नहीं कर पाया। कृपया त्रुटि विवरण देखें और फिर कोशिश करें।',
     listening: 'सुन रहा हूँ… बोलें। आपके शब्द संदेश बॉक्स में दिखाई देंगे।',
@@ -134,7 +134,7 @@ const ROVA_COPY = {
     responsePreferencesTitle: 'ROVA-কে নিজের পছন্দমতো সাজান',
     responsePreferencesLabel: 'উত্তরের পছন্দ বা সংশোধন',
     responsePreferencesPlaceholder: 'উদাহরণ: সহজ বাংলায় উত্তর দিন; “দেখুন” বলতে তথ্য যাচাই বোঝাই, পেমেন্ট করা নয়।',
-    responsePreferencesPrivacy: 'এটি শুধু এই ব্রাউজারে সেভ থাকে এবং চ্যাটের সঙ্গে Groq-এ পাঠানো হয়। এতে মডেল প্রশিক্ষিত হয় না। পাসওয়ার্ড, OTP বা পেমেন্টের তথ্য দেবেন না।',
+    responsePreferencesPrivacy: 'এটি শুধু এই ব্রাউজারে সেভ থাকে এবং উত্তরকে আপনার পছন্দমতো করতে ROVA-র চ্যাটের সঙ্গে পাঠানো হয়। এতে ROVA প্রশিক্ষিত হয় না। পাসওয়ার্ড, OTP বা পেমেন্টের তথ্য দেবেন না।',
     responsePreferencesSave: 'পছন্দ সেভ করুন',
     responsePreferencesClear: 'মুছুন',
     responsePreferencesSaved: 'উত্তরের পছন্দ এই ডিভাইসে সেভ হয়েছে।',
@@ -157,7 +157,7 @@ const ROVA_COPY = {
     payBillsPrompt: 'আমার বকেয়া অর্ডারের হিসাব দেখে Pay dues খুলুন, যেখানে আমি সব বিল বা একটি বিল বেছে পেমেন্ট পদ্ধতি নির্বাচন করে নিজে চেকআউট নিশ্চিত করব। আগে নথিভুক্ত বকেয়া দেখান; পেমেন্ট হয়ে গেছে বলবেন না।',
     fallback: 'আমি সাহায্য করতে প্রস্তুত। আপনি কি আরেকটু বিস্তারিত বলবেন?',
     unavailable: 'এই মুহূর্তে সহায়ক পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। আপনার অ্যাকাউন্ট ও অর্ডারের তথ্য অপরিবর্তিত আছে। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।',
-    providerQuota: "ROVA-এর Groq ব্যবহারের সীমা শেষ হয়েছে। আপনার বার্তাটি লেখার ঘরে রাখা হয়েছে। AI পরিষেবা আবার চালু করতে এজেন্সি প্রশাসকের সঙ্গে যোগাযোগ করুন।",
+    providerQuota: 'ROVA-র AI পরিষেবার ব্যবহারের সীমা সাময়িকভাবে শেষ হয়েছে। আপনার বার্তাটি লেখার ঘরে রাখা হয়েছে। অনুগ্রহ করে এজেন্সি প্রশাসকের সঙ্গে যোগাযোগ করুন।',
     rateLimited: seconds => `ROVA এখন ব্যস্ত। আপনার বার্তাটি লেখার ঘরে ফিরিয়ে রাখা হয়েছে। প্রায় ${seconds} সেকেন্ড অপেক্ষা করে আবার পাঠান।`,
     actionFailed: 'অনুরোধটি সম্পন্ন করতে পারিনি। অনুগ্রহ করে ত্রুটির বিবরণ দেখে আবার চেষ্টা করুন।',
     listening: 'শুনছি… বলুন। আপনার কথা বার্তা বাক্সে দেখা যাবে।',
@@ -877,7 +877,8 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
   return <div className="rova-widget">
     {open && <section className="rova-panel" aria-label="ROVA client assistant" aria-live="polite">
       <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} disabled={listening} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><button type="button" className={`rova-voice-toggle${autoSpeak ? ' is-active' : ''}`} onClick={toggleAutoSpeak} disabled={!speechSupported} aria-label={autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff} title={speechSupported ? (autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff) : getRovaCopy(language).speechUnsupported} aria-pressed={autoSpeak}>{autoSpeak ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-clear-chat" onClick={clearChat} disabled={Boolean(actionBusy)} aria-label="Delete chat" title="Delete chat"><Trash2 size={15}/></button><button type="button" className="rova-close" onClick={() => { stopListening(); stopSpeaking(); setOpen(false) }} aria-label="Close ROVA"><X size={18}/></button></div></header>
-      <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached image or PDF content are sent to Groq for analysis. Groq may retain inference data for up to 30 days for reliability and abuse monitoring. Voice input uses your browser’s speech-recognition service; its provider may process audio. ROVA receives the resulting transcript.</div>
+      <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} disabled={listening} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><button type="button" className={`rova-voice-toggle${autoSpeak ? ' is-active' : ''}`} onClick={toggleAutoSpeak} disabled={!speechSupported} aria-label={autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff} title={speechSupported ? (autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff) : getRovaCopy(language).speechUnsupported} aria-pressed={autoSpeak}>{autoSpeak ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-close" onClick={() => { stopListening(); stopSpeaking(); setOpen(false) }} aria-label="Close ROVA"><X size={18}/></button></div></header>
+      <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached image or PDF content are sent to ROVA’s AI service for analysis. Its AI service provider may retain inference data for up to 30 days for reliability and abuse monitoring. Voice input uses your browser’s speech-recognition service; its provider may process audio. ROVA receives the resulting transcript.</div>
       <div className="rova-messages" ref={listRef} aria-live="polite">
         {messages.map(message => <article className={'rova-message ' + message.role} key={message.id}>
           {message.role === 'assistant' && <RovaMark small/>}
