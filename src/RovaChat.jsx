@@ -9,6 +9,8 @@ const ORDER_SHEET_TYPE = 'application/vnd.gouriagency.order-sheet+json'
 const LANGUAGE_STORAGE_KEY = 'rova-language'
 const VOICE_STORAGE_KEY = 'rova-auto-speak'
 const PRONUNCIATION_STORAGE_PREFIX = 'rova-pronunciation-glossary:'
+const RESPONSE_PREFERENCES_STORAGE_PREFIX = 'rova-response-preferences:'
+const MAX_RESPONSE_PREFERENCES_LENGTH = 1000
 const LANGUAGES = ['auto', 'en', 'hi', 'bn']
 const ROVA_COPY = {
   en: {
@@ -21,6 +23,16 @@ const ROVA_COPY = {
     pronunciationCount: count => `${count} pronunciation ${count === 1 ? 'entry' : 'entries'} saved on this device.`,
     pronunciationSaved: count => `Saved ${count} pronunciation entries for this client on this device.`,
     pronunciationCleared: 'The pronunciation glossary was cleared from this device.',
+    responsePreferencesTitle: 'Personalize ROVA',
+    responsePreferencesLabel: 'Response preferences or corrections',
+    responsePreferencesPlaceholder: 'For example: Use simple English; when I say “check,” I mean review the information, not submit it.',
+    responsePreferencesPrivacy: 'Saved only in this browser and sent to Groq with chat requests. This does not train the model. Do not enter passwords, OTPs, or payment details.',
+    responsePreferencesSave: 'Save preferences',
+    responsePreferencesClear: 'Clear',
+    responsePreferencesSaved: 'Response preferences saved on this device.',
+    responsePreferencesCleared: 'Response preferences cleared from this device.',
+    responsePreferencesError: 'Could not save preferences in this browser. Check local storage settings.',
+    responsePreferencesCount: count => `${count}/${MAX_RESPONSE_PREFERENCES_LENGTH} characters`,
     spreadsheet: (count, name) => `I read ${count} medicine row${count === 1 ? '' : 's'} from "${name}". Review the preview, then choose Review imported order to load every row into your order form. You can edit the rows there before submitting.`,
     placeOrder: 'I’ve prepared the medicine rows in your order form. Please review every item and submit the order yourself. It will then be sent to the agency for approval, and the portal will create the separate order PDF.',
     profileOpen: 'Your profile is open. Use Edit to change the available details and Save to confirm.',
@@ -65,6 +77,16 @@ const ROVA_COPY = {
     pronunciationCount: count => `इस डिवाइस पर ${count} उच्चारण प्रविष्टियाँ सहेजी गईं।`,
     pronunciationSaved: count => `इस क्लाइंट के लिए ${count} उच्चारण इस डिवाइस पर सहेजे गए।`,
     pronunciationCleared: 'इस डिवाइस से उच्चारण शब्दसूची मिटा दी गई।',
+    responsePreferencesTitle: 'ROVA को अपनी पसंद के अनुसार बनाएँ',
+    responsePreferencesLabel: 'जवाब की पसंद या सुधार',
+    responsePreferencesPlaceholder: 'उदाहरण: सरल हिंदी में जवाब दें; “जाँचें” का अर्थ जानकारी देखना है, भुगतान करना नहीं।',
+    responsePreferencesPrivacy: 'यह केवल इस ब्राउज़र में सहेजा जाता है और चैट के साथ Groq को भेजा जाता है। इससे मॉडल प्रशिक्षित नहीं होता। पासवर्ड, OTP या भुगतान विवरण न लिखें।',
+    responsePreferencesSave: 'पसंद सहेजें',
+    responsePreferencesClear: 'मिटाएँ',
+    responsePreferencesSaved: 'जवाब की पसंद इस डिवाइस पर सहेजी गई।',
+    responsePreferencesCleared: 'इस डिवाइस से जवाब की पसंद मिटा दी गई।',
+    responsePreferencesError: 'ब्राउज़र में पसंद सहेजी नहीं जा सकी। लोकल स्टोरेज सेटिंग जाँचें।',
+    responsePreferencesCount: count => `${count}/${MAX_RESPONSE_PREFERENCES_LENGTH} अक्षर`,
     spreadsheet: (count, name) => `मैंने "${name}" से दवा की ${count} पंक्तियाँ पढ़ ली हैं। ऑर्डर फ़ॉर्म में सभी पंक्तियाँ लोड करने के लिए प्रीव्यू देखें और फिर Review imported order चुनें। जमा करने से पहले आप पंक्तियों को संपादित कर सकते हैं।`,
     placeOrder: 'दवा की पंक्तियाँ आपके ऑर्डर फ़ॉर्म में तैयार हैं। कृपया हर आइटम की समीक्षा करें और ऑर्डर स्वयं जमा करें। इसके बाद वह एजेंसी की मंज़ूरी के लिए भेजा जाएगा और पोर्टल अलग ऑर्डर PDF बनाएगा।',
     profileOpen: 'आपकी प्रोफ़ाइल खुल गई है। उपलब्ध जानकारी बदलने के लिए Edit और पुष्टि के लिए Save चुनें।',
@@ -109,6 +131,16 @@ const ROVA_COPY = {
     pronunciationCount: count => `এই ডিভাইসে ${count}টি উচ্চারণ এন্ট্রি সেভ করা আছে।`,
     pronunciationSaved: count => `এই ক্লায়েন্টের জন্য ${count}টি উচ্চারণ এই ডিভাইসে সেভ হয়েছে।`,
     pronunciationCleared: 'এই ডিভাইস থেকে উচ্চারণের শব্দতালিকা মুছে দেওয়া হয়েছে।',
+    responsePreferencesTitle: 'ROVA-কে নিজের পছন্দমতো সাজান',
+    responsePreferencesLabel: 'উত্তরের পছন্দ বা সংশোধন',
+    responsePreferencesPlaceholder: 'উদাহরণ: সহজ বাংলায় উত্তর দিন; “দেখুন” বলতে তথ্য যাচাই বোঝাই, পেমেন্ট করা নয়।',
+    responsePreferencesPrivacy: 'এটি শুধু এই ব্রাউজারে সেভ থাকে এবং চ্যাটের সঙ্গে Groq-এ পাঠানো হয়। এতে মডেল প্রশিক্ষিত হয় না। পাসওয়ার্ড, OTP বা পেমেন্টের তথ্য দেবেন না।',
+    responsePreferencesSave: 'পছন্দ সেভ করুন',
+    responsePreferencesClear: 'মুছুন',
+    responsePreferencesSaved: 'উত্তরের পছন্দ এই ডিভাইসে সেভ হয়েছে।',
+    responsePreferencesCleared: 'এই ডিভাইস থেকে উত্তরের পছন্দ মুছে ফেলা হয়েছে।',
+    responsePreferencesError: 'এই ব্রাউজারে পছন্দ সেভ করা যায়নি। লোকাল স্টোরেজ সেটিংস দেখুন।',
+    responsePreferencesCount: count => `${count}/${MAX_RESPONSE_PREFERENCES_LENGTH} অক্ষর`,
     spreadsheet: (count, name) => `"${name}" থেকে ${count}টি ওষুধের সারি পড়েছি। অর্ডার ফর্মে সব সারি লোড করতে প্রিভিউ দেখুন, তারপর Review imported order বেছে নিন। জমা দেওয়ার আগে সারিগুলি সম্পাদনা করতে পারবেন।`,
     placeOrder: 'ওষুধের সারিগুলি আপনার অর্ডার ফর্মে তৈরি করা হয়েছে। অনুগ্রহ করে প্রতিটি আইটেম পর্যালোচনা করে নিজে অর্ডার জমা দিন। এরপর সেটি এজেন্সির অনুমোদনের জন্য পাঠানো হবে এবং পোর্টাল আলাদা অর্ডার PDF তৈরি করবে।',
     profileOpen: 'আপনার প্রোফাইল খোলা হয়েছে। উপলভ্য তথ্য বদলাতে Edit এবং নিশ্চিত করতে Save বেছে নিন।',
@@ -211,6 +243,21 @@ function pronunciationStorageKey(profileId) {
   return profileId ? `${PRONUNCIATION_STORAGE_PREFIX}${encodeURIComponent(profileId)}` : ''
 }
 
+function responsePreferencesStorageKey(profileId) {
+  return profileId ? `${RESPONSE_PREFERENCES_STORAGE_PREFIX}${encodeURIComponent(profileId)}` : ''
+}
+
+function readStoredResponsePreferences(profileId) {
+  const key = responsePreferencesStorageKey(profileId)
+  if (!key) return { value: '', error: '' }
+  try {
+    const stored = window.localStorage.getItem(key) || ''
+    return { value: stored.slice(0, MAX_RESPONSE_PREFERENCES_LENGTH), error: '' }
+  } catch {
+    return { value: '', error: 'Could not read response preferences from this browser.' }
+  }
+}
+
 function readStoredPronunciationGlossary(profileId) {
   const key = pronunciationStorageKey(profileId)
   if (!key) return { entries: [], error: '' }
@@ -263,6 +310,9 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const [speakingMessageId, setSpeakingMessageId] = useState('')
   const [pronunciationGlossary, setPronunciationGlossary] = useState([])
   const [pronunciationNotice, setPronunciationNotice] = useState('')
+  const [responsePreferences, setResponsePreferences] = useState('')
+  const [responsePreferencesDraft, setResponsePreferencesDraft] = useState('')
+  const [responsePreferencesNotice, setResponsePreferencesNotice] = useState('')
   const [messages, setMessages] = useState(() => [{ id: 'welcome', role: 'assistant', text: welcomeText(name, getStoredLanguage()) }])
   const [draft, setDraft] = useState('')
   const [attachment, setAttachment] = useState(null)
@@ -289,6 +339,13 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     const stored = readStoredPronunciationGlossary(user?.profile?.id)
     setPronunciationGlossary(stored.entries)
     setPronunciationNotice(stored.error)
+  }, [user?.profile?.id])
+
+  useEffect(() => {
+    const stored = readStoredResponsePreferences(user?.profile?.id)
+    setResponsePreferences(stored.value)
+    setResponsePreferencesDraft(stored.value)
+    setResponsePreferencesNotice(stored.error)
   }, [user?.profile?.id])
 
   useEffect(() => {
@@ -486,6 +543,34 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     }
   }
 
+  const saveResponsePreferences = () => {
+    const storageKey = responsePreferencesStorageKey(user?.profile?.id)
+    if (!storageKey) return
+    const value = responsePreferencesDraft.trim().slice(0, MAX_RESPONSE_PREFERENCES_LENGTH)
+    try {
+      if (value) window.localStorage.setItem(storageKey, value)
+      else window.localStorage.removeItem(storageKey)
+      setResponsePreferences(value)
+      setResponsePreferencesDraft(value)
+      setResponsePreferencesNotice(getRovaCopy(language).responsePreferencesSaved)
+    } catch {
+      setResponsePreferencesNotice(getRovaCopy(language).responsePreferencesError)
+    }
+  }
+
+  const clearResponsePreferences = () => {
+    const storageKey = responsePreferencesStorageKey(user?.profile?.id)
+    if (!storageKey) return
+    try {
+      window.localStorage.removeItem(storageKey)
+      setResponsePreferences('')
+      setResponsePreferencesDraft('')
+      setResponsePreferencesNotice(getRovaCopy(language).responsePreferencesCleared)
+    } catch {
+      setResponsePreferencesNotice(getRovaCopy(language).responsePreferencesError)
+    }
+  }
+
   const openAssistant = () => {
     setOpen(true)
     if (!greetingSpokenRef.current) {
@@ -548,7 +633,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       const response = await fetch(`${API}/client/rova/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` },
-        body: JSON.stringify({ message: text, history, file: fileToSend, language })
+        body: JSON.stringify({ message: text, history, file: fileToSend, language, responsePreferences })
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
@@ -715,6 +800,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       </div>
       <div className="rova-quick-prompts"><button type="button" disabled={listening} onClick={event => sendMessage(event, getRovaCopy(language).analyzeDashboardPrompt)}>{getRovaCopy(language).analyzeDashboardLabel}</button><button type="button" disabled={listening} onClick={event => sendMessage(event, getRovaCopy(language).payBillsPrompt)}>{getRovaCopy(language).payBillsLabel}</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me prepare a new order.')}>New order</button><button type="button" disabled={listening} onClick={event => sendMessage(event, 'Help me update my profile.')}>My profile</button></div>
       <details className="rova-pronunciation-settings"><summary>{getRovaCopy(language).pronunciationTitle}</summary><div className="rova-pronunciation-content"><input ref={pronunciationFileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { importPronunciationGlossary(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}/><button type="button" className="rova-pronunciation-upload" disabled={!user?.profile?.id} onClick={() => pronunciationFileRef.current?.click()}>{getRovaCopy(language).pronunciationUpload}</button>{(pronunciationGlossary.length > 0 || pronunciationNotice) && <button type="button" className="rova-pronunciation-clear" disabled={!user?.profile?.id} onClick={clearPronunciationGlossary}>{getRovaCopy(language).pronunciationClear}</button>}<small>{getRovaCopy(language).pronunciationPrivacy}</small><small>{getRovaCopy(language).pronunciationCount(pronunciationGlossary.length)}</small>{pronunciationNotice && <small className="rova-pronunciation-notice" role="status">{pronunciationNotice}</small>}</div></details>
+      <details className="rova-personalization-settings"><summary>{getRovaCopy(language).responsePreferencesTitle}</summary><div className="rova-personalization-content"><label htmlFor="rova-response-preferences">{getRovaCopy(language).responsePreferencesLabel}</label><textarea id="rova-response-preferences" value={responsePreferencesDraft} maxLength={MAX_RESPONSE_PREFERENCES_LENGTH} onChange={event => { setResponsePreferencesDraft(event.target.value); setResponsePreferencesNotice('') }} placeholder={getRovaCopy(language).responsePreferencesPlaceholder} disabled={!user?.profile?.id}/><small>{getRovaCopy(language).responsePreferencesPrivacy}</small><small>{getRovaCopy(language).responsePreferencesCount(responsePreferencesDraft.length)}</small><div className="rova-personalization-actions"><button type="button" className="rova-pronunciation-upload" disabled={!user?.profile?.id || responsePreferencesDraft === responsePreferences} onClick={saveResponsePreferences}>{getRovaCopy(language).responsePreferencesSave}</button><button type="button" className="rova-pronunciation-clear" disabled={!user?.profile?.id || (!responsePreferences && !responsePreferencesDraft)} onClick={clearResponsePreferences}>{getRovaCopy(language).responsePreferencesClear}</button></div>{responsePreferencesNotice && <small className="rova-pronunciation-notice" role="status">{responsePreferencesNotice}</small>}</div></details>
       {error && <p className="rova-error" role="alert">{error}</p>}
       {fileError && <p className="rova-error" role="alert">{fileError}</p>}
       {listening && <p className="rova-voice-status" role="status">{getRovaCopy(language).listening}</p>}
