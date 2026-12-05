@@ -247,7 +247,7 @@ function formatMoney(value) {
 }
 
 function RovaMark({ small = false }) {
-  return <span className={`rova-mark${small ? ' is-small' : ''}`} aria-hidden="true"><span className="rova-mark-face">🤖</span></span>
+  return <span className={`rova-mark${small ? ' is-small' : ''}`} aria-hidden="true"><span className="rova-mark-face">🤖</span><span className="rova-mark-wave">{'\u{1F44B}'}</span></span>
 }
 
 export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDraft, onProfileUpdated, onOrderUpdated }) {
