@@ -5640,8 +5640,12 @@ const server = http.createServer(async (req, res) => {
     )) {
       return json(res, 400, { error: 'Enter the names of both partners.' })
     }
-    const selectedSignatory = typeof data.authorizedSignatoryName === 'string' ? data.authorizedSignatoryName.trim() : ''
-    if (data.businessType === 'Partnership' && ![data.partnerOne.trim(), data.partnerTwo.trim()].includes(selectedSignatory)) {
+    const suppliedSignatory = typeof data.authorizedSignatoryName === 'string' ? data.authorizedSignatoryName.trim() : ''
+    const signatoryKey = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase()
+    const selectedSignatory = data.businessType === 'Partnership'
+      ? [data.partnerOne.trim(), data.partnerTwo.trim()].find(name => signatoryKey(name) === signatoryKey(suppliedSignatory)) || ''
+      : suppliedSignatory
+    if (data.businessType === 'Partnership' && !selectedSignatory) {
       return json(res, 400, { error: 'Choose which partner is signing this order.' })
     }
     if (data.declarationAccepted !== true) {
@@ -5660,7 +5664,7 @@ const server = http.createServer(async (req, res) => {
       signature: suppliedAttachments.signature || existingProfileForOrder?.attachments?.signature || null
     }
     if (data.businessType === 'Partnership') {
-      const savedDocumentsMatch = existingProfileForOrder?.authorizedSignatoryName === selectedSignatory
+      const savedDocumentsMatch = signatoryKey(existingProfileForOrder?.authorizedSignatoryName) === signatoryKey(selectedSignatory)
         && Boolean(existingProfileForOrder?.attachments?.ownerPhoto && existingProfileForOrder?.attachments?.signature)
       const freshDocumentsProvided = Boolean(suppliedAttachments.profilePhoto && suppliedAttachments.signature)
       if (String(data.partnerDocumentSignatory || '').trim() !== selectedSignatory || (!savedDocumentsMatch && !freshDocumentsProvided)) {

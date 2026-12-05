@@ -3205,7 +3205,8 @@ function App() {
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [])
   const selectedPartnerName = authorizedSignatoryPartner === 'partnerTwo' ? partnerTwoName.trim() : authorizedSignatoryPartner === 'partnerOne' ? partnerOneName.trim() : ''
-  const savedPartnerDocumentsMatch = Boolean(selectedPartnerName && user?.profile?.authorizedSignatoryName === selectedPartnerName && user.profile.attachments?.ownerPhoto && user.profile.attachments?.signature)
+  const normalizePartnerIdentity = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase()
+  const savedPartnerDocumentsMatch = Boolean(selectedPartnerName && normalizePartnerIdentity(user?.profile?.authorizedSignatoryName) === normalizePartnerIdentity(selectedPartnerName) && user.profile.attachments?.ownerPhoto && user.profile.attachments?.signature)
   const uploadedPartnerDocumentsReady = partnerPhotoReady && Boolean(signaturePreview)
   const selectedPartnerDocumentsReady = savedPartnerDocumentsMatch || uploadedPartnerDocumentsReady
 
@@ -3315,7 +3316,8 @@ function App() {
       setBusinessType(user.profile.businessType)
       setPartnerOneName(user.profile.partnerOne || '')
       setPartnerTwoName(user.profile.partnerTwo || '')
-      setAuthorizedSignatoryPartner('')
+      const priorSignatory = String(user.profile.authorizedSignatoryName || '').trim().replace(/\s+/g, ' ').toLowerCase()
+      setAuthorizedSignatoryPartner(priorSignatory && priorSignatory === String(user.profile.partnerOne || '').trim().replace(/\s+/g, ' ').toLowerCase() ? 'partnerOne' : priorSignatory && priorSignatory === String(user.profile.partnerTwo || '').trim().replace(/\s+/g, ' ').toLowerCase() ? 'partnerTwo' : '')
       if (user.role === 'client') {
         setItems([{ name: '', quantity: '' }])
         setNotice('')
@@ -3660,6 +3662,12 @@ function App() {
     if (!quickClientOrder && indiaMartCustomer !== 'yes') { setNotice('Select Yes for IndiaMART customer to unlock and submit the order form.'); setNoticeIsError(true); return }
     if (quickClientOrder && user.profile.indiaMartCustomer === false) { setNotice('This profile is marked as not being an IndiaMART customer, so online orders are locked.'); setNoticeIsError(true); return }
     if (!quickClientOrder && gstLookupStatus.state === 'checking') { setNotice('Please wait for GST verification to finish, or complete the details manually if it is unavailable.'); setNoticeIsError(true); return }
+    if (quickClientOrder && user.profile.businessType === 'Partnership' && !selectedPartnerName) {
+      setNotice('Choose which partner is signing this order.'); setNoticeIsError(true); return
+    }
+    if (quickClientOrder && user.profile.businessType === 'Partnership' && !selectedPartnerDocumentsReady) {
+      setNotice('Upload the selected partner’s photo and signature before placing this order.'); setNoticeIsError(true); return
+    }
     if (!quickClientOrder && businessType === 'Partnership' && (!authorizedSignatoryPartner || !selectedPartnerDocumentsReady)) {
       setNotice('Upload the selected partner’s photo and signature before submitting this order.')
       setNoticeIsError(true)
@@ -3672,7 +3680,14 @@ function App() {
       let payload
       if (quickClientOrder) {
         const profile = user.profile
-        const signatory = profile.authorizedSignatoryName || (profile.businessType === 'Partnership' ? profile.partnerOne : profile.ownerName)
+        const signatory = profile.businessType === 'Partnership' ? selectedPartnerName : profile.ownerName
+        const form = new FormData(formElement)
+        const signatureFile = formElement.elements.namedItem('signature')?.files?.[0]
+        const signatureKey = signatureFile ? signatureFile.name + '|' + signatureFile.size + '|' + signatureFile.lastModified : ''
+        const quickAttachments = profile.businessType === 'Partnership' && !savedPartnerDocumentsMatch ? await Promise.all([
+          encodeUpload(formElement.elements.namedItem('profilePhoto')?.files?.[0], 'Partner photo', ['image/jpeg', 'image/png']),
+          signatureFile ? (signaturePreview?.key === signatureKey ? signaturePreview.upload : extractSignature(signatureFile)) : null
+        ]) : [null, null]
         payload = {
           ownerName: profile.ownerName || '', email: profile.email || user.email || '', mobile: profile.mobile || '',
           shopName: profile.shopName || '', businessType: profile.businessType || 'Sole proprietorship',
@@ -3684,7 +3699,8 @@ function App() {
           indiaMartCustomer: profile.indiaMartCustomer !== false,
           drugLicenseNumber: profile.drugLicenseNumber || '', drugLicenseExpiresAt: profile.drugLicenseExpiresAt || '',
           items: items.map(item => ({ name: item.name.trim(), quantity: item.quantity.trim() })),
-          remarks: '', declarationAccepted: true, attachments: {}
+          remarks: '', declarationAccepted: true,
+          attachments: quickAttachments[0] || quickAttachments[1] ? { profilePhoto: quickAttachments[0], signature: quickAttachments[1] } : {}
         }
       } else {
         let gstProof = gstVerification?.proof
@@ -4171,6 +4187,7 @@ function App() {
           <label className="indiamart-customer-field"><span className="required-field-label">Are you an IndiaMART customer? <RequiredMark/></span><span className="select-wrap"><select name="indiaMartCustomer" value={user.profile.indiaMartCustomer === false ? 'no' : 'yes'} disabled required><option value="yes">Yes</option><option value="no">No</option></select><ChevronDown size={15}/></span><small>This registration setting is fixed and cannot be edited in the client dashboard.</small></label>
           {user.profile.indiaMartCustomer === false && <div className="indiamart-customer-blocked" role="alert">Online order access is locked because this profile is marked “No” for IndiaMART customer status. Contact Gouri Agency.</div>}
           <fieldset className="order-form-fields" disabled={!orderIntakeSettings.enabled || Boolean(user.profile.profileFrozen) || user.profile.indiaMartCustomer === false}>
+            {user.profile.businessType === 'Partnership' && <section className="quick-partner-signatory" aria-label="Partnership order signatory"><label><span className="required-field-label">Partner signing this order <RequiredMark/></span><span className="select-wrap"><select name="authorizedSignatoryPartner" value={authorizedSignatoryPartner} onChange={event => { const value = event.target.value; if (value !== authorizedSignatoryPartner) clearPartnerDocumentUploads(event.currentTarget.form); setAuthorizedSignatoryPartner(value); setNotice(''); setNoticeIsError(false) }} required><option value="" disabled>Select a partner</option><option value="partnerOne" disabled={!partnerOneName.trim()}>{partnerOneName || 'Partner 1 name missing'}</option><option value="partnerTwo" disabled={!partnerTwoName.trim()}>{partnerTwoName || 'Partner 2 name missing'}</option></select><ChevronDown size={15}/></span></label>{savedPartnerDocumentsMatch ? <p className="quick-partner-documents-ready"><Check size={14}/> Saved photo and signature for {selectedPartnerName} will be attached.</p> : authorizedSignatoryPartner ? <><p>The saved signature is for a different or older signatory. Add the selected partner’s photo and signature for this order.</p><div className="quick-partner-upload-fields"><label className="file-upload"><span className="required-field-label">Partner photo <RequiredMark/></span><input name="profilePhoto" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" required={!partnerPhotoReady} onChange={event => { const file=event.currentTarget.files?.[0]; setPartnerPhotoReady(Boolean(file)); setPartnerPhotoFileName(file?.name || '') }}/><small>{partnerPhotoFileName || 'JPG or PNG · up to 5 MB'}</small></label><label className="file-upload"><span className="required-field-label">Partner signature <RequiredMark/></span><input name="signature" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" required={!signaturePreview} onChange={prepareSignature}/><small>{processingSignature ? 'Extracting signature…' : signatureError || 'JPG or PNG on light paper · extracted as black ink'}</small>{signaturePreview && <span className="signature-upload-preview"><img src={signaturePreview.upload.data} alt="Extracted partner signature preview"/></span>}</label></div></> : <p>Select a partner to attach the matching documents.</p>}</section>}
             <ClientBulkOrderUpload resetToken={bulkImportReset} disabled={!orderIntakeSettings.enabled || Boolean(user.profile.profileFrozen) || busy} onImport={importedItems => setItems(importedItems)}/>
             <section className="medicine-section" aria-label="Medicine items">
               <div className="medicine-heading"><div><h2>Medicine items</h2><p>Add a row for each medicine. Quantity can be boxes, pieces, or a combination.</p></div><button className="button outline add-item" type="button" onClick={() => setItems(prev => [...prev, { name: '', quantity: '' }])}><Plus size={15}/> Add item</button></div>
