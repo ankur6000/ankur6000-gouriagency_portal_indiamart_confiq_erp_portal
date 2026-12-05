@@ -13,7 +13,7 @@ const LANGUAGES = ['auto', 'en', 'hi', 'bn']
 const ROVA_COPY = {
   en: {
     welcome: (name, greeting) => `${greeting} I am ROVA, your Gouri Agency workspace assistant. Ask in any language I can support, including mixed languages. I can help with your account, orders, dashboard analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.`,
-    greeting: { night: name => `Good night${name ? `, ${name}` : ''}.`, morning: name => `Good morning${name ? `, ${name}` : ''}.`, afternoon: name => `Good afternoon${name ? `, ${name}` : ''}.`, evening: name => `Good evening${name ? `, ${name}` : ''}.` },
+    greeting: { morning: name => `Good morning${name ? `, ${name}` : ''}. I’m glad you’re here. What can I help you with today?`, evening: name => `Good evening${name ? `, ${name}` : ''}. I hope your day has gone well. What can I help you with?` },
     pronunciationTitle: 'Voice pronunciation settings',
     pronunciationUpload: 'Upload pronunciation CSV/XLSX',
     pronunciationClear: 'Clear glossary',
@@ -57,7 +57,7 @@ const ROVA_COPY = {
   },
   hi: {
     welcome: (name, greeting) => `${greeting} मैं ROVA हूँ, Gouri Agency का वर्कस्पेस सहायक। आप किसी भी समर्थित भाषा या मिली-जुली भाषा में पूछ सकते हैं। मैं आपके अकाउंट, ऑर्डर, डैशबोर्ड विश्लेषण, कोड और स्पष्ट प्रोफ़ाइल अपडेट में मदद कर सकता हूँ। फ़ोटो, छुट्टियों और बल्क ऑर्डर फ़ाइलों के लिए अलग तरीके उपलब्ध हैं।`,
-    greeting: { night: name => `शुभ रात्रि${name ? `, ${name}` : ''}।`, morning: name => `सुप्रभात${name ? `, ${name}` : ''}।`, afternoon: name => `नमस्कार${name ? `, ${name}` : ''}।`, evening: name => `शुभ संध्या${name ? `, ${name}` : ''}।` },
+    greeting: { morning: name => `सुप्रभात${name ? `, ${name}` : ''}। आपका स्वागत है। आज मैं आपकी किस काम में मदद करूँ?`, evening: name => `शुभ संध्या${name ? `, ${name}` : ''}। आशा है आपका दिन अच्छा रहा। बताइए, मैं आपकी क्या मदद करूँ?` },
     pronunciationTitle: 'आवाज़ के उच्चारण की सेटिंग',
     pronunciationUpload: 'उच्चारण CSV/XLSX अपलोड करें',
     pronunciationClear: 'शब्दसूची मिटाएँ',
@@ -101,7 +101,7 @@ const ROVA_COPY = {
   },
   bn: {
     welcome: (name, greeting) => `${greeting} আমি ROVA, Gouri Agency-র ওয়ার্কস্পেস সহায়ক। সমর্থিত যে কোনও ভাষা বা মিশ্র ভাষায় প্রশ্ন করতে পারেন। আপনার অ্যাকাউন্ট, অর্ডার, ড্যাশবোর্ড বিশ্লেষণ, কোড এবং স্পষ্ট প্রোফাইল আপডেটে সাহায্য করতে পারি। ছবি, ছুটি এবং বাল্ক-অর্ডার ফাইলের জন্য আলাদা ধাপ রয়েছে।`,
-    greeting: { night: name => `শুভ রাত্রি${name ? `, ${name}` : ''}।`, morning: name => `সুপ্রভাত${name ? `, ${name}` : ''}।`, afternoon: name => `নমস্কার${name ? `, ${name}` : ''}।`, evening: name => `শুভ সন্ধ্যা${name ? `, ${name}` : ''}।` },
+    greeting: { morning: name => `সুপ্রভাত${name ? `, ${name}` : ''}। আপনাকে পেয়ে ভালো লাগছে। আজ কীভাবে আপনাকে সাহায্য করতে পারি?`, evening: name => `শুভ সন্ধ্যা${name ? `, ${name}` : ''}। আশা করি আপনার দিনটি ভালো কেটেছে। বলুন, কীভাবে সাহায্য করতে পারি?` },
     pronunciationTitle: 'কথার উচ্চারণ সেটিংস',
     pronunciationUpload: 'উচ্চারণ CSV/XLSX আপলোড করুন',
     pronunciationClear: 'শব্দতালিকা মুছুন',
@@ -198,7 +198,7 @@ function getGreetingLanguage(language) {
 
 function greetingText(name, language, date = new Date()) {
   const hour = date.getHours()
-  const period = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'
+  const period = hour < 12 ? 'morning' : 'evening'
   return getRovaCopy(getGreetingLanguage(language)).greeting[period](name)
 }
 
@@ -490,7 +490,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
     setOpen(true)
     if (!greetingSpokenRef.current) {
       greetingSpokenRef.current = true
-      if (autoSpeak && speechSupported) speakText(greetingText(name, language), 'welcome')
+      if (speechSupported) speakText(greetingText(name, language), 'welcome')
       else playWelcomeChime()
     } else playWelcomeChime()
     window.setTimeout(() => inputRef.current?.focus(), 80)
