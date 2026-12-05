@@ -3210,7 +3210,9 @@ function App() {
   }, [])
   const selectedPartnerName = authorizedSignatoryPartner === 'partnerTwo' ? partnerTwoName.trim() : authorizedSignatoryPartner === 'partnerOne' ? partnerOneName.trim() : ''
   const normalizePartnerIdentity = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase()
-  const savedPartnerDocumentsMatch = Boolean(selectedPartnerName && normalizePartnerIdentity(user?.profile?.authorizedSignatoryName) === normalizePartnerIdentity(selectedPartnerName) && user.profile.attachments?.ownerPhoto && user.profile.attachments?.signature)
+  const savedPartnerPhoto = user?.profile?.attachments?.ownerPhoto || user?.profile?.attachments?.profilePhoto
+  const savedPartnerSignatory = String(user?.profile?.authorizedSignatoryName || '').trim()
+  const savedPartnerDocumentsMatch = Boolean(selectedPartnerName && (!savedPartnerSignatory || normalizePartnerIdentity(savedPartnerSignatory) === normalizePartnerIdentity(selectedPartnerName)) && savedPartnerPhoto && user?.profile?.attachments?.signature)
   const uploadedPartnerDocumentsReady = partnerPhotoReady && Boolean(signaturePreview)
   const selectedPartnerDocumentsReady = savedPartnerDocumentsMatch || uploadedPartnerDocumentsReady
 

@@ -5705,8 +5705,10 @@ const server = http.createServer(async (req, res) => {
       signature: suppliedAttachments.signature || existingProfileForOrder?.attachments?.signature || null
     }
     if (data.businessType === 'Partnership') {
-      const savedDocumentsMatch = signatoryKey(existingProfileForOrder?.authorizedSignatoryName) === signatoryKey(selectedSignatory)
-        && Boolean(existingProfileForOrder?.attachments?.ownerPhoto && existingProfileForOrder?.attachments?.signature)
+      const savedPartnerPhoto = existingProfileForOrder?.attachments?.ownerPhoto || existingProfileForOrder?.attachments?.profilePhoto
+      const savedSignatoryName = String(existingProfileForOrder?.authorizedSignatoryName || '').trim()
+      const savedDocumentsMatch = (!savedSignatoryName || signatoryKey(savedSignatoryName) === signatoryKey(selectedSignatory))
+        && Boolean(savedPartnerPhoto && existingProfileForOrder?.attachments?.signature)
       const freshDocumentsProvided = Boolean(suppliedAttachments.profilePhoto && suppliedAttachments.signature)
       if (String(data.partnerDocumentSignatory || '').trim() !== selectedSignatory || (!savedDocumentsMatch && !freshDocumentsProvided)) {
         return json(res, 400, { error: 'Upload the selected signing partner’s photo and signature before placing this order.' })
