@@ -4191,7 +4191,14 @@ function App() {
         </form>
       </main>}
 
-      {page === 'orders' && (user?.role === 'client' || orderDisclaimerAccepted) && !(user?.role === 'client' && user.profile) && <main className="inner-page order-page">
+      {page === 'orders' && user?.role === 'client' && !user.profile && <main className="inner-page order-page">
+        <div className="eyebrow"><span className="live-dot"/> CLIENT ORDER</div>
+        <h1 className="inner-title">Your saved<br/><em>profile is unavailable.</em></h1>
+        <p className="inner-lede">Sign in again or return to your client workspace to load your saved shop and partner details. You won’t need to re-enter them for each order.</p>
+        <button type="button" className="button outline" onClick={() => go('client')}>Return to client workspace <ArrowLeft size={15}/></button>
+      </main>}
+
+      {page === 'orders' && user?.role !== 'client' && orderDisclaimerAccepted && <main className="inner-page order-page">
         <div className="eyebrow"><span className="live-dot"/> ORDER REQUEST</div>
         <h1 className="inner-title">Shop order<br /><em>details.</em></h1>
         <p className="inner-lede">Add your shop information, medicine items, and required documents.</p>
@@ -4311,7 +4318,14 @@ function App() {
         {clientTab === 'messages' && <CommunicationsPanel token={user.token} role="client" profile={user?.profile}/>}
         {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline latest-pdf-button" disabled={!user.profile.orderIds?.length} onClick={() => downloadProtectedPdf(`${API}/client/profile/latest-ledger`, user.token).catch(error => setClientOrderNotice(error.message))}>Download latest order &amp; profile PDF <ArrowDown size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
         </div>
-        <RovaChat user={user} orders={clientOrders} onNavigate={setClientTab} onPlaceOrderDraft={draftItems => { go('orders'); setItems(draftItems) }} onProfileUpdated={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))} onOrderUpdated={updated => setClientOrders(previous => previous.map(order => order.id === updated.id ? updated : order))}/>
+        <RovaChat user={user} orders={clientOrders} onNavigate={setClientTab} onPlaceOrderDraft={(draftItems, scanNote) => {
+          go('orders')
+          setItems(draftItems)
+          const note = String(scanNote || '').trim()
+          const orderNotice = `${draftItems.length} medicine items loaded from ROVA. Review them and submit the order for agency approval.`
+          setNotice(note ? `${orderNotice} ROVA scan note: ${note}` : orderNotice)
+          setNoticeIsError(false)
+        }} onProfileUpdated={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))} onOrderUpdated={updated => setClientOrders(previous => previous.map(order => order.id === updated.id ? updated : order))}/>
       </main>}
 
       {page === 'admin' && <main className="inner-page dashboard">
