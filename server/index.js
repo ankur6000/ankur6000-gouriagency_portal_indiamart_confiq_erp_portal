@@ -3288,7 +3288,15 @@ const server = http.createServer(async (req, res) => {
   const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
   if (url.pathname.startsWith('/api/') && !doesNotNeedPortalRefresh) {
     if (req.method === 'GET' || req.method === 'HEAD') {
-      refreshPortalStateFromAtlas().catch(error => console.warn('Serving a read from the latest in-memory portal snapshot while MongoDB Atlas reconnects:', error.message))
+      if (['/api/orders', '/api/client/orders'].includes(url.pathname)) {
+        try { await refreshPortalStateFromAtlas({ force: true, required: true }) }
+        catch (error) {
+          console.error('Could not refresh orders from MongoDB Atlas:', error.message)
+          return json(res, 503, { error: 'The latest orders are temporarily unavailable. Please retry shortly.' })
+        }
+      } else {
+        refreshPortalStateFromAtlas().catch(error => console.warn('Serving a read from the latest in-memory portal snapshot while MongoDB Atlas reconnects:', error.message))
+      }
     } else {
       try { await refreshPortalStateFromAtlas({ required: true }) }
       catch { return json(res, 503, { error: 'MongoDB Atlas is temporarily unavailable. Please retry this update shortly.' }) }
@@ -5811,7 +5819,11 @@ const server = http.createServer(async (req, res) => {
     const latestLedgerPdf = await refreshLatestLedger(profile, order)
     const emailJob = queueOrderLedgerEmail(profile, order, latestLedgerPdf)
     order.emailStatus = emailJob.status
-    persistPortalState()
+    try { await persistPortalState() }
+    catch (error) {
+      console.error('Could not save submitted order to MongoDB Atlas:', error.message)
+      return json(res, 503, { error: 'The order could not be confirmed as saved. Please contact Gouri Agency before submitting it again.' })
+    }
     return json(res, 201, { order, profile: safeProfile(profile), latestLedgerPdf, emailStatus: emailJob.status })
   }
   if (!url.pathname.startsWith('/api') && ['GET', 'HEAD'].includes(req.method) && existsSync(resolve(DIST_DIRECTORY, 'index.html'))) {
