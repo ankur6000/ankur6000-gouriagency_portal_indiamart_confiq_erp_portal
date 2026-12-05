@@ -29,12 +29,12 @@ const ROVA_COPY = {
     gstVerified: 'I verified this GSTIN with the configured GST service. Review the official details below. Your profile will change only if you choose Apply.',
     gstSaved: sent => `Verified GST details were saved to your profile and admin record.${sent ? ' A confirmation email was sent.' : ''}`,
     cancelled: (id, summary) => `Order ${id} was cancelled. ${summary}`,
-    payment: 'Your payment area is open. I can guide you, but I cannot submit or authorize a payment. Select the bill(s) and gateway, review the total and fees, then confirm in the secure payment provider.',
+    payment: 'The Pay dues page is open. Choose Pay all bills or Pay one bill, select an available payment method, then review the total and fees before confirming in secure checkout. I cannot submit or authorize a payment for you.',
     reviewPayment: 'Review payment options',
     analyzeDashboardLabel: 'Analyze dashboard',
     analyzeDashboardPrompt: 'Analyze my client dashboard orders and payments: totals, outstanding balance, statuses, recent trends, and notable patterns. State the period and separate recorded facts from estimates.',
     payBillsLabel: 'Pay bills',
-    payBillsPrompt: 'Help me review and pay my outstanding order balance(s). Show the recorded balance first; do not claim a payment has been made.',
+    payBillsPrompt: 'Help me review my outstanding order balances and open Pay dues so I can choose Pay all bills or Pay one bill, select an available payment method, review charges, and confirm checkout myself. Show recorded balances first; do not claim a payment has been made.',
     fallback: 'I am here to help. Could you tell me a little more?',
     unavailable: 'I couldn’t reach the assistant service just now. Your account and order data are unchanged. Please try again in a moment.',
     providerQuota: "ROVA is temporarily paused because its Groq usage limit was reached. Your message is back in the box. Ask the agency administrator to restore AI access.",
@@ -73,12 +73,12 @@ const ROVA_COPY = {
     gstVerified: 'मैंने इस GSTIN को कॉन्फ़िगर की गई GST सेवा से सत्यापित किया है। नीचे आधिकारिक विवरण देखें। आपके Apply चुनने पर ही प्रोफ़ाइल बदलेगी।',
     gstSaved: sent => `सत्यापित GST विवरण आपकी प्रोफ़ाइल और एडमिन रिकॉर्ड में सहेज दिए गए हैं।${sent ? ' पुष्टि ईमेल भेज दिया गया है।' : ''}`,
     cancelled: (id, summary) => `ऑर्डर ${id} रद्द कर दिया गया है। ${summary}`,
-    payment: 'आपका भुगतान सेक्शन खुल गया है। मैं मार्गदर्शन कर सकता हूँ, लेकिन आपकी ओर से भुगतान सबमिट या अधिकृत नहीं करूँगा। बिल और गेटवे चुनें, कुल राशि व शुल्क जाँचें, फिर सुरक्षित भुगतान प्रदाता पर पुष्टि करें।',
+    payment: 'Pay dues पेज खुल गया है। सभी बिलों का भुगतान या एक बिल का भुगतान चुनें, उपलब्ध भुगतान तरीका चुनें, फिर कुल राशि और शुल्क जाँचकर सुरक्षित चेकआउट में स्वयं पुष्टि करें। मैं आपकी ओर से भुगतान सबमिट या अधिकृत नहीं करूँगा।',
     reviewPayment: 'भुगतान विकल्प देखें',
     analyzeDashboardLabel: 'डैशबोर्ड विश्लेषण',
     analyzeDashboardPrompt: 'मेरे क्लाइंट डैशबोर्ड के ऑर्डर और भुगतान का विश्लेषण करें: कुल राशि, बकाया, स्थितियाँ, हाल के रुझान और महत्वपूर्ण पैटर्न। अवधि बताएं और दर्ज तथ्यों को अनुमान से अलग रखें।',
     payBillsLabel: 'बिल का भुगतान',
-    payBillsPrompt: 'मेरे बकाया ऑर्डर बिल जाँचने और भुगतान करने में मदद करें। पहले दर्ज बकाया बताएं; भुगतान हो जाने का दावा न करें।',
+    payBillsPrompt: 'मेरे बकाया ऑर्डर बिल जाँचकर Pay dues खोलें, जहाँ मैं सभी बिल या एक बिल चुनकर भुगतान का तरीका चुनूँगा और चेकआउट स्वयं पुष्टि करूँगा। पहले दर्ज बकाया बताएं; भुगतान हो जाने का दावा न करें।',
     fallback: 'मैं सहायता के लिए यहाँ हूँ। क्या आप थोड़ा और बता सकते हैं?',
     unavailable: 'अभी सहायक सेवा से संपर्क नहीं हो पाया। आपका अकाउंट और ऑर्डर डेटा सुरक्षित है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
     providerQuota: "ROVA की Groq उपयोग सीमा पूरी हो गई है। आपका संदेश लिखने के बॉक्स में सुरक्षित रखा है। AI सेवा फिर चालू करने के लिए एजेंसी व्यवस्थापक से कहें।",
@@ -117,12 +117,12 @@ const ROVA_COPY = {
     gstVerified: 'কনফিগার করা GST পরিষেবায় আমি এই GSTIN যাচাই করেছি। নিচের সরকারি তথ্য পর্যালোচনা করুন। আপনি Apply বেছে নিলেই শুধু প্রোফাইল বদলাবে।',
     gstSaved: sent => `যাচাইকৃত GST তথ্য আপনার প্রোফাইল এবং অ্যাডমিন রেকর্ডে সংরক্ষণ করা হয়েছে।${sent ? ' একটি নিশ্চিতকরণ ইমেল পাঠানো হয়েছে।' : ''}`,
     cancelled: (id, summary) => `অর্ডার ${id} বাতিল করা হয়েছে। ${summary}`,
-    payment: 'আপনার পেমেন্ট বিভাগ খোলা হয়েছে। আমি সাহায্য করতে পারি, কিন্তু আপনার হয়ে পেমেন্ট জমা বা অনুমোদন করতে পারি না। বিল ও গেটওয়ে বেছে নিন, মোট টাকা ও চার্জ দেখে নিরাপদ পেমেন্ট প্রদানকারীর কাছে নিশ্চিত করুন।',
+    payment: 'Pay dues পেজ খোলা হয়েছে। সব বিল বা একটি বিল বেছে নিন, উপলভ্য পেমেন্ট পদ্ধতি নির্বাচন করুন, তারপর মোট টাকা ও চার্জ দেখে নিরাপদ চেকআউটে নিজে নিশ্চিত করুন। আমি আপনার হয়ে পেমেন্ট জমা বা অনুমোদন করতে পারি না।',
     reviewPayment: 'পেমেন্ট বিকল্প দেখুন',
     analyzeDashboardLabel: 'ড্যাশবোর্ড বিশ্লেষণ',
     analyzeDashboardPrompt: 'আমার ক্লায়েন্ট ড্যাশবোর্ডের অর্ডার ও পেমেন্ট বিশ্লেষণ করুন: মোট, বকেয়া, অবস্থা, সাম্প্রতিক প্রবণতা এবং উল্লেখযোগ্য ধারা। সময়সীমা বলুন এবং নথিভুক্ত তথ্যকে অনুমান থেকে আলাদা করুন।',
     payBillsLabel: 'বিল পরিশোধ',
-    payBillsPrompt: 'আমার বকেয়া অর্ডারের বিল পর্যালোচনা ও পরিশোধে সাহায্য করুন। আগে নথিভুক্ত বকেয়া দেখান; পেমেন্ট হয়ে গেছে বলবেন না।',
+    payBillsPrompt: 'আমার বকেয়া অর্ডারের হিসাব দেখে Pay dues খুলুন, যেখানে আমি সব বিল বা একটি বিল বেছে পেমেন্ট পদ্ধতি নির্বাচন করে নিজে চেকআউট নিশ্চিত করব। আগে নথিভুক্ত বকেয়া দেখান; পেমেন্ট হয়ে গেছে বলবেন না।',
     fallback: 'আমি সাহায্য করতে প্রস্তুত। আপনি কি আরেকটু বিস্তারিত বলবেন?',
     unavailable: 'এই মুহূর্তে সহায়ক পরিষেবার সঙ্গে যোগাযোগ করা যায়নি। আপনার অ্যাকাউন্ট ও অর্ডারের তথ্য অপরিবর্তিত আছে। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন।',
     providerQuota: "ROVA-এর Groq ব্যবহারের সীমা শেষ হয়েছে। আপনার বার্তাটি লেখার ঘরে রাখা হয়েছে। AI পরিষেবা আবার চালু করতে এজেন্সি প্রশাসকের সঙ্গে যোগাযোগ করুন।",
@@ -697,7 +697,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       {action.type === 'verify_gst' && <><strong>GST verification</strong><p>ROVA will check this GSTIN with the configured verification service. Your profile will not change unless you review and confirm the verified details.</p></>}
       {action.type === 'update_verified_gst' && <><strong>Apply verified GST details?</strong><dl className="rova-change-list"><div><dt>GST number</dt><dd>{action.gstin}</dd></div><div><dt>Registered name</dt><dd>{action.registeredName}</dd></div><div><dt>Registered address</dt><dd>{[action.address, action.city, action.state, action.pincode, action.country].filter(Boolean).join(', ')}</dd></div></dl><small>This replaces the GST number and registered name/address on this profile. Existing orders keep their original record.</small></>}
       {action.type === 'cancel_order' && <><strong>Cancel {order?.id || action.orderId || 'order'}?</strong><p>{order ? `${order.status} · ${formatMoney(order.amountPaid)} paid · ${formatMoney(Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))} balance` : 'The order number must match a bill in your account.'}</p><small>Confirming will submit cancellation through the portal; any eligible refund follows the payment provider’s process.</small></>}
-      {action.type === 'pay_order' && <><strong>{order ? `Payment for ${order.id}` : 'Payment options'}</strong><p>{order ? `${order.status} · Recorded balance ${formatMoney(orderOutstanding)}` : 'Open bills to select one or more order balances and a gateway.'}</p><small>ROVA only opens the payment area. You review the bill, total, and fees, then confirm in the secure provider checkout.</small></>}
+      {action.type === 'pay_order' && <><strong>{order ? `Payment for ${order.id}` : 'Payment options'}</strong><p>{order ? `${order.status} · Recorded balance ${formatMoney(orderOutstanding)}` : 'Choose Pay all bills or Pay one bill on the Pay dues page.'}</p><small>Select an available payment method there, review the bill, total, and fees, then confirm in secure checkout. ROVA cannot submit payment for you.</small></>}
       <button type="button" className="rova-action-button" disabled={disabled || (action.type === 'cancel_order' && !order) || (action.type === 'place_order' && !items.length) || (action.type === 'pay_order' && action.orderId && (!order || order.status === 'Cancelled' || orderOutstanding <= 0))} onClick={() => handleAction(message, action, message.successReply)}>{actionBusy === actionKey ? 'Working…' : actionLabel(action)} <ArrowUpRight size={14}/></button>
     </div>
   }

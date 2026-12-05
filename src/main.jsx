@@ -2550,8 +2550,9 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
   </article>
 }
 
-function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, paymentCharges = [], gatewayCharges = {}, token, onOrdersUpdated, onPaymentSuccess }) {
-  const [selectedIds, setSelectedIds] = useState([])
+function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, paymentCharges = [], gatewayCharges = {}, token, onOrdersUpdated, onPaymentSuccess, selectAllInitially = false }) {
+  const initialSelectedIds = selectAllInitially ? orders.filter(order => order.status !== 'Cancelled' && getOrderAvailableBalance(order) > 0).map(order => order.id) : []
+  const [selectedIds, setSelectedIds] = useState(initialSelectedIds)
   const [provider, setProvider] = useState(razorpayKeyId ? 'Razorpay' : cashfreeEnabled ? 'Cashfree' : payuEnabled ? 'PayU' : easebuzzEnabled ? 'Easebuzz' : 'Razorpay')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -2657,13 +2658,25 @@ function ClientPaymentBatch({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEn
 
 function ClientDuesTab({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, bankTransferDetails, promoCode, paymentCharges = [], gatewayCharges = {}, token, currentTime, onOrdersUpdated, onOrderUpdated, onPaymentSuccess, notice }) {
   const payableOrders = orders.filter(order => order.status !== 'Cancelled' && getOrderAvailableBalance(order) > 0)
+  const payableOrderIds = payableOrders.map(order => order.id)
+  const payableOrderIdsKey = payableOrderIds.join('|')
   const awaitingOrders = orders.filter(order => order.status !== 'Cancelled' && Number(order.amountDue || 0) - Number(order.amountPaid || 0) > 0 && getOrderAvailableBalance(order) <= 0)
+  const [paymentMode, setPaymentMode] = useState('')
+  const [selectedOrderId, setSelectedOrderId] = useState(payableOrderIds[0] || '')
+  useEffect(() => {
+    if (!payableOrderIds.includes(selectedOrderId)) setSelectedOrderId(payableOrderIds[0] || '')
+  }, [payableOrderIdsKey, selectedOrderId])
+  const selectedOrder = payableOrders.find(order => order.id === selectedOrderId)
+  const renderSingleOrderPayment = order => <ClientPaymentOrder order={order} profileOrders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={promoCode} paymentCharges={paymentCharges} gatewayCharges={gatewayCharges} token={token} currentTime={currentTime} onUpdated={onOrderUpdated} onPaymentSuccess={onPaymentSuccess}/>
   return <section className="dash-panel client-dues-tab">
-    <div className="panel-heading"><div><span className="eyebrow">BILL-WISE CHECKOUT</span><h2>Pay your outstanding bills</h2><p>Select order balances for one checkout, or pay the remaining bill directly.</p></div><Package size={22}/></div>
+    <div className="panel-heading"><div><span className="eyebrow">BILL-WISE CHECKOUT</span><h2>Pay your outstanding bills</h2><p>Choose all bills or one bill, select a payment method, then review and confirm checkout.</p></div><Package size={22}/></div>
     <PaymentSummary orders={orders} title="Your overall balance" className="client-payment-overview"/>
     {notice && <div className="admin-notice" role="alert">{notice}</div>}
-    {payableOrders.length > 1 && <ClientPaymentBatch orders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} paymentCharges={paymentCharges} gatewayCharges={gatewayCharges} token={token} onOrdersUpdated={onOrdersUpdated} onPaymentSuccess={onPaymentSuccess}/>}
-    {payableOrders.length === 1 && <div className="client-single-due"><div className="client-single-due-heading"><span className="eyebrow">ONE BILL AVAILABLE</span><strong>{payableOrders[0].id} · {formatMoney(getOrderAvailableBalance(payableOrders[0]))}</strong></div><div className="client-payment-list"><ClientPaymentOrder order={payableOrders[0]} profileOrders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={promoCode} paymentCharges={paymentCharges} gatewayCharges={gatewayCharges} token={token} currentTime={currentTime} onUpdated={onOrderUpdated} onPaymentSuccess={onPaymentSuccess}/></div></div>}
+    {payableOrders.length > 1 && <div className="client-dues-payment-choice" role="group" aria-label="Choose bills to pay"><button type="button" className={paymentMode === 'all' ? 'selected' : ''} aria-pressed={paymentMode === 'all'} onClick={() => setPaymentMode('all')}><strong>Pay all bills</strong><small>{payableOrders.length} outstanding bills · {formatMoney(payableOrders.reduce((sum, order) => sum + getOrderAvailableBalance(order), 0))}</small></button><button type="button" className={paymentMode === 'single' ? 'selected' : ''} aria-pressed={paymentMode === 'single'} onClick={() => setPaymentMode('single')}><strong>Pay one bill</strong><small>Choose one outstanding bill</small></button></div>}
+    {payableOrders.length > 1 && !paymentMode && <p className="client-dues-choice-hint">Choose all bills or one bill to see the available payment methods.</p>}
+    {payableOrders.length > 1 && paymentMode === 'all' && <ClientPaymentBatch orders={orders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} paymentCharges={paymentCharges} gatewayCharges={gatewayCharges} token={token} onOrdersUpdated={onOrdersUpdated} onPaymentSuccess={onPaymentSuccess} selectAllInitially/>}
+    {payableOrders.length > 1 && paymentMode === 'single' && <div className="client-single-due"><label className="client-single-bill-select"><span>Choose one outstanding bill</span><select value={selectedOrderId} onChange={event => setSelectedOrderId(event.target.value)}>{payableOrders.map(order => <option key={order.id} value={order.id}>{order.id} · {formatMoney(getOrderAvailableBalance(order))} due</option>)}</select></label>{selectedOrder && <div className="client-payment-list">{renderSingleOrderPayment(selectedOrder)}</div>}</div>}
+    {payableOrders.length === 1 && <div className="client-single-due"><div className="client-single-due-heading"><span className="eyebrow">ONE BILL AVAILABLE</span><strong>{payableOrders[0].id} · {formatMoney(getOrderAvailableBalance(payableOrders[0]))}</strong></div><div className="client-payment-list">{renderSingleOrderPayment(payableOrders[0])}</div></div>}
     {!payableOrders.length && orders.length > 0 && <div className="client-dues-empty"><strong>{awaitingOrders.length ? 'Payment confirmation is in progress' : 'No outstanding bills'}</strong><span>{awaitingOrders.length ? 'Your submitted payment is being reconciled. The bill will update when the gateway or agency confirms it.' : 'All recorded order balances are paid.'}</span></div>}
     {!orders.length && <div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No bills are available yet.</h3><p>Outstanding order balances will appear here after the agency records them.</p></div>}
   </section>
