@@ -3769,6 +3769,8 @@ function App() {
       } else if (user?.role === 'client') {
         setUser(current => ({ ...current, profile: data.profile, name: data.profile.ownerName || data.profile.shopName, email: data.profile.email }))
         setClientOrders(prev => [data.order, ...prev])
+        setClientTab('in-progress-orders')
+        setPage('client')
       }
     } catch (err) { setNotice(err.message || 'Could not send your request. Is the API server running?'); setNoticeIsError(true) } finally { setBusy(false) }
   }
