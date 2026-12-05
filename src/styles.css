@@ -1882,3 +1882,4 @@ p{line-height:1.7}
 .google-profile-error{flex-basis:100%}
 .google-email-lock-note{font-size:10px;color:#347746;line-height:1.5}
 @media(max-width:600px){.google-profile-connection{align-items:flex-start;flex-direction:column}.google-profile-connection .google-identity-host{width:min(100%,300px)}}
+.login-method-divider{display:flex;align-items:center;gap:12px;margin:3px 0;color:#7a877d;font-size:9px;font-weight:700;letter-spacing:1px}.login-method-divider:before,.login-method-divider:after{content:"";height:1px;flex:1;background:#dce5dc}

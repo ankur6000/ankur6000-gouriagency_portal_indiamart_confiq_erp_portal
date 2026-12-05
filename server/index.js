@@ -4009,7 +4009,12 @@ const server = http.createServer(async (req, res) => {
     if (!body) return
     const identifier = String(body.identifier || body.email || '').trim()
     const { password, role } = body
-    if (role === 'client') return json(res, 400, { error: 'Client sign-in is available with Google only. Use the Google button and an existing registered account.' })
+    if (!['admin', 'client'].includes(role)) return json(res, 400, { error: 'Choose Client or Admin sign-in.' })
+    if (role === 'client') {
+      if (body.termsAccepted !== true) return json(res, 400, { error: 'Accept the Terms & Conditions before signing in.' })
+      const captchaError = validateClientLoginCaptcha(body.captchaId, body.captchaAnswer)
+      if (captchaError) return json(res, 400, { error: captchaError })
+    }
     let isAdmin = role === 'admin' && normalizeEmailAddress(identifier) === adminCredentials.email && verifyAdminPassword(password, adminCredentials)
     if (role === 'admin' && !isAdmin && normalizeEmailAddress(identifier) !== adminCredentials.email) {
       await refreshPortalStateFromAtlas({ force: true }).catch(() => {})
@@ -4022,7 +4027,7 @@ const server = http.createServer(async (req, res) => {
       await refreshPortalStateFromAtlas({ force: true }).catch(() => {})
       profile = findProfileByIdentifier(identifier)
     }
-    if (!isAdmin && !profile && !identifier.includes('@')) return json(res, 401, { error: 'No registered profile matches that phone number or GST number.' })
+    if (role === 'client' && !profile) return json(res, 401, { error: 'No registered profile matches that email, mobile number, or GST number.' })
     if (role === 'client' && profile?.accessBlocked) return json(res, 403, blockedClientAccessError())
     const token = randomUUID()
     if (isAdmin) {
