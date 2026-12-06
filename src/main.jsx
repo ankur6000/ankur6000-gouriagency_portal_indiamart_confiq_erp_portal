@@ -48,6 +48,7 @@ function GoogleIdentityButton({ text = 'signin_with', theme = 'outline', classNa
   useEffect(() => { onCredentialRef.current = onCredential }, [onCredential])
   useEffect(() => {
     let active = true
+    let resizeObserver
     const render = async () => {
       try {
         const config = await getGoogleClientConfig()
@@ -55,7 +56,7 @@ function GoogleIdentityButton({ text = 'signin_with', theme = 'outline', classNa
         if (!config.enabled || !config.clientId) { setMessage('Google sign-in is unavailable. The administrator must add GOOGLE_CLIENT_ID in Render settings.'); return }
         await loadGoogleIdentityScript()
         if (!active || !hostRef.current) return
-        hostRef.current.replaceChildren()
+        const host = hostRef.current
         window.google.accounts.id.initialize({
           client_id: config.clientId,
           callback: response => {
@@ -63,11 +64,22 @@ function GoogleIdentityButton({ text = 'signin_with', theme = 'outline', classNa
             else setMessage('Google did not return a sign-in credential. Please try again.')
           }
         })
-        window.google.accounts.id.renderButton(hostRef.current, { type: 'standard', theme, size: 'medium', text, shape: 'rectangular', logo_alignment: 'left', width: Math.max(200, Math.min(380, Math.floor(hostRef.current.clientWidth || 320))) })
+        const renderButton = () => {
+          if (!active || !hostRef.current) return
+          const buttonHost = hostRef.current
+          buttonHost.replaceChildren()
+          const width = Math.max(200, Math.min(400, Math.floor(buttonHost.getBoundingClientRect().width || 320)))
+          window.google.accounts.id.renderButton(buttonHost, { type: 'standard', theme, size: 'medium', text, shape: 'rectangular', logo_alignment: 'center', width })
+        }
+        renderButton()
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(renderButton)
+          resizeObserver.observe(host)
+        }
       } catch (error) { if (active) setMessage(error.message || 'Google sign-in is unavailable right now.') }
     }
     render()
-    return () => { active = false; hostRef.current?.replaceChildren() }
+    return () => { active = false; resizeObserver?.disconnect(); hostRef.current?.replaceChildren() }
   }, [text, theme])
   return <div className={`google-identity-wrap${className ? ` ${className}` : ''}${disabled ? ' is-disabled' : ''}`} aria-disabled={disabled}>
     <div className="google-identity-shell">
@@ -4379,7 +4391,7 @@ function App() {
       {page === 'login' && <main className="login-page"><aside className="login-showcase" aria-label="Gouri Agency client portal"><div className="login-showcase-brand"><Mark/><span><strong>GOURI AGENCY</strong><small>WHOLESALE PHARMACEUTICAL DISTRIBUTION</small></span></div><div className="login-showcase-copy"><span className="login-showcase-kicker"><LockKeyhole size={13}/> SECURE CLIENT PORTAL</span><h2>Good business<br/><em>starts here.</em></h2><p>Manage your orders, payments, statements, and account in one secure workspace.</p></div><div className="login-showcase-points"><div><ShieldCheck size={17}/><span>Protected account access</span></div><div><Package size={17}/><span>Orders and records together</span></div></div><small className="login-showcase-caption">For registered clients and agency administrators.</small></aside><section className="login-card"><div className="eyebrow"><span className="live-dot"/> CLIENT OR ADMIN</div><h1>Sign in</h1><p>Choose your account type and enter your details.</p><div className="role-tabs" role="group" aria-label="Sign-in type"><button type="button" aria-pressed={role === 'client'} className={role === 'client' ? 'selected' : ''} onClick={() => changeLoginRole('client')}>Client</button><button type="button" aria-pressed={role === 'admin'} className={role === 'admin' ? 'selected' : ''} onClick={() => changeLoginRole('admin')}>Admin</button></div><form key={role} onSubmit={login}>
         {role === 'admin' && <><label>Email address<input type="email" name="identifier" autoComplete="username" placeholder="Admin email address" required/></label><label>Password<input type="password" name="password" autoComplete="current-password" placeholder="Your password" required/></label></>}
         {role === 'client' && <>
-          <div className="google-login-panel"><strong>Sign in with Google</strong><p>Choose the Google account registered to your client profile. Review and accept the terms before continuing to your dashboard.</p><GoogleIdentityButton theme="filled_black" className="google-login-identity" disabled={busy} onCredential={credential => { setPendingGoogleCredential(credential); setTermsDialogChecked(false); setTermsDialogOpen(true); setNotice(''); setNoticeIsError(false) }}/></div>
+          <div className="google-login-panel"><GoogleIdentityButton theme="filled_black" className="google-login-identity" disabled={busy} onCredential={credential => { setPendingGoogleCredential(credential); setTermsDialogChecked(false); setTermsDialogOpen(true); setNotice(''); setNoticeIsError(false) }}/></div>
           <div className="login-method-divider"><span>OR SIGN IN WITH REGISTERED DETAILS</span></div><label>Registered email, mobile number, or GST number<input type="text" name="identifier" autoComplete="username" placeholder="Email, mobile, or GST number" required/></label>
           <section className="login-captcha" aria-labelledby="login-captcha-title"><div className="login-captcha-heading"><div><span className="eyebrow">HUMAN VERIFICATION</span><strong id="login-captcha-title">Quick security check</strong></div><button type="button" className="captcha-refresh" onClick={() => setLoginCaptchaRevision(value => value + 1)} disabled={loginCaptchaLoading}><Sparkles size={14}/> New code</button></div><div className="login-captcha-body"><div className="captcha-image-frame">{loginCaptchaLoading ? <span>Loading secure code…</span> : loginCaptcha?.image ? <img src={loginCaptcha.image} alt="Five-character CAPTCHA code. Enter the characters shown."/> : <span>Code unavailable</span>}</div><label htmlFor="client-captcha-answer">Enter the code<input id="client-captcha-answer" name="captchaAnswer" type="text" autoComplete="off" autoCapitalize="characters" spellCheck="false" maxLength={5} value={loginCaptchaAnswer} onChange={event => setLoginCaptchaAnswer(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="5 characters" required aria-describedby="login-captcha-help"/></label></div><p id="login-captcha-help">Enter the five letters and numbers shown. The code expires in four minutes.</p>{loginCaptchaError && <small className="login-captcha-error" role="alert">{loginCaptchaError} <button type="button" onClick={() => setLoginCaptchaRevision(value => value + 1)}>Try again</button></small>}</section>
           <div className="login-terms-row"><label className="login-terms-accept"><input type="checkbox" name="termsAccepted" required checked={clientTermsAccepted} onChange={event => event.target.checked ? openTermsDialog() : setClientTermsAccepted(false)}/><span>I have read and accept the Terms &amp; Conditions.</span></label><button type="button" className="login-terms-link" onClick={() => go('terms')}>Read terms</button></div>
