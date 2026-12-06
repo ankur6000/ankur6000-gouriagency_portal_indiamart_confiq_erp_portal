@@ -201,6 +201,13 @@
 .account-delete-box strong{color:#583d39;font-size:11px}
 .account-delete-box p{max-width:475px;margin:5px 0 0;color:#7d6e6a;font-size:10px;line-height:1.6}
 .trash-bin-panel{margin-top:22px}
+.trash-bulk-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:14px 0;padding:12px 16px;border:1px solid #e2e8e1;border-radius:8px;background:#f8faf7}
+.trash-select-all,.trash-row-select{display:inline-flex;align-items:center;gap:9px;color:#526258;font-size:10px;font-weight:650;cursor:pointer}
+.trash-select-all input,.trash-row-select input{width:16px;height:16px;accent-color:#416b55;cursor:pointer}
+.trash-select-all input:disabled,.trash-row-select input:disabled{cursor:not-allowed}
+.trash-bulk-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.trash-row-select{flex:0 0 20px;justify-content:center}
+@media(max-width:600px){.trash-bulk-toolbar{align-items:stretch;flex-direction:column}.trash-bulk-actions{display:grid;grid-template-columns:1fr}.trash-bulk-actions .button{width:100%}.trash-bin-item{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start}.trash-bin-item .trash-bin-details{grid-column:2}.trash-bin-item .trash-bin-actions{grid-column:2}.trash-bin-item .trash-row-select{padding-top:3px}}
 .trash-bin-panel>.panel-heading p{margin:6px 0 0;color:#778179;font-size:10px;line-height:1.5}
 .trash-bin-list{display:flex;flex-direction:column}
 .trash-bin-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 22px;border-top:1px solid #e9ede7}

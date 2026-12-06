@@ -3274,6 +3274,7 @@ function App() {
   const [profiles, setProfiles] = useState([])
   const [trash, setTrash] = useState([])
   const [trashSearch, setTrashSearch] = useState('')
+  const [selectedTrashIds, setSelectedTrashIds] = useState([])
   const [profileSearch, setProfileSearch] = useState('')
   const [profileOrderSearch, setProfileOrderSearch] = useState({})
   const [adminOrderSearch, setAdminOrderSearch] = useState('')
@@ -4106,7 +4107,9 @@ function App() {
       if (data.profile) setProfiles(prev => prev.some(profile => profile.id === data.profile.id) ? prev.map(profile => profile.id === data.profile.id ? data.profile : profile) : [data.profile, ...prev])
       const restoredOrders = data.orders || (data.order ? [data.order] : [])
       if (restoredOrders.length) setOrders(prev => [...restoredOrders.filter(order => !prev.some(current => current.id === order.id)), ...prev])
-      setTrash(prev => prev.filter(record => !(data.deletedIds || [item.id]).includes(record.id)))
+      const deletedIds = data.deletedIds || [item.id]
+      setTrash(prev => prev.filter(record => !deletedIds.includes(record.id)))
+      setSelectedTrashIds(prev => prev.filter(id => !deletedIds.includes(id)))
       setOrderNotice(`${item.label} restored to active records.`)
       notifyActionSuccess(`${item.label} restored successfully.`)
     } catch (err) { setOrderNotice(err.message || 'Could not restore this record.') }
@@ -4119,11 +4122,43 @@ function App() {
       const response = await fetch(`${API}/trash/${encodeURIComponent(item.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${user.token}` } })
       const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not permanently delete this record.')
-      setTrash(prev => prev.filter(record => !(data.deletedIds || [item.id]).includes(record.id)))
+      const deletedIds = data.deletedIds || [item.id]
+      setTrash(prev => prev.filter(record => !deletedIds.includes(record.id)))
+      setSelectedTrashIds(prev => prev.filter(id => !deletedIds.includes(id)))
       setOrderNotice(`${item.label} permanently deleted.`)
       notifyActionSuccess(`${item.label} permanently deleted.`)
     } catch (err) { setOrderNotice(err.message || 'Could not permanently delete this record.') }
     finally { setTrashAction('') }
+  }
+
+  const permanentlyDeleteTrashItems = async (records, deleteAll = false) => {
+    const ids = [...new Set(records.map(item => item.id))]
+    if (!ids.length) return
+    const label = deleteAll ? 'all ' + ids.length + ' records in the trash bin' : ids.length + ' selected record' + (ids.length === 1 ? '' : 's')
+    if (!window.confirm('Permanently delete ' + label + '? This cannot be undone.')) return
+    setTrashAction('bulk'); setOrderNotice('')
+    try {
+      const response = await fetch(API + '/trash/bulk', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer ' + user.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids })
+      })
+      const data = await readApiJson(response)
+      if (!response.ok) throw new Error(data.error || 'Could not permanently delete the selected records.')
+      const deletedIds = data.deletedIds || ids
+      setTrash(prev => prev.filter(item => !deletedIds.includes(item.id)))
+      setSelectedTrashIds(prev => prev.filter(id => !deletedIds.includes(id)))
+      setOrderNotice(data.message || (deletedIds.length + ' trash record' + (deletedIds.length === 1 ? '' : 's') + ' permanently deleted.'))
+      notifyActionSuccess(data.message || (deletedIds.length + ' trash record' + (deletedIds.length === 1 ? '' : 's') + ' permanently deleted.'))
+    } catch (err) { setOrderNotice(err.message || 'Could not permanently delete the selected records.') }
+    finally { setTrashAction('') }
+  }
+  const toggleVisibleTrashSelection = () => {
+    const visibleIds = visibleTrash.map(item => item.id)
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedTrashIds.includes(id))
+    setSelectedTrashIds(previous => allSelected
+      ? previous.filter(id => !visibleIds.includes(id))
+      : [...new Set([...previous, ...visibleIds])])
   }
   const deleteClientProfile = async () => {
     const profile = user?.profile
@@ -4659,12 +4694,14 @@ function App() {
         {adminTab === 'trash' && <section className="dash-panel trash-bin-panel">
           <div className="panel-heading"><div><span className="eyebrow">30-DAY RECOVERY</span><h2>Trash bin</h2><p>Deleted profiles and orders are permanently removed after 30 days.</p></div><span className="count-pill">{trash.length} items</span></div>
           {orderNotice && <div className="admin-notice" role="status">{orderNotice}</div>}
-          <div className="profile-search-toolbar trash-search-toolbar"><label className="profile-search-field"><span>Search deleted records</span><input type="search" value={trashSearch} onChange={event => setTrashSearch(event.target.value)} placeholder="Mobile, email, GST, or order ID" /></label><small>{visibleTrash.length} of {trash.length} records</small></div>
+          <div className="profile-search-toolbar trash-search-toolbar"><label className="profile-search-field"><span>Search deleted records</span><input type="search" value={trashSearch} onChange={event => { setTrashSearch(event.target.value); setSelectedTrashIds([]) }} placeholder="Mobile, email, GST, or order ID" /></label><small>{visibleTrash.length} of {trash.length} records</small></div>
+          {trash.length > 0 && <div className="trash-bulk-toolbar"><label className="trash-select-all"><input type="checkbox" checked={visibleTrash.length > 0 && visibleTrash.every(item => selectedTrashIds.includes(item.id))} onChange={toggleVisibleTrashSelection} disabled={!visibleTrash.length || trashAction === 'bulk'} /><span>Select all matching records</span></label><div className="trash-bulk-actions"><button type="button" className="button danger compact-danger" onClick={() => permanentlyDeleteTrashItems(visibleTrash.filter(item => selectedTrashIds.includes(item.id)))} disabled={!selectedTrashIds.some(id => visibleTrash.some(item => item.id === id)) || Boolean(trashAction)}>{trashAction === 'bulk' ? <LoadingAction label="Deleting records…"/> : `Delete selected (${visibleTrash.filter(item => selectedTrashIds.includes(item.id)).length})`}</button><button type="button" className="button danger compact-danger" onClick={() => permanentlyDeleteTrashItems(trash, true)} disabled={Boolean(trashAction)}>{trashAction === 'bulk' ? <LoadingAction label="Deleting records…"/> : `Delete all records (${trash.length})`}</button></div></div>}
           {visibleTrash.length ? <div className="trash-bin-list">{visibleTrash.map(item => {
             const daysLeft = Math.max(0, Math.ceil((Date.parse(item.expiresAt) - Date.now()) / 86400000))
             return <article className="trash-bin-item" key={item.id}>
+              <label className="trash-row-select" aria-label={`Select ${item.label}`}><input type="checkbox" checked={selectedTrashIds.includes(item.id)} onChange={() => setSelectedTrashIds(previous => previous.includes(item.id) ? previous.filter(id => id !== item.id) : [...previous, item.id])} disabled={trashAction === 'bulk'} /></label>
               <div className="trash-bin-details"><strong>{item.label}</strong><span>{item.type === 'profile' ? `Customer profile · ${item.orderCount} active order${item.orderCount === 1 ? '' : 's'}` : `Order ${item.orderId || ''}`}{item.reason === 'rejected order' ? ' · Rejected' : ''}</span>{(item.email || item.mobile) && <small>{item.email}{item.email && item.mobile ? ' · ' : ''}{item.mobile ? `Mobile ${item.mobile}` : ''}</small>}<small>Deleted {formatTimestamp(item.deletedAt)} · {daysLeft} day{daysLeft === 1 ? '' : 's'} left · by {item.deletedBy}</small></div>
-              <div className="trash-bin-actions"><button type="button" className="button outline compact-danger" disabled={trashAction === item.id} onClick={() => restoreTrashItem(item)}>{trashAction === item.id ? <LoadingAction label="Restoring record…"/> : 'Restore'}</button><button type="button" className="button danger compact-danger" disabled={trashAction === item.id} onClick={() => permanentlyDeleteTrashItem(item)}>Delete permanently</button></div>
+              <div className="trash-bin-actions"><button type="button" className="button outline compact-danger" disabled={Boolean(trashAction)} onClick={() => restoreTrashItem(item)}>{trashAction === item.id ? <LoadingAction label="Restoring record…"/> : 'Restore'}</button><button type="button" className="button danger compact-danger" disabled={Boolean(trashAction)} onClick={() => permanentlyDeleteTrashItem(item)}>Delete permanently</button></div>
             </article>
           })}</div> : trash.length ? <div className="profile-search-empty">No deleted records match that mobile number, email, GST, or order ID.</div> : <div className="empty-state trash-empty-state"><h3>Trash bin is empty.</h3><p>Deleted profiles and orders will appear here for 30 days.</p></div>}
         </section>}

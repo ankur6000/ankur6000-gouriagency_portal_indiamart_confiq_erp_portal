@@ -5491,6 +5491,49 @@ const server = http.createServer(async (req, res) => {
     persistPortalState()
     return json(res, 200, { restored: true, order, profile: safeProfile(profile), deletedIds: [item.id] })
   }
+
+  if (req.method === 'DELETE' && url.pathname === '/api/trash/bulk') {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
+    const body = await readJson(req, res)
+    if (!body) return
+    const requestedIds = Array.isArray(body.ids) ? [...new Set(body.ids.map(value => String(value || '').trim()).filter(Boolean))] : []
+    if (!requestedIds.length) return json(res, 400, { error: 'Select at least one trash record to delete.' })
+    const requested = new Set(requestedIds)
+    const selectedItems = trash.filter(item => requested.has(item.id))
+    if (!selectedItems.length) return json(res, 404, { error: 'The selected trash records have expired or were already removed.' })
+    const deletedIds = []
+    for (const item of selectedItems) {
+      if (!trash.some(record => record.id === item.id)) continue
+      if (item.type === 'profile' && item.payload?.profile) {
+        const profile = item.payload.profile
+        profile.updatedAt = new Date().toISOString()
+        queueProfileUpdateEmail(profile, [['Profile status', 'Permanently deleted from the recovery bin'], ['Deleted at', emailTimestamp(profile.updatedAt)]], null, {
+          title: 'Customer profile permanently deleted', sectionTitle: 'Record update',
+          introduction: 'An administrator permanently deleted this customer profile from the recovery bin. This profile can no longer be restored.',
+          attachmentNote: 'Contact Gouri Agency if you need assistance with a new registration.'
+        })
+      } else if (item.type === 'order' && item.payload) {
+        const order = item.payload
+        order.updatedAt = new Date().toISOString()
+        const profile = [...profilesByGst.values()].find(record => record.id === order.profileId)
+        queueOrderUpdateEmail(profile, order, [['Record status', 'Permanently deleted from the recovery bin'], ['Deleted at', emailTimestamp(order.updatedAt)]], null, {
+          introduction: 'An administrator permanently deleted order ' + order.id + ' from the recovery bin. This order can no longer be restored.',
+          attachmentNote: 'Contact Gouri Agency if you need assistance with this order record.'
+        })
+      }
+      const itemDeletedIds = item.type === 'profile'
+        ? trash.filter(record => record.id === item.id || (record.type === 'order' && record.profileId === item.profileId)).map(record => record.id)
+        : [item.id]
+      for (let index = trash.length - 1; index >= 0; index--) {
+        if (itemDeletedIds.includes(trash[index].id)) trash.splice(index, 1)
+      }
+      deletedIds.push(...itemDeletedIds)
+    }
+    persistPortalState()
+    return json(res, 200, { permanentlyDeleted: true, deletedIds: [...new Set(deletedIds)], message: [...new Set(deletedIds)].length + ' trash record' + ([...new Set(deletedIds)].length === 1 ? '' : 's') + ' permanently deleted.' })
+  }
+
   if (req.method === 'DELETE' && url.pathname.startsWith('/api/trash/')) {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
