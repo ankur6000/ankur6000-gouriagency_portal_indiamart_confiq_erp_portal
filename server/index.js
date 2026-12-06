@@ -4057,8 +4057,6 @@ const server = http.createServer(async (req, res) => {
     const body = await readJson(req, res)
     if (!body) return
     if (body.termsAccepted !== true) return json(res, 400, { error: 'Accept the Terms & Conditions before signing in.' })
-    const captchaError = validateClientLoginCaptcha(body.captchaId, body.captchaAnswer)
-    if (captchaError) return json(res, 400, { error: captchaError })
     let googleIdentity
     try { googleIdentity = await verifyGoogleIdentityCredential(body.credential) }
     catch (error) { return json(res, error.status || 401, { error: error.status ? error.message : 'Google could not verify this sign-in. Please try again.' }) }
