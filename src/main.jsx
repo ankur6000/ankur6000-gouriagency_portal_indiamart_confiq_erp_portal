@@ -63,7 +63,7 @@ function GoogleIdentityButton({ text = 'signin_with', disabled = false, onCreden
             else setMessage('Google did not return a sign-in credential. Please try again.')
           }
         })
-        window.google.accounts.id.renderButton(hostRef.current, { type: 'standard', theme: 'outline', size: 'large', text, shape: 'rectangular', logo_alignment: 'left', width: Math.max(220, Math.min(380, Math.floor(hostRef.current.clientWidth || 320))) })
+        window.google.accounts.id.renderButton(hostRef.current, { type: 'standard', theme: 'outline', size: 'medium', text, shape: 'rectangular', logo_alignment: 'left', width: Math.max(200, Math.min(380, Math.floor(hostRef.current.clientWidth || 320))) })
       } catch (error) { if (active) setMessage(error.message || 'Google sign-in is unavailable right now.') }
     }
     render()
@@ -4309,7 +4309,7 @@ function App() {
         </form>
       </main>}
 
-      {page === 'login' && <main className="login-page"><div className="login-card"><div className="login-mark"><Mark/></div><div className="eyebrow"><span className="live-dot"/> CLIENT OR ADMIN</div><h1>Sign in</h1><p>Choose your account type and enter your details.</p><div className="role-tabs" role="group" aria-label="Sign-in type"><button type="button" aria-pressed={role === 'client'} className={role === 'client' ? 'selected' : ''} onClick={() => changeLoginRole('client')}>Client</button><button type="button" aria-pressed={role === 'admin'} className={role === 'admin' ? 'selected' : ''} onClick={() => changeLoginRole('admin')}>Admin</button></div><form key={role} onSubmit={login}>
+      {page === 'login' && <main className="login-page"><aside className="login-showcase" aria-label="Gouri Agency client portal"><div className="login-showcase-brand"><Mark/><span><strong>GOURI AGENCY</strong><small>WHOLESALE PHARMACEUTICAL DISTRIBUTION</small></span></div><div className="login-showcase-copy"><span className="login-showcase-kicker"><LockKeyhole size={13}/> SECURE CLIENT PORTAL</span><h2>Good business<br/><em>starts here.</em></h2><p>Manage your orders, payments, statements, and account in one secure workspace.</p></div><div className="login-showcase-points"><div><ShieldCheck size={17}/><span>Protected account access</span></div><div><Package size={17}/><span>Orders and records together</span></div></div><small className="login-showcase-caption">For registered clients and agency administrators.</small></aside><section className="login-card"><div className="eyebrow"><span className="live-dot"/> CLIENT OR ADMIN</div><h1>Sign in</h1><p>Choose your account type and enter your details.</p><div className="role-tabs" role="group" aria-label="Sign-in type"><button type="button" aria-pressed={role === 'client'} className={role === 'client' ? 'selected' : ''} onClick={() => changeLoginRole('client')}>Client</button><button type="button" aria-pressed={role === 'admin'} className={role === 'admin' ? 'selected' : ''} onClick={() => changeLoginRole('admin')}>Admin</button></div><form key={role} onSubmit={login}>
         {role === 'admin' && <><label>Email address<input type="email" name="identifier" autoComplete="username" placeholder="Admin email address" required/></label><label>Password<input type="password" name="password" autoComplete="current-password" placeholder="Your password" required/></label></>}
         {role === 'client' && <>
           <div className="google-login-panel"><strong>Sign in with Google</strong><p>Use the Google account for your existing registered email. Google sign-in does not create a new profile.</p><GoogleIdentityButton disabled={busy || !clientTermsAccepted} onCredential={loginWithGoogle}/>{!clientTermsAccepted && <small>Accept the terms below to enable Google sign-in. CAPTCHA is only required for registered-details sign-in.</small>}</div>
@@ -4320,7 +4320,7 @@ function App() {
         </>}
         {noticeIsError && notice && <div className="error-note" role="alert">{notice}</div>}
         {role === 'admin' && <button className="button dark full" disabled={busy}>{busy ? <LoadingAction loading label="Signing in…"/> : <>Sign in <ArrowRight size={16}/></>}</button>}
-      </form><div className="login-help"><CircleHelp size={14}/> Need help? <a href="mailto:gouriagency185@gmail.com">Contact us</a></div></div></main>}
+      </form><div className="login-help"><CircleHelp size={14}/> Need help? <a href="mailto:gouriagency185@gmail.com">Contact us</a></div></section></main>}
 
       {page === 'payment-success' && user?.role === 'client' && paymentSuccess && <PaymentSuccessPage details={paymentSuccess} token={user.token} email={user.profile?.email || user.email} onReturn={() => { setClientTab('orders'); go('client') }}/>}
 
