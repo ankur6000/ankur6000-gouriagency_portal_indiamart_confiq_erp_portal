@@ -3054,6 +3054,38 @@ function PaymentSuccessPage({ details, token, email, onReturn }) {
   </main>
 }
 
+function OrderConfirmationPage({ details, onReturn, onSignIn }) {
+  const [downloadMessage, setDownloadMessage] = useState('')
+  const [downloadError, setDownloadError] = useState(false)
+  const order = details?.order
+  const items = order?.items || []
+  const emailMessage = details?.emailStatus === 'sent'
+    ? `A copy of the order PDF was emailed to ${details.email}.`
+    : details?.emailStatus === 'needs_configuration'
+      ? 'Your order is saved. Email delivery needs the agency mail service to be configured.'
+      : `The order PDF is queued for ${details?.email || 'your registered email address'}.`
+  const downloadOrderPdf = () => {
+    const downloaded = downloadPdfDataUrl(details?.pdf)
+    setDownloadMessage(downloaded ? 'Your order and profile PDF download has started.' : 'The PDF is not available here. Please contact Gouri Agency for a copy.')
+    setDownloadError(!downloaded)
+  }
+  if (!order) return null
+  return <main className="inner-page payment-success-page order-confirmation-page">
+    <section className="payment-success-card order-confirmation-card" aria-labelledby="order-confirmation-title">
+      <div className="payment-success-check"><Check size={25}/></div>
+      <span className="eyebrow">ORDER REQUEST RECEIVED</span>
+      <h1 id="order-confirmation-title">Order submitted.</h1>
+      <p>Your order request has been recorded and is waiting for Gouri Agency approval. Keep the order ID below for reference.</p>
+      <div className="order-confirmation-id"><span>YOUR ORDER ID</span><strong>{order.id}</strong><small>Created {formatTimestamp(order.date)}</small></div>
+      <dl className="payment-success-details order-confirmation-details"><div><dt>Shop</dt><dd>{order.shopName || details.profile?.shopName || 'Registered client'}</dd></div><div><dt>Current status</dt><dd><span className="order-confirmation-status">{order.status || 'In progress'}</span></dd></div><div><dt>Order date and time</dt><dd>{formatTimestamp(order.date)}</dd></div><div><dt>Registered email</dt><dd>{details.email || 'On file'}</dd></div></dl>
+      <section className="order-confirmation-items" aria-label="Items submitted"><strong>Items in this order</strong>{items.length ? items.map((item, index) => <div key={`${order.id}-item-${index}`}><span>{item.name}</span><b>{item.quantity}</b></div>) : <p>Order items are included in the downloadable PDF.</p>}</section>
+      <p className={`payment-success-message${downloadError ? ' error' : ''}`} role={downloadError ? 'alert' : 'status'}>{downloadMessage || 'Download a copy of your order and profile PDF for your records.'}</p>
+      <p className="payment-success-email">{emailMessage}</p>
+      <div className="payment-success-actions order-confirmation-actions"><button className="button dark" type="button" disabled={!details?.pdf} onClick={downloadOrderPdf}>Download order &amp; profile PDF <ArrowDown size={15}/></button><button className="button outline" type="button" onClick={onReturn}>{details.returnPage === 'client' ? 'View my orders' : details.returnPage === 'admin' ? 'Return to admin' : 'Back to home'} <ArrowRight size={15}/></button>{details.returnPage === 'home' && <button className="text-button order-confirmation-sign-in" type="button" onClick={onSignIn}>Sign in to track this order <ArrowUpRight size={14}/></button>}</div>
+    </section>
+  </main>
+}
+
 const shopDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const shopTimeZone = 'Asia/Kolkata'
 function ShopHours() {
@@ -3118,6 +3150,7 @@ function App() {
   const [adminTab, setAdminTab] = useState('overview')
   const [externalPortal, setExternalPortal] = useState(null)
   const [paymentSuccess, setPaymentSuccess] = useState(null)
+  const [orderConfirmation, setOrderConfirmation] = useState(null)
   const [role, setRole] = useState('client')
   const [loginCaptcha, setLoginCaptcha] = useState(null)
   const [loginCaptchaAnswer, setLoginCaptchaAnswer] = useState('')
@@ -3793,11 +3826,7 @@ function App() {
       if (user?.token && ['client', 'admin'].includes(user.role)) headers.Authorization = `Bearer ${user.token}`
       const response = await fetch(`${API}/orders`, { method: 'POST', headers, body: JSON.stringify(payload) })
       const data = await readApiJson(response); if (!response.ok) throw new Error(data.error)
-      const downloaded = downloadPdfDataUrl(data.latestLedgerPdf)
-      const emailMessage = data.emailStatus === 'needs_configuration'
-        ? ' Email sending needs mail service setup.'
-        : ' The PDF was emailed or queued for delivery.'
-      setNotice(`Order ${data.order.id} submitted and is waiting for admin approval.${downloaded ? ' Your order and profile PDF was downloaded.' : ''}${emailMessage}`); formElement.reset()
+      setNotice(''); setNoticeIsError(false); formElement.reset()
       notifyActionSuccess(`Order ${data.order.id} submitted and is awaiting admin approval.`)
       setItems([{ name: '', quantity: '' }])
       if (!quickClientOrder) setIndiaMartCustomer('')
@@ -3820,8 +3849,16 @@ function App() {
         setUser(current => ({ ...current, profile: data.profile, name: data.profile.ownerName || data.profile.shopName, email: data.profile.email }))
         setClientOrders(prev => [data.order, ...prev])
         setClientTab('in-progress-orders')
-        setPage('client')
       }
+      setOrderConfirmation({
+        order: data.order,
+        profile: data.profile,
+        pdf: data.latestLedgerPdf || null,
+        emailStatus: data.emailStatus || null,
+        email: data.profile?.email || data.order?.email || '',
+        returnPage: user?.role === 'client' ? 'client' : user?.role === 'admin' ? 'admin' : 'home'
+      })
+      setPage('order-success'); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) { setNotice(err.message || 'Could not send your request. Is the API server running?'); setNoticeIsError(true) } finally { setBusy(false) }
   }
   const updateItem = (index, field, value) => {
@@ -4352,6 +4389,7 @@ function App() {
         {role === 'admin' && <button className="button dark full" disabled={busy}>{busy ? <LoadingAction loading label="Signing in…"/> : <>Sign in <ArrowRight size={16}/></>}</button>}
       </form><div className="login-help"><CircleHelp size={14}/> Need help? <a href="mailto:gouriagency185@gmail.com">Contact us</a></div></section></main>}
 
+      {page === 'order-success' && orderConfirmation && <OrderConfirmationPage details={orderConfirmation} onReturn={() => { if (orderConfirmation.returnPage === 'client') { setClientTab('in-progress-orders'); go('client') } else if (orderConfirmation.returnPage === 'admin') { setAdminTab('orders'); go('admin') } else go('home') }} onSignIn={() => go('login')}/>}
       {page === 'payment-success' && user?.role === 'client' && paymentSuccess && <PaymentSuccessPage details={paymentSuccess} token={user.token} email={user.profile?.email || user.email} onReturn={() => { setClientTab('orders'); go('client') }}/>}
 
       {page === 'client' && <main className="inner-page dashboard"><div className="dash-head"><div><div className="eyebrow"><span className="live-dot"/> CLIENT WORKSPACE</div><h1 className="inner-title">Hello, <em>{user?.name || 'there'}.</em></h1><p className="inner-lede">Manage your profile, place orders, and track each request here.</p>{user?.profile?.lastLoginAt && <p className="client-last-login">Last login <time dateTime={user.profile.lastLoginAt}>{formatTimestamp(user.profile.lastLoginAt)} IST</time></p>}</div><div className="dashboard-head-tools"><button type="button" className="button outline dashboard-back-button" onClick={() => clientTab === 'overview' ? go('home') : setClientTab('overview')}><ArrowLeft size={15}/>{clientTab === 'overview' ? 'Back to home' : 'Back to overview'}</button><DashboardClock/><div className="workspace-actions"><button className="button dark" disabled={Boolean(user?.profile?.profileFrozen)} onClick={() => go('orders')}>Place order <Plus size={16}/></button><button className="button outline" disabled={Boolean(user?.profile?.profileFrozen)} onClick={() => go('orders')}>Bulk upload <ArrowUpRight size={15}/></button><button className="button outline" onClick={logout}>Sign out</button></div></div></div>
