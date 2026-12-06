@@ -2078,3 +2078,94 @@ p{line-height:1.7}
 .dashboard .client-document-section .profile-update-letter-list{margin:0;background:#fafcf9}
 .dashboard .client-document-section .order-attachments{margin:0}
 @media(max-width:700px){.dashboard .client-profile-hero{align-items:flex-start;flex-direction:column;margin:14px 14px 12px;padding:17px}.dashboard .client-profile-identity .profile-avatar{width:58px;height:58px;flex-basis:58px}.dashboard .client-profile-identity h3{font-size:18px}.dashboard .client-profile-hero .profile-pencil-button{width:100%;justify-content:center}.dashboard .client-profile-status-grid{grid-template-columns:1fr;margin:0 14px 15px}.dashboard .client-profile-field-groups{padding:0 14px}.dashboard .client-profile-readonly>.google-profile-connection{margin:15px 14px}.dashboard .client-download-feature{grid-template-columns:auto minmax(0,1fr);margin:0 14px;padding:15px}.dashboard .client-download-feature .button{grid-column:1/-1;width:100%;justify-content:center}.dashboard .client-document-section{margin:0 14px;padding:14px}}
+
+
+/* Polished two-way portal chat and bank-style client statement. */
+.dashboard .communications-panel{display:grid;gap:14px}
+.dashboard .communications-panel>.panel-heading{margin-bottom:0}
+.dashboard .communication-chat-card{overflow:hidden;border:1px solid #dce6da;border-radius:14px;background:#fff;box-shadow:0 10px 28px #1b38240b}
+.dashboard .communication-chat-topbar{display:flex;align-items:center;gap:11px;padding:14px 17px;border-bottom:1px solid #e5ece3;background:linear-gradient(110deg,#f5f8f3,#fff)}
+.communication-chat-avatar,.communication-message-avatar{display:grid;place-items:center;flex:0 0 auto;width:36px;height:36px;border:1px solid #cbdcc7;border-radius:50%;background:#e8f1e4;color:#345c43;font-size:10px;font-weight:800;letter-spacing:.3px}
+.communication-chat-topbar>div{display:grid;gap:3px;min-width:0}
+.communication-chat-topbar>div strong{color:#28392e;font-size:13px;overflow-wrap:anywhere}
+.communication-chat-topbar>div small{color:#748177;font-size:10px;line-height:1.45}
+.communication-chat-live{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:#53755c;font-size:9px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;white-space:nowrap}
+.communication-chat-live i{width:7px;height:7px;border-radius:50%;background:#78a975;box-shadow:0 0 0 3px #78a97520}
+.dashboard .communication-chat-card .communication-thread{display:flex;flex-direction:column;align-items:stretch;gap:14px;max-height:min(58vh,560px);min-height:270px;overflow:auto;padding:17px;background:radial-gradient(ellipse at top,#f8fbf7,#f2f6f1 76%);scroll-behavior:smooth}
+.dashboard .communication-thread-heading{position:sticky;z-index:1;top:-17px;flex:0 0 auto;padding:7px 0 11px;background:#f6f9f4ed;backdrop-filter:blur(7px)}
+.dashboard .communication-message{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:end;gap:8px;width:min(88%,680px);max-width:88%;justify-self:start;padding:0;border:0;background:transparent;box-shadow:none}
+.dashboard .communication-message.own-message{grid-template-columns:minmax(0,1fr) 30px;align-self:flex-end;justify-self:end;border:0;background:transparent;box-shadow:none}
+.communication-message-avatar{width:28px;height:28px;background:#fff;font-size:8px;box-shadow:0 3px 9px #223c2510}
+.communication-message.own-message .communication-message-avatar{grid-column:2;grid-row:1;background:#e6eee4;color:#4d6752}
+.communication-message-bubble{min-width:0;padding:11px 13px;border:1px solid #e0e8dd;border-radius:13px 13px 13px 4px;background:#fff;box-shadow:0 4px 13px #19362208}
+.communication-message.own-message .communication-message-bubble{grid-column:1;grid-row:1;border-color:#315847;border-radius:13px 13px 4px 13px;background:linear-gradient(145deg,#315847,#274638);color:#fff;box-shadow:0 5px 14px #21443320}
+.communication-message-bubble .communication-message-heading{align-items:center;margin-bottom:6px}
+.communication-message-bubble .communication-message-heading strong{font-size:10px;color:#34483a}
+.communication-message-bubble .communication-message-heading small,.communication-message-bubble .communication-message-heading time{font-size:8px;color:#879288}
+.communication-message.own-message .communication-message-bubble .communication-message-heading strong,.communication-message.own-message .communication-message-bubble .communication-message-heading small,.communication-message.own-message .communication-message-bubble .communication-message-heading time{color:#d5e3d7}
+.communication-message-bubble h3{margin:7px 0 5px;padding-bottom:6px;border-bottom:1px solid #edf0eb;color:#334639;font-size:11px;font-weight:700;line-height:1.4}
+.communication-message.own-message .communication-message-bubble h3{border-color:#ffffff2b;color:#f7fbf6}
+.communication-message-bubble p{font-size:11px;line-height:1.65;color:#4d5c51}
+.communication-message.own-message .communication-message-bubble p{color:#f2f7f1}
+.communication-message-bubble .communication-delivery{margin-top:7px;font-size:8px;color:#879288}
+.communication-message.own-message .communication-message-bubble .communication-delivery{color:#d4e1d6;text-align:right}
+.dashboard .communication-compose{display:grid;gap:11px;padding:16px;border:1px solid #dce6da;border-radius:13px;background:#fff;box-shadow:0 6px 18px #1b382408}
+.dashboard .communication-compose h3{font-size:13px}
+.dashboard .communication-compose>label:not(.communication-upload){gap:6px;font-size:10px}
+.dashboard .communication-compose input[type="text"],.dashboard .communication-compose textarea{border-radius:8px;background:#fbfcfa;font-size:12px}
+.dashboard .communication-compose textarea{min-height:96px}
+.dashboard .communication-compose>.button{min-height:42px;border-radius:8px}
+.dashboard .communication-upload{border-radius:9px;background:#f8faf7}
+.dashboard .communication-recipient-note{border-color:#dce6da;border-radius:9px;background:#f8faf7}
+.dashboard .client-bank-statement{display:grid;gap:15px;margin:18px 20px 0;padding:18px;border:1px solid #dce5da;border-radius:13px;background:linear-gradient(145deg,#fff,#f8fbf7);box-shadow:0 8px 22px #1b382408}
+.bank-statement-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.bank-statement-heading>div{display:grid;gap:4px;min-width:0}
+.bank-statement-heading .eyebrow{font-size:8px}
+.bank-statement-heading h3{margin:0;color:#25392d;font:600 17px/1.3 'Manrope',sans-serif;letter-spacing:-.35px}
+.bank-statement-heading p{margin:0;color:#78847a;font-size:10px;line-height:1.5}
+.bank-statement-count{flex:0 0 auto;padding:6px 9px;border:1px solid #dfe8dc;border-radius:999px;background:#f5f8f3;color:#58705a;font-size:9px;font-weight:700}
+.bank-statement-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.bank-statement-summary article{display:grid;gap:7px;min-width:0;padding:12px;border:1px solid #e1e8df;border-radius:9px;background:#f8faf7}
+.bank-statement-summary article.balance{border-color:#cbdcc7;background:#eef5eb}
+.bank-statement-summary span{color:#78847a;font-size:8px;font-weight:700;letter-spacing:.6px;text-transform:uppercase}
+.bank-statement-summary strong{color:#2b4935;font:700 16px 'Manrope',sans-serif;overflow-wrap:anywhere}
+.bank-statement-table-wrap{width:100%;overflow:auto;border:1px solid #e1e8df;border-radius:9px;background:#fff}
+.bank-statement-table{width:100%;min-width:760px;border-collapse:collapse;text-align:left}
+.bank-statement-table th{padding:10px 12px;background:#f1f5ef;color:#66766a;font-size:8px;font-weight:800;letter-spacing:.65px;text-transform:uppercase;white-space:nowrap}
+.bank-statement-table td{padding:11px 12px;border-top:1px solid #edf0eb;color:#4b594f;font-size:10px;vertical-align:top}
+.bank-statement-table tr:hover td{background:#fbfdfb}
+.bank-statement-table td:first-child{min-width:142px;color:#69766d;white-space:nowrap}
+.bank-statement-table td:first-child time{font-size:9px}
+.bank-statement-table td:nth-child(2){min-width:160px}
+.bank-statement-table td:nth-child(2)>strong,.bank-statement-table td:nth-child(2)>small,.bank-statement-table td:nth-child(2)>span{display:block}
+.bank-statement-table td:nth-child(2)>strong{color:#2e4034;font-size:10px}
+.bank-statement-table td:nth-child(2)>small{margin-top:4px;color:#869087;font-size:8px;overflow-wrap:anywhere}
+.bank-statement-status{margin-top:5px;color:#748176;font-size:8px}
+.bank-statement-order-id{color:#365744!important;font-weight:700;white-space:nowrap}
+.bank-statement-table td:nth-last-child(-n+3){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bank-statement-table td.debit{color:#6b5947}
+.bank-statement-table td.credit{color:#36714a;font-weight:700}
+.bank-statement-table td.running-balance{color:#263e30;font-weight:800}
+.bank-statement-empty{display:grid;justify-items:center;gap:7px;padding:30px 15px;border:1px dashed #dce5da;border-radius:9px;color:#728074;text-align:center}
+.bank-statement-empty svg{color:#779271}
+.bank-statement-empty strong{color:#354b3a;font-size:12px}
+.bank-statement-empty span{font-size:10px}
+.bank-statement-footnote{margin:0;color:#859087;font-size:9px;line-height:1.55}
+@media(max-width:700px){
+  .dashboard .communication-chat-topbar{padding:12px}
+  .dashboard .communication-chat-card .communication-thread{min-height:230px;max-height:54vh;padding:12px}
+  .dashboard .communication-thread-heading{top:-12px}
+  .dashboard .communication-message{width:94%;max-width:94%;grid-template-columns:26px minmax(0,1fr);gap:6px}
+  .dashboard .communication-message.own-message{grid-template-columns:minmax(0,1fr) 26px}
+  .communication-message-avatar{width:25px;height:25px;font-size:7px}
+  .communication-message-bubble{padding:10px;border-radius:11px 11px 11px 4px}
+  .communication-message.own-message .communication-message-bubble{border-radius:11px 11px 4px 11px}
+  .communication-message-bubble .communication-message-heading{align-items:flex-start;flex-direction:column;gap:3px}
+  .dashboard .client-bank-statement{margin:14px 12px 0;padding:13px;gap:12px}
+  .bank-statement-summary{grid-template-columns:1fr}
+  .bank-statement-summary article{grid-template-columns:1fr auto;align-items:center;padding:10px}
+  .bank-statement-summary strong{text-align:right;font-size:14px}
+  .bank-statement-heading h3{font-size:15px}
+  .bank-statement-heading p{max-width:260px}
+}
+@media(prefers-reduced-motion:reduce){.dashboard .communication-chat-card .communication-thread{scroll-behavior:auto}}
