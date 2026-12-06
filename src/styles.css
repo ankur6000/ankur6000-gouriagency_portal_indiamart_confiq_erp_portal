@@ -904,6 +904,11 @@ html,body{overflow-x:clip}
 .client-order-timeline li{position:relative;display:grid;grid-template-columns:14px minmax(0,1fr);gap:9px;min-height:54px;padding:0 0 14px}
 .client-order-timeline li:not(:last-child):before{position:absolute;top:10px;bottom:0;left:5px;width:1px;background:#d9dfd8;content:""}
 .client-timeline-dot{position:relative;z-index:1;width:11px;height:11px;margin-top:2px;border:2px solid #8a78d4;border-radius:50%;background:#fff}
+.client-order-timeline li.timeline-created .client-timeline-dot{border-color:#87968a;background:#eef2ed}
+.client-order-timeline li.timeline-created:not(:last-child):before{background:#ccd5cc}
+.client-order-timeline li.timeline-review .client-timeline-dot{border-color:#47765f;background:#e8f2eb}
+.client-order-timeline li.timeline-review:not(:last-child):before{background:#b8d2c0}
+.client-order-timeline li.timeline-review.is-latest .client-timeline-dot{box-shadow:0 0 0 3px #47765f22}
 .client-order-timeline li.timeline-approved .client-timeline-dot{border-color:#4d8060;background:#e7f1e7}
 .client-order-timeline li.timeline-approved:not(:last-child):before{background:#b4d0b4}
 .client-order-timeline li.timeline-approved.is-latest .client-timeline-dot{box-shadow:0 0 0 3px #4d806022}

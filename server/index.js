@@ -6019,6 +6019,7 @@ const server = http.createServer(async (req, res) => {
       id: createOrderId(),
       profileId: profile.id,
       indiaMartCustomer: profile.indiaMartCustomer,
+      reviewQueuedAt: now,
       statusHistory: [{ status: 'In progress', at: now, note: 'Order submitted and waiting for agency review.' }],
       ownerName: data.businessType === 'Sole proprietorship' ? data.ownerName.trim() : '',
       email: data.email.trim(),

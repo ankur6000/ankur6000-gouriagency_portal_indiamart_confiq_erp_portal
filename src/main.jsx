@@ -1133,13 +1133,17 @@ function getClientOrderTimeline(order) {
     events.push({ id, title, note, at, category })
   }
   const statusHistory = Array.isArray(order.statusHistory) ? order.statusHistory : []
-  if (statusHistory.length) {
-    for (const [index, entry] of statusHistory.entries()) {
-      const category = ['Approved', 'Complete'].includes(entry.status) ? 'approved' : entry.status === 'Rejected' ? 'rejected' : entry.status === 'Cancelled' ? 'cancelled' : 'order'
-      add(`status-${index}-${entry.at}`, entry.status || 'Order updated', entry.note || 'Order status updated.', entry.at || entry.createdAt, category)
-    }
-  } else {
-    add('order-created', 'In progress', 'Order submitted and waiting for review.', order.date || order.createdAt, 'order')
+  const initialReviewEntry = statusHistory.find(entry => ['In progress', 'Pending approval'].includes(entry.status))
+  const createdAt = order.createdAt || order.date
+  const reviewAt = order.reviewQueuedAt || initialReviewEntry?.at || initialReviewEntry?.createdAt || createdAt
+  add('order-created', 'Order created', 'Your order request was submitted successfully.', createdAt, 'created')
+  add('review-queued', 'Automatically sent for admin review', 'Your order was added to the Gouri Agency review queue.', reviewAt, 'review')
+  for (const [index, entry] of statusHistory.entries()) {
+    const entryAt = entry.at || entry.createdAt
+    const isInitialQueueStatus = entry === initialReviewEntry && ['In progress', 'Pending approval'].includes(entry.status) && Date.parse(entryAt) === Date.parse(reviewAt)
+    if (isInitialQueueStatus) continue
+    const category = ['Approved', 'Complete'].includes(entry.status) ? 'approved' : entry.status === 'Rejected' ? 'rejected' : entry.status === 'Cancelled' ? 'cancelled' : 'order'
+    add(`status-${index}-${entry.at}`, entry.status || 'Order updated', entry.note || 'Order status updated.', entryAt, category)
   }
   const approvalAt = getClientOrderApprovalAt(order)
   if (approvalAt && !statusHistory.some(entry => entry.status === 'Approved' && Date.parse(entry.at || entry.createdAt) === Date.parse(approvalAt))) add('approved-latest', 'Approved', 'The agency approved this order.', approvalAt, 'approved')
