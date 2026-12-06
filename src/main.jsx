@@ -3295,8 +3295,8 @@ function OrderTrackingPage() {
   async function lookupOrder(event) {
     event.preventDefault()
     const normalizedId = orderId.trim().toUpperCase().replace(/\s+/g, '')
-    if (!/^GA\d{6}$/.test(normalizedId)) {
-      setError('Enter the order ID in the format GA000001.')
+    if (!/^GA\d{6,7}$/.test(normalizedId)) {
+      setError('Enter the order ID in the format GA0000000.')
       setTracking(null)
       return
     }
@@ -3323,7 +3323,7 @@ function OrderTrackingPage() {
     <section className="order-tracking-card">
       <form className="order-tracking-form" onSubmit={lookupOrder}>
         <label htmlFor="public-order-id">Order ID</label>
-        <div><input id="public-order-id" value={orderId} onChange={event => setOrderId(event.target.value.toUpperCase())} placeholder="GA000001" autoComplete="off" maxLength={8} aria-describedby="public-order-id-help"/><button className="button dark" type="submit" disabled={loading}>{loading ? 'Checkingâ€¦' : 'Track order'} <ArrowRight size={15}/></button></div>
+        <div><input id="public-order-id" value={orderId} onChange={event => setOrderId(event.target.value.toUpperCase())} placeholder="GA0000000" autoComplete="off" maxLength={9} aria-describedby="public-order-id-help"/><button className="button dark" type="submit" disabled={loading}>{loading ? 'Checkingâ€¦' : 'Track order'} <ArrowRight size={15}/></button></div>
         <small id="public-order-id-help">Use the order ID from your order confirmation.</small>
       </form>
       {error && <p className="order-tracking-error" role="alert">{error}</p>}

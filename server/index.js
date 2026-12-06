@@ -3299,7 +3299,7 @@ const server = http.createServer(async (req, res) => {
   const holidayCalendarMatch = /^\/api\/holidays\/(\d{4})\/([A-Z]{2})$/i.exec(url.pathname)
   if (req.method === 'GET' && url.pathname === '/api/public/order-status') {
     const orderId = String(url.searchParams.get('orderId') || '').trim().toUpperCase()
-    if (!/^GA\d{6}$/.test(orderId)) return json(res, 400, { error: 'Enter a valid order ID, such as GA000001.' })
+    if (!/^GA\d{6,7}$/.test(orderId)) return json(res, 400, { error: 'Enter a valid order ID, such as GA0000000.' })
 
     const now = Date.now()
     const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim()
