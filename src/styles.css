@@ -2240,3 +2240,88 @@ p{line-height:1.7}
   .order-tracking-result>header strong{font-size:15px}
   .order-tracking-result .order-status-badge{max-width:145px;white-space:normal;text-align:center}
 }
+
+/* Shared client and admin messaging refinement */
+.dashboard .communications-panel{min-width:0;gap:18px}
+.dashboard .communications-panel>.panel-heading{align-items:flex-start;gap:18px}
+.dashboard .communications-panel>.panel-heading>div{min-width:0}
+.dashboard .communications-panel>.panel-heading h2{letter-spacing:-.35px}
+.dashboard .communications-panel>.panel-heading p{max-width:680px;line-height:1.65}
+.dashboard .communication-client-picker{min-width:0;padding:18px;border:1px solid #dce5db;border-radius:14px;background:linear-gradient(145deg,#fff,#f7faf6);box-shadow:0 8px 22px #203d2b09}
+.dashboard .communication-client-picker input{min-height:48px;border-radius:9px;background:#fff;font-size:14px}
+.dashboard .communication-client-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px;max-height:300px;overflow:auto;margin-top:12px}
+.dashboard .communication-client-result{display:grid;gap:5px;width:100%;padding:14px 16px;border:1px solid #dfe7dd;border-radius:9px;background:#fff;color:#34483a;text-align:left;cursor:pointer;transition:border-color .18s ease,background .18s ease,transform .18s ease}
+.dashboard .communication-client-result strong{font-size:14px}
+.dashboard .communication-client-result span{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.dashboard .communication-client-result:hover,.dashboard .communication-client-result.selected{border-color:#7ea584;background:#f1f7ef;transform:translateY(-1px)}
+.dashboard .communication-selected-client{padding:14px 16px;border-radius:9px}
+.dashboard .communication-chat-card{min-width:0;border-color:#d8e2d8;border-radius:16px;box-shadow:0 14px 36px #233c2c10}
+.dashboard .communication-chat-topbar{min-width:0;min-height:78px;padding:16px 20px;background:linear-gradient(115deg,#f1f6ef,#fff 72%)}
+.communication-chat-avatar{width:42px;height:42px;font-size:12px;box-shadow:0 3px 12px #36583d17}
+.communication-chat-topbar>div strong{font-size:15px;line-height:1.35}
+.communication-chat-topbar>div small{font-size:11px}
+.communication-chat-live{flex:0 0 auto;font-size:10px;letter-spacing:.7px}
+.dashboard .communication-chat-card .communication-thread{gap:16px;min-height:340px;max-height:min(66vh,680px);padding:18px clamp(14px,3vw,26px);background:radial-gradient(ellipse at 50% 0,#f8fbf7 0%,#f3f7f2 78%)}
+.dashboard .communication-thread-heading{top:-18px;display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:6px 0 11px;border-bottom:1px solid #e1e9e0;background:#f5f8f3ed}
+.dashboard .communication-thread-heading strong{color:#33463a;font-size:13px}
+.dashboard .communication-thread-heading small{padding:5px 9px;border:1px solid #dfe8dc;border-radius:999px;background:#fff;color:#627367;font-size:10px;letter-spacing:0;text-transform:none}
+.dashboard .communication-message{grid-template-columns:34px minmax(0,1fr);gap:9px;width:min(82%,760px);max-width:82%}
+.dashboard .communication-message.own-message{grid-template-columns:minmax(0,1fr) 34px}
+.communication-message-avatar{width:32px;height:32px;font-size:9px}
+.dashboard .communication-message-bubble{padding:13px 16px;border-color:#dfe7dd;border-radius:14px 14px 14px 5px;box-shadow:0 5px 16px #243d2c0a}
+.dashboard .communication-message.own-message .communication-message-bubble{border-color:#315847;border-radius:14px 14px 5px 14px;background:linear-gradient(145deg,#345f4d,#284a3b);box-shadow:0 7px 18px #21443320}
+.communication-message-bubble .communication-message-heading{gap:12px;margin-bottom:9px}
+.communication-message-bubble .communication-message-heading>div{min-width:0}
+.communication-message-bubble .communication-message-heading strong{font-size:12px}
+.communication-message-bubble .communication-message-heading small,.communication-message-bubble .communication-message-heading time{font-size:10px;line-height:1.4}
+.communication-message-bubble h3{margin:8px 0;padding:0 0 8px;border-bottom:1px solid #e8eee7;font-size:14px;line-height:1.45}
+.communication-message.own-message .communication-message-bubble h3{border-color:#ffffff32}
+.communication-message-bubble p{font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.communication-message.own-message .communication-message-bubble p{color:#f5f8f4}
+.communication-message-bubble .communication-attachment{max-width:100%;min-height:38px;padding:8px 11px;border-radius:8px;font-size:11px;overflow-wrap:anywhere}
+.communication-message-bubble .communication-delivery{margin-top:9px;font-size:9px;line-height:1.4}
+.dashboard .communication-compose{gap:13px;padding:20px;border-color:#dce5db;border-radius:14px;box-shadow:0 8px 22px #203d2b09}
+.dashboard .communication-compose h3{font-size:16px;letter-spacing:-.2px}
+.dashboard .communication-compose>label:not(.communication-upload){gap:7px;color:#43564a;font-size:12px}
+.dashboard .communication-compose input[type="text"],.dashboard .communication-compose textarea{min-height:46px;padding:12px 14px;border:1px solid #d8e1d7;border-radius:8px;background:#fff;font-size:14px}
+.dashboard .communication-compose textarea{min-height:126px;line-height:1.65}
+.dashboard .communication-compose input:focus,.dashboard .communication-compose textarea:focus{border-color:#6d9474;outline:3px solid #6d94741c}
+.dashboard .communication-upload{gap:9px;padding:15px;border-color:#cddbc9;border-radius:10px;background:#f8faf7;font-size:12px}
+.dashboard .communication-upload input{max-width:100%;font-size:12px}
+.dashboard .communication-compose>.button{min-height:46px;padding:0 18px;border-radius:8px;font-size:12px}
+.dashboard .communication-recipient-note{grid-template-columns:55px minmax(0,1fr);gap:9px 12px;padding:15px 17px;border-radius:10px;font-size:12px}
+.dashboard .communication-empty{padding:18px;border:1px dashed #d8e2d6;border-radius:10px;background:#f8faf7;font-size:13px}
+.dashboard .communication-notice{padding:10px 12px;border-radius:8px;background:#f1f7ef;font-size:12px}
+.dashboard .communication-notice.error{background:#fff3f1}
+@media(max-width:760px){
+  .dashboard .communications-panel{gap:14px}
+  .dashboard .communications-panel>.panel-heading{gap:12px}
+  .dashboard .communication-client-picker{padding:14px}
+  .dashboard .communication-chat-card{border-radius:13px}
+  .dashboard .communication-chat-topbar{min-height:70px;padding:12px 14px;gap:10px}
+  .communication-chat-avatar{width:38px;height:38px}
+  .communication-chat-topbar>div strong{font-size:14px}
+  .communication-chat-live{font-size:9px}
+  .dashboard .communication-chat-card .communication-thread{min-height:280px;max-height:58vh;gap:13px;padding:14px 11px}
+  .dashboard .communication-thread-heading{top:-14px}
+  .dashboard .communication-message,.dashboard .communication-message.own-message{width:100%;max-width:100%;grid-template-columns:28px minmax(0,1fr);gap:7px}
+  .dashboard .communication-message.own-message{grid-template-columns:minmax(0,1fr) 28px}
+  .communication-message-avatar{width:27px;height:27px;font-size:8px}
+  .dashboard .communication-message-bubble{padding:11px 12px;border-radius:12px 12px 12px 5px}
+  .dashboard .communication-message.own-message .communication-message-bubble{border-radius:12px 12px 5px 12px}
+  .communication-message-bubble .communication-message-heading{align-items:flex-start;flex-direction:column;gap:4px}
+  .communication-message-bubble .communication-message-heading>div{max-width:100%}
+  .communication-message-bubble .communication-message-heading small{overflow-wrap:anywhere}
+  .communication-message-bubble .communication-message-heading time{font-size:9px}
+  .communication-message-bubble p{font-size:13px}
+  .dashboard .communication-compose{padding:15px}
+  .dashboard .communication-compose>.button{width:100%;justify-content:center}
+  .dashboard .communication-selected-client{align-items:stretch}
+  .dashboard .communication-selected-client .button{width:100%;justify-content:center}
+}
+@media(max-width:380px){
+  .dashboard .communication-chat-live{font-size:0}
+  .dashboard .communication-chat-live i{width:8px;height:8px}
+  .communication-message-bubble .communication-message-heading strong{font-size:11px}
+  .communication-message-bubble .communication-message-heading small{font-size:9px}
+}

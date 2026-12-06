@@ -2184,15 +2184,15 @@ function CommunicationsPanel({ token, role, profiles = [], profile = null }) {
   return <section className="dash-panel communications-panel">
     <div className="panel-heading"><div><span className="eyebrow">PORTAL COMMUNICATIONS</span><h2>{isAdmin ? 'Client email inbox' : 'Messages to Gouri Agency'}</h2><p>{isAdmin ? 'Find a registered client and send a message or document to their profile email.' : 'Send a message to Gouri Agency. Your registered email, mobile, and GST details are included for reference.'}</p></div><Mail size={22}/></div>
     {isAdmin && <div className="communication-client-picker"><label className="profile-search-field"><span>Find a client by shop, GST, registered email, or mobile</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search GST, email, or mobile number"/></label>
-      {matchingProfiles.length > 0 && <div className="communication-client-results">{matchingProfiles.map(item => <button type="button" key={item.id} className={`communication-client-result${selectedProfileId === item.id ? ' selected' : ''}`} onClick={() => { setSelectedProfileId(item.id); setSearch(''); setNotice(''); setIsError(false) }}><strong>{item.shopName}</strong><span>{item.gstNumber} · {item.email} · {item.mobile}</span></button>)}</div>}
+      {matchingProfiles.length > 0 && <div className="communication-client-results">{matchingProfiles.map(item => <button type="button" key={item.id} className={`communication-client-result${selectedProfileId === item.id ? ' selected' : ''}`} onClick={() => { setSelectedProfileId(item.id); setSearch(''); setNotice(''); setIsError(false) }}><strong>{item.shopName}</strong><span>{item.gstNumber} | {item.email} | {item.mobile}</span></button>)}</div>}
       {search.trim() && matchingProfiles.length === 0 && <small className="communication-muted">No registered clients match this search.</small>}
       {selectedProfile && <div className="communication-selected-client"><div><small>RECIPIENT</small><strong>{selectedProfile.shopName}</strong><span>{selectedProfile.email}</span></div><button type="button" className="button outline" onClick={() => { setSelectedProfileId(''); setMessages([]) }}>Change client</button></div>}
     </div>}
     {!isAdmin && <div className="communication-recipient-note"><strong>To</strong><span>gouriagency185@gmail.com</span><strong>CC</strong><span>upadhyayjagneswar@gmail.com</span></div>}
     {conversationProfileId && <section className="communication-chat-card">
-      <div className="communication-chat-topbar"><span className="communication-chat-avatar">{isAdmin ? (selectedProfile?.shopName || 'C').slice(0, 1).toUpperCase() : 'GA'}</span><div><strong>{isAdmin ? selectedProfile?.shopName : 'Gouri Agency Support'}</strong><small>Secure portal conversation ? Email updates enabled</small></div><span className="communication-chat-live"><i/>{loading ? 'Updating' : 'Connected'}</span></div>
+      <div className="communication-chat-topbar"><span className="communication-chat-avatar">{isAdmin ? (selectedProfile?.shopName || 'C').slice(0, 1).toUpperCase() : 'GA'}</span><div><strong>{isAdmin ? selectedProfile?.shopName : 'Gouri Agency Support'}</strong><small>Private portal messages | Email updates enabled</small></div><span className="communication-chat-live"><i/>{loading ? 'Updating' : 'Connected'}</span></div>
       <div className="communication-thread" aria-live="polite">
-        <div className="communication-thread-heading"><strong>Conversation</strong><small>{loading ? 'Refreshing?' : messages.length + ' message' + (messages.length === 1 ? '' : 's')}</small></div>
+        <div className="communication-thread-heading"><strong>Conversation</strong><small>{loading ? 'Refreshing...' : messages.length + ' message' + (messages.length === 1 ? '' : 's')}</small></div>
         {!loading && messages.length === 0 && <p className="communication-empty">No messages yet. Send the first message below.</p>}
         {messages.map(message => {
           const isOwn = message.senderRole === role
@@ -2203,7 +2203,7 @@ function CommunicationsPanel({ token, role, profiles = [], profile = null }) {
             <div className="communication-message-bubble">
               <div className="communication-message-heading"><div><strong>{sender}</strong><small>{message.senderEmail}</small></div><time>{formatTimestamp(message.createdAt)}</time></div>
               {message.subject && <h3>{message.subject}</h3>}<p>{message.body}</p>
-              {message.attachment && <button type="button" className="communication-attachment" disabled={downloading === message.id} onClick={() => downloadAttachment(message)}><ArrowDown size={14}/>{downloading === message.id ? 'Downloading?' : message.attachment.filename}</button>}
+              {message.attachment && <button type="button" className="communication-attachment" disabled={downloading === message.id} onClick={() => downloadAttachment(message)}><ArrowDown size={14}/>{downloading === message.id ? 'Downloading...' : message.attachment.filename}</button>}
               <small className={'communication-delivery delivery-' + String(message.deliveryStatus || '').replace(/[^a-z_]+/g, '-')}>{deliveryLabel(message.deliveryStatus)}</small>
             </div>
           </article>
@@ -2215,8 +2215,8 @@ function CommunicationsPanel({ token, role, profiles = [], profile = null }) {
       <h3>{isAdmin ? `Send to ${selectedProfile.email}` : 'Write a message'}</h3>
       <label>Subject<input type="text" maxLength="180" value={subject} onChange={event => setSubject(event.target.value)} placeholder="Enter the email subject" required disabled={sending}/></label>
       <label>Message<textarea rows="6" maxLength="12000" value={body} onChange={event => setBody(event.target.value)} placeholder="Write your message" required disabled={sending}/></label>
-      <label className="communication-upload">Attach a document <span className="optional-label">Optional · PDF, JPG, or PNG · max 5 MB</span><input name="attachment" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={sending}/></label>
-      <button type="submit" className="button dark" disabled={sending || !subject.trim() || !body.trim()}>{sending ? <LoadingAction loading label="Sending message…"/> : <>Send email and save conversation <ArrowUpRight size={15}/></>}</button>
+      <label className="communication-upload">Attach a document <span className="optional-label">Optional - PDF, JPG, or PNG - max 5 MB</span><input name="attachment" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={sending}/></label>
+      <button type="submit" className="button dark" disabled={sending || !subject.trim() || !body.trim()}>{sending ? <LoadingAction loading label="Sending message..."/> : <>Send email and save conversation <ArrowUpRight size={15}/></>}</button>
     </form>}
     {isAdmin && !selectedProfile && <p className="communication-empty">Search for and select a registered client to open their conversation and compose an email.</p>}
     {!isAdmin && !profile && <p className="communication-empty">A registered client profile is required to use portal messages.</p>}
