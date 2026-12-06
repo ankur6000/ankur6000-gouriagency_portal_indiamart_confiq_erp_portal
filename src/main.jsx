@@ -3123,6 +3123,9 @@ function App() {
   const [loginCaptchaError, setLoginCaptchaError] = useState('')
   const [loginCaptchaRevision, setLoginCaptchaRevision] = useState(0)
   const [clientTermsAccepted, setClientTermsAccepted] = useState(false)
+  const [termsDialogOpen, setTermsDialogOpen] = useState(false)
+  const [termsDialogChecked, setTermsDialogChecked] = useState(false)
+  const [pendingGoogleCredential, setPendingGoogleCredential] = useState('')
   const [user, setUser] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [orders, setOrders] = useState([])
@@ -3635,9 +3638,9 @@ function App() {
     if (user?.token) await fetch(`${API}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } }).catch(() => {})
     setExternalPortal(null); setUser(null); setPaymentSuccess(null); go('home')
   }
-  const loginWithGoogle = async credential => {
+  const loginWithGoogle = async (credential, termsAccepted = clientTermsAccepted) => {
     if (busy) return
-    if (!clientTermsAccepted) { setNotice('Accept the Terms & Conditions before signing in.'); setNoticeIsError(true); return }
+    if (!termsAccepted) { setNotice('Accept the Terms & Conditions before signing in.'); setNoticeIsError(true); return }
     setBusy(true); setNotice(''); setNoticeIsError(false)
     try {
       const response = await fetch(`${API}/client/google-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential, termsAccepted: true }), signal: AbortSignal.timeout(15000) })
@@ -3648,6 +3651,28 @@ function App() {
       setNotice(error.message || 'Google sign-in could not be completed. Please try again.')
       setNoticeIsError(true)
     } finally { setBusy(false) }
+  }
+  const openTermsDialog = () => { setTermsDialogChecked(false); setTermsDialogOpen(true); setNotice(''); setNoticeIsError(false) }
+  const acceptTermsDialog = () => {
+    if (!termsDialogChecked) return
+    setClientTermsAccepted(true)
+    setTermsDialogOpen(false)
+    if (pendingGoogleCredential) {
+      const credential = pendingGoogleCredential
+      setPendingGoogleCredential('')
+      loginWithGoogle(credential, true)
+    }
+  }
+  const declineTermsDialog = () => {
+    const wasGoogleSignIn = Boolean(pendingGoogleCredential)
+    setPendingGoogleCredential('')
+    setTermsDialogChecked(false)
+    setTermsDialogOpen(false)
+    if (wasGoogleSignIn) {
+      setClientTermsAccepted(false)
+      setNotice('Google sign-in was cancelled because the Terms & Conditions were not accepted.')
+      setNoticeIsError(true)
+    }
   }
   const login = async (e) => {
     e.preventDefault()
@@ -3686,6 +3711,9 @@ function App() {
     if (nextRole === role) return
     setRole(nextRole)
     setClientTermsAccepted(false)
+    setPendingGoogleCredential('')
+    setTermsDialogChecked(false)
+    setTermsDialogOpen(false)
     setNotice('')
     setNoticeIsError(false)
   }
@@ -4312,10 +4340,10 @@ function App() {
       {page === 'login' && <main className="login-page"><aside className="login-showcase" aria-label="Gouri Agency client portal"><div className="login-showcase-brand"><Mark/><span><strong>GOURI AGENCY</strong><small>WHOLESALE PHARMACEUTICAL DISTRIBUTION</small></span></div><div className="login-showcase-copy"><span className="login-showcase-kicker"><LockKeyhole size={13}/> SECURE CLIENT PORTAL</span><h2>Good business<br/><em>starts here.</em></h2><p>Manage your orders, payments, statements, and account in one secure workspace.</p></div><div className="login-showcase-points"><div><ShieldCheck size={17}/><span>Protected account access</span></div><div><Package size={17}/><span>Orders and records together</span></div></div><small className="login-showcase-caption">For registered clients and agency administrators.</small></aside><section className="login-card"><div className="eyebrow"><span className="live-dot"/> CLIENT OR ADMIN</div><h1>Sign in</h1><p>Choose your account type and enter your details.</p><div className="role-tabs" role="group" aria-label="Sign-in type"><button type="button" aria-pressed={role === 'client'} className={role === 'client' ? 'selected' : ''} onClick={() => changeLoginRole('client')}>Client</button><button type="button" aria-pressed={role === 'admin'} className={role === 'admin' ? 'selected' : ''} onClick={() => changeLoginRole('admin')}>Admin</button></div><form key={role} onSubmit={login}>
         {role === 'admin' && <><label>Email address<input type="email" name="identifier" autoComplete="username" placeholder="Admin email address" required/></label><label>Password<input type="password" name="password" autoComplete="current-password" placeholder="Your password" required/></label></>}
         {role === 'client' && <>
-          <div className="google-login-panel"><strong>Sign in with Google</strong><p>Use the Google account for your existing registered email. Google sign-in does not create a new profile.</p><GoogleIdentityButton disabled={busy || !clientTermsAccepted} onCredential={loginWithGoogle}/>{!clientTermsAccepted && <small>Accept the terms below to enable Google sign-in. CAPTCHA is only required for registered-details sign-in.</small>}</div>
+          <div className="google-login-panel"><strong>Sign in with Google</strong><p>Choose the Google account registered to your client profile. Review and accept the terms before continuing to your dashboard.</p><GoogleIdentityButton disabled={busy} onCredential={credential => { setPendingGoogleCredential(credential); setTermsDialogChecked(false); setTermsDialogOpen(true); setNotice(''); setNoticeIsError(false) }}/></div>
           <div className="login-method-divider"><span>OR SIGN IN WITH REGISTERED DETAILS</span></div><label>Registered email, mobile number, or GST number<input type="text" name="identifier" autoComplete="username" placeholder="Email, mobile, or GST number" required/></label>
           <section className="login-captcha" aria-labelledby="login-captcha-title"><div className="login-captcha-heading"><div><span className="eyebrow">HUMAN VERIFICATION</span><strong id="login-captcha-title">Quick security check</strong></div><button type="button" className="captcha-refresh" onClick={() => setLoginCaptchaRevision(value => value + 1)} disabled={loginCaptchaLoading}><Sparkles size={14}/> New code</button></div><div className="login-captcha-body"><div className="captcha-image-frame">{loginCaptchaLoading ? <span>Loading secure code…</span> : loginCaptcha?.image ? <img src={loginCaptcha.image} alt="Five-character CAPTCHA code. Enter the characters shown."/> : <span>Code unavailable</span>}</div><label htmlFor="client-captcha-answer">Enter the code<input id="client-captcha-answer" name="captchaAnswer" type="text" autoComplete="off" autoCapitalize="characters" spellCheck="false" maxLength={5} value={loginCaptchaAnswer} onChange={event => setLoginCaptchaAnswer(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="5 characters" required aria-describedby="login-captcha-help"/></label></div><p id="login-captcha-help">Enter the five letters and numbers shown. The code expires in four minutes.</p>{loginCaptchaError && <small className="login-captcha-error" role="alert">{loginCaptchaError} <button type="button" onClick={() => setLoginCaptchaRevision(value => value + 1)}>Try again</button></small>}</section>
-          <div className="login-terms-row"><label className="login-terms-accept"><input type="checkbox" name="termsAccepted" required checked={clientTermsAccepted} onChange={event => setClientTermsAccepted(event.target.checked)}/><span>I have read and accept the Terms &amp; Conditions.</span></label><button type="button" className="login-terms-link" onClick={() => go('terms')}>Read terms</button></div>
+          <div className="login-terms-row"><label className="login-terms-accept"><input type="checkbox" name="termsAccepted" required checked={clientTermsAccepted} onChange={event => event.target.checked ? openTermsDialog() : setClientTermsAccepted(false)}/><span>I have read and accept the Terms &amp; Conditions.</span></label><button type="button" className="login-terms-link" onClick={() => go('terms')}>Read terms</button></div>
           <button className="button dark full" disabled={busy || loginCaptchaLoading || !loginCaptcha || Boolean(loginCaptchaError) || !loginCaptchaAnswer.trim() || !clientTermsAccepted}>{busy ? <LoadingAction loading label="Signing in…"/> : <>Sign in <ArrowRight size={16}/></>}</button>
         </>}
         {noticeIsError && notice && <div className="error-note" role="alert">{notice}</div>}
@@ -4499,6 +4527,24 @@ function App() {
       <div className="footer-security-marquee" role="region" aria-label="Website security information"><div className="footer-security-track"><span className="footer-security-message"><ShieldCheck size={16}/> Secure HTTPS connections and role-based access help protect your information.</span><span className="footer-security-message" aria-hidden="true"><ShieldCheck size={16}/> Secure HTTPS connections and role-based access help protect your information.</span></div></div>
       <footer className="footer"><button className="brand" onClick={() => go('home')}><Mark small/><span className="brand-text">GOURI <b>AGENCY</b></span></button><span>Independent by nature. Good by design.</span><div><a href="#contact" onClick={event => { event.preventDefault(); go('contact') }}>Contact us <ArrowUpRight size={12}/></a><span>© {new Date().getFullYear()} Gouri Agency. All rights reserved.</span></div></footer>
       {page === 'home' && <div className="footer-compliance-banner">Wholesale Pharmaceutical Distributor. Valid Wholesale Drug License No: [DL-BD-BDN/DGP/55-SBW] | GSTIN: [19AAFFG2609C1ZR]. Orders are strictly restricted to licensed pharmacies and medical institutions.<div className="footer-site-stats"><span><strong>Visitor count</strong>{siteVisitorCount === null ? 'Loading…' : siteVisitorCount.toLocaleString('en-IN')}</span><span><strong>Website last updated</strong>{formatSiteTimestamp(SITE_BUILD_TIMESTAMP)}</span></div></div>}
+      {termsDialogOpen && <div className="login-terms-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) declineTermsDialog() }}>
+        <section className="login-terms-dialog" role="dialog" aria-modal="true" aria-labelledby="login-terms-title" aria-describedby="login-terms-intro">
+          <header className="login-terms-dialog-header"><div><span className="eyebrow"><span className="live-dot"/> REQUIRED FOR CLIENT ACCESS</span><h2 id="login-terms-title">Terms &amp; Conditions</h2></div><button type="button" className="login-terms-close" aria-label="Don't agree and close" onClick={declineTermsDialog}><X size={19}/></button></header>
+          <div className="login-terms-dialog-content">
+            <section className="login-terms-important"><strong>IMPORTANT</strong><p>We are a licensed pharmaceutical wholesaler. We only sell to registered pharmacies, hospitals, and licensed medical practitioners with valid Drug Licenses (Form 20/21/20B/21B).</p></section>
+            <p id="login-terms-intro" className="login-terms-intro">These terms and conditions govern the wholesale distribution of pharmaceutical products by Gouri Agency. By engaging with our services, you acknowledge and agree to the following principles of professional reliability and administrative transparency.</p>
+            <section className="login-terms-clause-group"><h3>Service Terms</h3>
+              <article><h4>1. Scope of Services</h4><p>Gouri Agency provides a comprehensive wholesale distribution network for essential medical supplies. Our services include logistics management, inventory coordination, and administrative support for wholesale distributors.</p></article>
+              <article><h4>2. Professional Reliability</h4><p>We maintain a high standard of professional reliability in all our operations. This includes strict adherence to pharmaceutical supply chain regulations and the provision of transparent, accurate, and timely information to our clients.</p></article>
+              <article><h4>3. Administrative Transparency</h4><p>Transparency is a cornerstone of our business model. We ensure that all administrative processes, including billing, payment terms, and distribution schedules, are clearly communicated and executed with absolute integrity.</p></article>
+              <article><h4>4. Compliance &amp; Liability</h4><p>Gouri Agency is not liable for any direct or indirect damages arising from the use of our distribution services. All parties must comply with applicable laws and regulations governing the pharmaceutical industry.</p></article>
+            </section>
+            <section className="login-terms-clause-group"><h3>Compliance &amp; Liability</h3><p>Gouri Agency maintains the highest standards of regulatory compliance and professional integrity. Our wholesale distribution services are governed by strict pharmaceutical laws and industry regulations to ensure the safety and reliability of every supply chain transaction.</p></section>
+            <label className="login-terms-dialog-check"><input type="checkbox" autoFocus checked={termsDialogChecked} onChange={event => setTermsDialogChecked(event.target.checked)}/><span>I have read, understood, and agree to the Terms &amp; Conditions.</span></label>
+          </div>
+          <footer className="login-terms-dialog-actions"><button type="button" className="button outline" onClick={declineTermsDialog}>Don’t agree</button><button type="button" className="button dark" disabled={!termsDialogChecked || busy} onClick={acceptTermsDialog}>{pendingGoogleCredential ? 'Agree & sign in' : 'Agree & continue'} <ArrowRight size={15}/></button></footer>
+        </section>
+      </div>}
       {page === 'admin' && externalPortal && <AdminExternalPortalDialog portalKey={externalPortal} onCancel={() => setExternalPortal(null)} onAgree={() => window.location.assign(ADMIN_EXTERNAL_PORTALS[externalPortal].url)}/>}
       {previewDocument && <DocumentPreview document={previewDocument} onClose={() => setPreviewDocument(null)}/>}
     </div>
