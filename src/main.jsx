@@ -1017,26 +1017,56 @@ function ClientProfileDetails({ profile, token, onSaved, onViewDocument }) {
   }
   useEffect(() => { setEditing(false) }, [profile.id])
   if (editing) return <div className="client-profile-edit-mode"><ProfileEditor profile={profile} token={token} onViewDocument={onViewDocument} onSaved={updated => { onSaved(updated); setEditing(false) }} onCancel={() => setEditing(false)}/></div>
-  const fields = [
-    ['Shop name', profile.shopName], ['Business type', profile.businessType],
-    ...(profile.businessType === 'Partnership' ? [['Partner 1', profile.partnerOne], ['Partner 2', profile.partnerTwo]] : [['Shop owner', profile.ownerName]]),
-    ['Email address', profile.email], ['Mobile number', profile.mobile], ['Shop address', profile.shopAddress],
-    ['PIN code', profile.pincode], ['City / district', profile.city], ['State', profile.state], ['Country', profile.country],
-    ['IndiaMART customer', profile.indiaMartCustomer === false ? 'No' : 'Yes'],
-    ['GST number', profile.gstNumber], ['Drug license number', profile.drugLicenseNumber],
-    ['Drug license expiry date', profile.drugLicenseExpiresAt]
+  const groups = [
+    { title: 'Business details', fields: [
+      ['Shop name', profile.shopName], ['Business type', profile.businessType],
+      ...(profile.businessType === 'Partnership' ? [['Partner 1', profile.partnerOne], ['Partner 2', profile.partnerTwo]] : [['Shop owner', profile.ownerName]])
+    ] },
+    { title: 'Contact and location', fields: [
+      ['Email address', profile.email], ['Mobile number', profile.mobile], ['Shop address', profile.shopAddress],
+      ['PIN code', profile.pincode], ['City / district', profile.city], ['State', profile.state], ['Country', profile.country]
+    ] },
+    { title: 'Registration and license', fields: [
+      ['IndiaMART customer', profile.indiaMartCustomer === false ? 'No' : 'Yes'],
+      ['GST number', profile.gstNumber], ['Drug license number', profile.drugLicenseNumber],
+      ['Drug license expiry date', profile.drugLicenseExpiresAt]
+    ] }
   ]
   return <section className="client-profile-readonly" aria-label="Masked profile details">
-    <div className="client-profile-readonly-heading"><div className="profile-editor-intro"><ProfileAvatar profile={profile} token={token} alt="Client profile"/><div><strong>Profile information</strong><p>Only the last four letters or digits are shown. Use Edit to view or change your details.</p></div></div><button type="button" className="button outline profile-pencil-button" aria-label="Edit profile details" title="Edit profile details" onClick={() => setEditing(true)}><Pencil size={15}/> Edit</button></div>
-    <dl className="client-profile-masked-grid">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{maskProfileValue(value)}</dd></div>)}</dl>
+    <header className="client-profile-hero">
+      <div className="client-profile-identity"><ProfileAvatar profile={profile} token={token} alt="Client profile photo"/><div><span className="eyebrow">REGISTERED CLIENT PROFILE</span><h3>{maskProfileValue(profile.shopName)}</h3><p>Account details are protected and masked until you choose Edit.</p></div></div>
+      <button type="button" className="button outline profile-pencil-button" aria-label="Edit profile details" title="Edit profile details" onClick={() => setEditing(true)}><Pencil size={15}/> Edit profile</button>
+    </header>
+    <div className="client-profile-status-grid" aria-label="Profile verification status">
+      <article className={profile.googleEmailConnected ? 'is-verified' : 'needs-action'}><LockKeyhole size={17}/><span><small>GOOGLE EMAIL</small><strong>{profile.googleEmailConnected ? 'Verified' : 'Not connected'}</strong></span>{profile.googleEmailConnected && <Check size={15}/>}</article>
+      <article className={profile.gstVerifiedAt ? 'is-verified' : ''}><ShieldCheck size={18}/><span><small>GST REGISTRATION</small><strong>{profile.gstVerifiedAt ? 'Verified' : 'Details on file'}</strong></span>{profile.gstVerifiedAt && <Check size={15}/>}</article>
+      <article className={profile.profileFrozen ? 'needs-action' : 'is-verified'}><Package size={17}/><span><small>DRUG LICENSE</small><strong>{profile.profileFrozen ? 'Update required' : 'Current'}</strong></span>{!profile.profileFrozen && <Check size={15}/>}</article>
+    </div>
+    <div className="client-profile-field-groups">{groups.map(group => <section className="client-profile-field-group" key={group.title}><div className="client-profile-group-heading"><h4>{group.title}</h4><span><LockKeyhole size={12}/> Details masked</span></div><dl className="client-profile-masked-grid">{group.fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{maskProfileValue(value)}</dd></div>)}</dl></section>)}</div>
     <section className={`google-profile-connection${profile.googleEmailConnected ? ' connected' : ''}`} aria-label="Google email connection">
       <div><strong>{profile.googleEmailConnected ? <>Google email verified <Check size={15}/></> : 'Connect Google to your registered email'}</strong><p>{profile.googleEmailConnected ? 'Your registered email is verified and locked to your Google account.' : 'Verify the current registered email with Google. Once connected, only an administrator can change it.'}</p></div>
       {!profile.googleEmailConnected && <GoogleIdentityButton text="continue_with" disabled={googleLinkBusy} onCredential={connectGoogle}/>}
       {googleLinkError && <small className="google-profile-error" role="alert">{googleLinkError}</small>}
     </section>
     {profile.profileFrozen && <div className="license-freeze-alert" role="status"><strong>Profile frozen</strong><span>{profile.drugLicenseExpiryMissing ? 'Drug license expiry is missing.' : `Drug license expired on ${profile.drugLicenseExpiresAt}.`} Contact the agency for any update that requires admin action.</span></div>}
-    {!!profile.profileUpdateLetters?.length && <section className="profile-update-letter-list" aria-label="Profile update authorization letters"><strong>Profile update authorization letters</strong>{profile.profileUpdateLetters.slice(0, 10).map(letter => <div key={letter.id}><span>{letter.name}<small>{formatTimestamp(letter.createdAt)} · {letter.changedFieldCount} field{letter.changedFieldCount === 1 ? '' : 's'}</small></span><button type="button" className="button outline compact" onClick={() => downloadProtectedPdf(`${API}/profiles/${encodeURIComponent(profile.id)}/update-letters/${encodeURIComponent(letter.id)}`, token).catch(error => setGoogleLinkError(error.message))}>Download PDF <ArrowDown size={13}/></button></div>)}</section>}
-    <DocumentLinks attachments={profile.attachments} profileId={profile.id} token={token} onView={onViewDocument}/>
+  </section>
+}
+
+function ClientDocumentsTab({ profile, token, onViewDocument }) {
+  const [error, setError] = useState('')
+  const letters = profile.profileUpdateLetters || []
+  const documents = Object.values(profile.attachments || {}).filter(file => file?.name && file?.type)
+  const downloadLatestProfilePdf = () => downloadProtectedPdf(`${API}/client/profile/latest-ledger`, token).catch(cause => setError(cause.message || 'Could not download the latest profile PDF.'))
+  return <section className="dash-panel client-documents-panel">
+    <div className="panel-heading"><div><span className="eyebrow">YOUR FILES</span><h2>Documents &amp; profile updates</h2><p>View and download the documents saved to your client account.</p></div><ArrowDown size={21}/></div>
+    {error && <div className="communication-notice error" role="alert">{error}</div>}
+    <section className="client-download-feature">
+      <div className="client-download-feature-icon"><ShieldCheck size={22}/></div>
+      <div><span className="eyebrow">ACCOUNT PDF</span><h3>Latest order and profile record</h3><p>Download the newest PDF copy of your profile and order ledger.</p></div>
+      <button type="button" className="button dark" disabled={!profile.orderIds?.length} onClick={downloadLatestProfilePdf}>Download latest PDF <ArrowDown size={15}/></button>
+    </section>
+    <section className="client-document-section"><div className="client-document-section-heading"><div><span className="eyebrow">SAVED FILES</span><h3>Profile documents</h3></div><span className="count-pill">{documents.length} files</span></div><DocumentLinks attachments={profile.attachments} profileId={profile.id} token={token} onView={onViewDocument}/>{!documents.length && <div className="client-document-empty"><Package size={18}/><span>No profile documents are saved yet.</span></div>}</section>
+    <section className="client-document-section"><div className="client-document-section-heading"><div><span className="eyebrow">PROFILE HISTORY</span><h3>Profile update letters</h3></div><span className="count-pill">{letters.length} letters</span></div>{letters.length ? <div className="profile-update-letter-list" aria-label="Profile update authorization letters">{letters.slice(0, 20).map(letter => <div key={letter.id}><span>{letter.name}<small>{formatTimestamp(letter.createdAt)} · {letter.changedFieldCount} field{letter.changedFieldCount === 1 ? '' : 's'}</small></span><button type="button" className="button outline compact" onClick={() => downloadProtectedPdf(`${API}/profiles/${encodeURIComponent(profile.id)}/update-letters/${encodeURIComponent(letter.id)}`, token).catch(cause => setError(cause.message || 'Could not download this update letter.'))}>Download PDF <ArrowDown size={13}/></button></div>)}</div> : <div className="client-document-empty"><ArrowDown size={18}/><span>Profile update PDFs will appear here when a profile change creates one.</span></div>}</section>
   </section>
 }
 
@@ -2769,6 +2799,7 @@ const clientDashboardTabs = [
   { id: 'failed-transactions', label: 'Failed transactions' },
   { id: 'refunds', label: 'Refunds' },
   { id: 'statements', label: 'Statements' },
+  { id: 'documents', label: 'Documents & updates' },
   { id: 'messages', label: 'Messages' },
   { id: 'profile', label: 'Profile' }
 ]
@@ -4320,8 +4351,9 @@ function App() {
         {clientTab === 'failed-transactions' && <ClientTransactionsTab orders={clientOrders} kind="failed"/>}
         {clientTab === 'refunds' && <ClientTransactionsTab orders={clientOrders} kind="refunds"/>}
         {clientTab === 'statements' && <section className="dash-panel client-statement-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT RECORDS</span><h2>Statements</h2><p>Download or email a date-range statement to your registered email.</p></div><Package size={22}/></div>{user?.profile && <StatementDownload profile={user.profile} orders={clientOrders} token={user.token}/>}</section>}
+        {clientTab === 'documents' && user?.profile && <ClientDocumentsTab profile={user.profile} token={user.token} onViewDocument={setPreviewDocument}/>}
         {clientTab === 'messages' && <CommunicationsPanel token={user.token} role="client" profile={user?.profile}/>}
-        {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline latest-pdf-button" disabled={!user.profile.orderIds?.length} onClick={() => downloadProtectedPdf(`${API}/client/profile/latest-ledger`, user.token).catch(error => setClientOrderNotice(error.message))}>Download latest order &amp; profile PDF <ArrowDown size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
+        {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline" onClick={() => setClientTab('documents')}>Open documents &amp; updates <ArrowUpRight size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
         </div>
         <RovaChat user={user} orders={clientOrders} onNavigate={setClientTab} onPlaceOrderDraft={(draftItems, scanNote) => {
           go('orders')
