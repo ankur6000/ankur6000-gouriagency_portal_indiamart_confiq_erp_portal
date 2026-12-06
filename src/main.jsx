@@ -3286,6 +3286,54 @@ function ShopHours() {
   </>
 }
 
+function OrderTrackingPage() {
+  const [orderId, setOrderId] = useState('')
+  const [tracking, setTracking] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function lookupOrder(event) {
+    event.preventDefault()
+    const normalizedId = orderId.trim().toUpperCase().replace(/\s+/g, '')
+    if (!/^GA\d{6}$/.test(normalizedId)) {
+      setError('Enter the order ID in the format GA000001.')
+      setTracking(null)
+      return
+    }
+    setLoading(true)
+    setError('')
+    setTracking(null)
+    try {
+      const query = new URLSearchParams({ orderId: normalizedId })
+      const response = await fetch(`/api/public/order-status?${query}`)
+      const data = await readApiJson(response, 'Order status is temporarily unavailable. Please try again.')
+      if (!response.ok) throw new Error(data.error || 'We could not find that order.')
+      setTracking(data)
+    } catch (lookupError) {
+      setError(lookupError.message || 'Order status is temporarily unavailable. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return <main className="inner-page order-tracking-page">
+    <div className="eyebrow"><span className="live-dot"/> ORDER STATUS</div>
+    <h1 className="inner-title">Track your <em>order.</em></h1>
+    <p className="inner-lede">Enter your GA order ID to see its latest progress. Your profile and contact details are never shown here.</p>
+    <section className="order-tracking-card">
+      <form className="order-tracking-form" onSubmit={lookupOrder}>
+        <label htmlFor="public-order-id">Order ID</label>
+        <div><input id="public-order-id" value={orderId} onChange={event => setOrderId(event.target.value.toUpperCase())} placeholder="GA000001" autoComplete="off" maxLength={8} aria-describedby="public-order-id-help"/><button className="button dark" type="submit" disabled={loading}>{loading ? 'Checkingâ€¦' : 'Track order'} <ArrowRight size={15}/></button></div>
+        <small id="public-order-id-help">Use the order ID from your order confirmation.</small>
+      </form>
+      {error && <p className="order-tracking-error" role="alert">{error}</p>}
+      {tracking && <section className="order-tracking-result" aria-live="polite">
+        <header><div><span className="eyebrow">ORDER</span><strong>{tracking.orderId}</strong></div><span className={`order-status-badge status-${String(tracking.status).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{tracking.status}</span></header>
+        <div className="client-order-timeline"><strong>Order progress</strong><ol>{tracking.events.map((event, index) => <li className={`timeline-${event.category}${index === tracking.events.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div><b>{event.title}</b><time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol></div>
+      </section>}
+    </section>
+  </main>
+}
 function App() {
   const [page, setPage] = useState('home')
   const [siteVisitorCount, setSiteVisitorCount] = useState(null)
@@ -4307,6 +4355,7 @@ function App() {
         <nav className={menuOpen ? 'open' : ''} aria-label="Main navigation">
           <button className={page === 'home' ? 'nav-active' : ''} aria-current={page === 'home' ? 'page' : undefined} onClick={() => go('home')}>Home</button>
           <button className={page === 'orders' ? 'nav-active' : ''} aria-current={page === 'orders' ? 'page' : undefined} onClick={() => go('orders')}>Order request</button>
+          <button className={page === 'track-order' ? 'nav-active' : ''} aria-current={page === 'track-order' ? 'page' : undefined} onClick={() => go('track-order')}>Track order</button>
           <button className={page === 'holidays' ? 'nav-active' : ''} aria-current={page === 'holidays' ? 'page' : undefined} onClick={() => go('holidays')}>Public holidays</button>
           <button className={page === 'pay-online' ? 'nav-active' : ''} aria-current={page === 'pay-online' ? 'page' : undefined} onClick={() => go('pay-online')}>Pay Online</button>
           <button className={page === 'contact' ? 'nav-active' : ''} aria-current={page === 'contact' ? 'page' : undefined} onClick={() => go('contact')}>Contact us</button>
@@ -4322,6 +4371,7 @@ function App() {
       {page === 'home' && <HomeImageSlider/>}
       {page === 'holidays' && <main className="holiday-page"><PublicHolidayCalendar/></main>}
       {page === 'pay-online' && <PayOnlinePage/>}
+      {page === 'track-order' && <OrderTrackingPage/>}
       {page === 'home' && <main className="portal-home">
         <HomeNoticeBoard/>
         <section className="portal-welcome">

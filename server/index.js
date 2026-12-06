@@ -3293,9 +3293,59 @@ async function extractRovaPdf(upload) {
     return { text, images, pageCount: document.numPages, truncated: document.numPages > pageCount }
   } finally { await document.destroy() }
 }
+const publicOrderTrackingRateLimit = new Map()
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`)
   const holidayCalendarMatch = /^\/api\/holidays\/(\d{4})\/([A-Z]{2})$/i.exec(url.pathname)
+  if (req.method === 'GET' && url.pathname === '/api/public/order-status') {
+    const orderId = String(url.searchParams.get('orderId') || '').trim().toUpperCase()
+    if (!/^GA\d{6}$/.test(orderId)) return json(res, 400, { error: 'Enter a valid order ID, such as GA000001.' })
+
+    const now = Date.now()
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim()
+    let rateWindow = publicOrderTrackingRateLimit.get(clientIp)
+    if (!rateWindow || now - rateWindow.startedAt >= 60_000) rateWindow = { startedAt: now, count: 0 }
+    if (rateWindow.count >= 30) return json(res, 429, { error: 'Too many tracking requests. Please wait a minute and try again.' })
+    rateWindow.count += 1
+    publicOrderTrackingRateLimit.set(clientIp, rateWindow)
+    if (publicOrderTrackingRateLimit.size > 5000) {
+      for (const [key, value] of publicOrderTrackingRateLimit) if (now - value.startedAt >= 60_000) publicOrderTrackingRateLimit.delete(key)
+    }
+
+    try { await refreshPortalStateFromAtlas({ force: true, required: true }) }
+    catch (error) {
+      console.error('Could not refresh data for public order tracking:', error.message)
+      return json(res, 503, { error: 'Order status is temporarily unavailable. Please retry shortly.' })
+    }
+    const order = orders.find(item => item.id === orderId)
+    if (!order) return json(res, 404, { error: 'No order was found with that ID. Check the ID and try again.' })
+
+    const events = []
+    const addPublicEvent = (id, title, at, category = 'order') => {
+      if (!at || !Number.isFinite(Date.parse(at))) return
+      events.push({ id, title, at, category })
+    }
+    const history = Array.isArray(order.statusHistory) ? order.statusHistory : []
+    const initialReview = history.find(entry => ['In progress', 'Pending approval'].includes(entry.status))
+    const createdAt = order.createdAt || order.date
+    const reviewAt = order.reviewQueuedAt || initialReview?.at || initialReview?.createdAt || createdAt
+    addPublicEvent('order-created', 'Order created', createdAt, 'created')
+    addPublicEvent('review-queued', 'Automatically sent for admin review', reviewAt, 'review')
+    for (const [index, entry] of history.entries()) {
+      const at = entry.at || entry.createdAt
+      if (entry === initialReview && Date.parse(at) === Date.parse(reviewAt)) continue
+      const title = String(entry.status || '').trim().slice(0, 48)
+      if (!/^[A-Za-z0-9][A-Za-z0-9 &/-]{0,47}$/.test(title)) continue
+      const category = ['Approved', 'Complete'].includes(title) ? 'approved' : title === 'Rejected' ? 'rejected' : title === 'Cancelled' ? 'cancelled' : 'order'
+      addPublicEvent(`status-${index}`, title, at, category)
+    }
+    const safeStatus = String(order.status || 'In progress').trim().slice(0, 48)
+    if (/^[A-Za-z0-9][A-Za-z0-9 &/-]{0,47}$/.test(safeStatus) && !events.some(event => event.title.toLowerCase() === safeStatus.toLowerCase()) && !['In progress', 'Pending approval'].includes(safeStatus)) {
+      addPublicEvent('current-status', safeStatus, order.updatedAt || order.cancelledAt || order.date, safeStatus === 'Rejected' ? 'rejected' : safeStatus === 'Cancelled' ? 'cancelled' : 'order')
+    }
+    events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    return json(res, 200, { orderId: order.id, status: safeStatus, events })
+  }
   if (req.method === 'GET' && url.pathname === '/api/google/client-config') return json(res, 200, { enabled: Boolean(GOOGLE_CLIENT_ID), clientId: GOOGLE_CLIENT_ID })
   if (req.method === 'GET' && url.pathname === '/api/public-stats') {
     try {
