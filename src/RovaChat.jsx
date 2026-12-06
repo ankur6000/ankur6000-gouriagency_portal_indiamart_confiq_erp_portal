@@ -13,6 +13,20 @@ const PRONUNCIATION_STORAGE_PREFIX = 'rova-pronunciation-glossary:'
 const RESPONSE_PREFERENCES_STORAGE_PREFIX = 'rova-response-preferences:'
 const MAX_RESPONSE_PREFERENCES_LENGTH = 1000
 const LANGUAGES = ['auto', 'en', 'hi', 'bn']
+async function downloadRovaAuthorizationLetter(path, token) {
+  const response = await fetch(API + path, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+  if (!response.ok) throw new Error('The authorization PDF is available in your Profile tab.')
+  const blob = await response.blob()
+  const fileName = /filename="([^"]+)"/i.exec(response.headers.get('content-disposition') || '')?.[1] || 'Gouri-Agency-profile-authorization.pdf'
+  const link = document.createElement('a')
+  const objectUrl = URL.createObjectURL(blob)
+  link.href = objectUrl
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 2000)
+}
 const ROVA_COPY = {
   en: {
     welcome: (name, greeting) => `${greeting} I am ROVA, your Gouri Agency workspace assistant. Ask in any language I can support, including mixed languages. I can help with your account, orders, dashboard analysis, code, and clear profile updates. Photos, holidays, and bulk-order files use their own steps.`,
@@ -848,10 +862,11 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         const allowedFields = ['shopName', 'businessType', 'ownerName', 'partnerOne', 'partnerTwo', 'email', 'mobile', 'shopAddress', 'pincode', 'city', 'state', 'country', 'drugLicenseNumber', 'drugLicenseExpiresAt']
         const profileUpdates = action.profileUpdates && typeof action.profileUpdates === 'object' ? Object.fromEntries(Object.entries(action.profileUpdates).filter(([key, value]) => allowedFields.includes(key) && typeof value === 'string' && value.trim()).map(([key, value]) => [key, value.trim()])) : {}
         if (Object.keys(profileUpdates).length) {
-          const response = await fetch(`${API}/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` }, body: JSON.stringify(profileUpdates) })
+          const response = await fetch(`${API}/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` }, body: JSON.stringify({ ...profileUpdates, source: 'rova', profileUpdateAuthorization: action.profileUpdateAuthorization }) })
           const data = await response.json().catch(() => ({}))
           if (!response.ok) throw new Error(data.error || 'The profile update was not accepted.')
           onProfileUpdated(data.profile)
+          if (data.authorizationLetter?.downloadUrl) await downloadRovaAuthorizationLetter(data.authorizationLetter.downloadUrl, user.token).catch(() => {})
           appendAssistant(successReply || getRovaCopy(language).profileSaved)
         } else {
           onNavigate('profile')
@@ -862,10 +877,11 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         if (!address) throw new Error('Please include the complete new shop address so I can show it for confirmation.')
         const profileUpdates = { shopAddress: address }
         for (const key of ['pincode', 'city', 'state', 'country']) if (typeof action[key] === 'string' && action[key].trim()) profileUpdates[key] = action[key].trim()
-        const response = await fetch(`${API}/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` }, body: JSON.stringify(profileUpdates) })
+        const response = await fetch(`${API}/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.token}` }, body: JSON.stringify({ ...profileUpdates, source: 'rova', profileUpdateAuthorization: action.profileUpdateAuthorization }) })
         const data = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(data.error || 'The address update was not accepted.')
         onProfileUpdated(data.profile)
+        if (data.authorizationLetter?.downloadUrl) await downloadRovaAuthorizationLetter(data.authorizationLetter.downloadUrl, user.token).catch(() => {})
         appendAssistant(successReply || getRovaCopy(language).addressSaved)
       } else if (action.type === 'verify_gst') {
         const gstin = String(action.gstin || '').toUpperCase().replace(/\s+/g, '')

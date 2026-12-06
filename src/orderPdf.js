@@ -364,6 +364,121 @@ export function createOrderLedgerPdf({ profile, currentOrder, orders = [], gener
   return documentBlob(pages, { signatureImage, profilePhotoImage })
 }
 
+const CODE128_PATTERNS = [
+  '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212',
+  '112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131',
+  '311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321',
+  '112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121',
+  '313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+  '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114',
+  '122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212',
+  '124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113',
+  '114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'
+]
+
+function addCode128Barcode(commands, value, x, top, width, height) {
+  const textValue = String(value || '').replace(/[^\x20-\x7e]/g, '').slice(0, 48)
+  if (!textValue) return
+  const payload = [104, ...[...textValue].map(character => character.charCodeAt(0) - 32)]
+  const checksum = payload.reduce((sum, code, index) => sum + code * (index || 1), 0) % 103
+  const encoded = [...payload, checksum, 106]
+  const moduleCount = encoded.reduce((sum, code) => sum + CODE128_PATTERNS[code].split('').reduce((total, run) => total + Number(run), 0), 0) + 20
+  const module = Math.min(width / moduleCount, 1.05)
+  let cursor = x + 10 * module
+  const black = '0.06 0.08 0.07 rg'
+  for (const code of encoded) {
+    const pattern = CODE128_PATTERNS[code]
+    let draw = true
+    for (const run of pattern) {
+      const segmentWidth = Number(run) * module
+      if (draw) commands.push(`${black} ${cursor.toFixed(2)} ${H - top - height} ${segmentWidth.toFixed(2)} ${height} re f`)
+      cursor += segmentWidth
+      draw = !draw
+    }
+  }
+}
+
+export function createProfileUpdateAuthorizationPdf({ profileBefore, profileAfter, changes = [], letterId, generatedAt = new Date() }) {
+  const signatureImage = decodeSignaturePng(profileAfter?.attachments?.signature)
+  if (!signatureImage) throw new Error('A saved client signature is required to issue the profile-change authorization letter. Add the extracted signature in the profile first.')
+
+  const pages = []
+  let page = []
+  let y = 0
+  const rgb = color => color.map(value => value.toFixed(3)).join(' ')
+  const fill = (x, top, width, height, color) => page.push(`${rgb(color)} rg ${x} ${H - top - height} ${width} ${height} re f`)
+  const rule = (x1, top, x2, color = LINE, width = 0.55) => page.push(`${rgb(color)} RG ${width} w ${x1} ${H - top} m ${x2} ${H - top} l S`)
+  const text = (x, top, value, size = 8.5, font = 'F1', color = INK) => page.push(`${rgb(color)} rg BT /${font} ${size} Tf 1 0 0 1 ${x} ${H - top - size} Tm (${escaped(value)}) Tj ET`)
+  const drawSignature = (x, top, width, height) => {
+    const scale = Math.min(width / signatureImage.width, height / signatureImage.height)
+    const imageWidth = signatureImage.width * scale
+    const imageHeight = signatureImage.height * scale
+    const imageX = x + (width - imageWidth) / 2
+    const imageTop = top + (height - imageHeight) / 2
+    page.push(`q ${imageWidth} 0 0 ${imageHeight} ${imageX} ${H - imageTop - imageHeight} cm /ClientSignature Do Q`)
+  }
+  const addPage = continuation => {
+    page = []
+    pages.push(page)
+    fill(0, 0, W, continuation ? 73 : 112, GREEN)
+    text(M, 18, 'GOURI AGENCY  |  WHOLESALE PHARMACEUTICAL DISTRIBUTION', 8, 'F2', [0.93, 0.96, 0.92])
+    text(M, 42, continuation ? 'PROFILE CHANGE AUTHORIZATION  |  CONTINUED' : 'CLIENT PROFILE CHANGE AUTHORIZATION', 14, 'F2', [1, 1, 1])
+    text(M, 81, `Reference ${letterId}  |  Issued ${dateTime(generatedAt)} IST`, 8, 'F1', [0.93, 0.96, 0.92])
+    y = continuation ? 94 : 128
+  }
+  addPage(false)
+  fill(M, y, W - M * 2, 57, SOFT)
+  text(M + 11, y + 9, 'CLIENT / BUSINESS', 6.7, 'F2', MUTED)
+  text(M + 11, y + 22, profileAfter?.shopName || '-', 10, 'F2', INK)
+  text(M + 11, y + 39, `Profile ID: ${profileAfter?.id || '-'}  |  GSTIN (unchanged): ${profileAfter?.gstNumber || '-'}`, 7.4, 'F1', MUTED)
+  y += 72
+  text(M, y, 'PROFILE FIELDS UPDATED', 8.5, 'F2', GREEN)
+  rule(M, y + 16, W - M)
+  y += 25
+  const labelX = M + 5, oldX = 172, newX = 364, oldWidth = 180, newWidth = W - M - newX
+  text(labelX, y, 'FIELD', 6.5, 'F2', MUTED)
+  text(oldX, y, 'PREVIOUS VALUE', 6.5, 'F2', MUTED)
+  text(newX, y, 'UPDATED VALUE', 6.5, 'F2', MUTED)
+  y += 13
+  rule(M, y, W - M, GREEN, 0.8)
+  y += 4
+  for (const [index, change] of changes.entries()) {
+    const oldLines = wrap(change.oldValue || 'Not recorded', 43)
+    const newLines = wrap(change.newValue || 'Not recorded', 43)
+    const rowHeight = Math.max(31, Math.max(oldLines.length, newLines.length) * 9 + 10)
+    if (y + rowHeight > H - 124) {
+      addPage(true)
+      text(labelX, y, 'FIELD', 6.5, 'F2', MUTED)
+      text(oldX, y, 'PREVIOUS VALUE', 6.5, 'F2', MUTED)
+      text(newX, y, 'UPDATED VALUE', 6.5, 'F2', MUTED)
+      y += 13
+      rule(M, y, W - M, GREEN, 0.8)
+      y += 4
+    }
+    if (index % 2 === 0) fill(M, y - 2, W - M * 2, rowHeight, [0.965, 0.975, 0.96])
+    wrap(change.label, 20).slice(0, 2).forEach((line, lineIndex) => text(labelX, y + 5 + lineIndex * 9, line, 7.1, 'F2', INK))
+    oldLines.forEach((line, lineIndex) => text(oldX, y + 5 + lineIndex * 9, line, 7.1, 'F1', INK))
+    newLines.forEach((line, lineIndex) => text(newX, y + 5 + lineIndex * 9, line, 7.1, 'F1', INK))
+    y += rowHeight
+    rule(M, y, W - M, LINE, 0.35)
+  }
+  y += 14
+  if (y + 112 > H - 55) addPage(true)
+  const declaration = 'This digitally generated authorization record documents profile changes requested from the authenticated client workspace. The previous and updated values above are retained for account audit purposes. The saved client signature shown below was extracted from the registered profile and embedded in deep black ink.'
+  wrap(declaration, 104).forEach(line => { text(M, y, line, 7.5, 'F1', MUTED); y += 10 })
+  y += 9
+  const signatory = profileAfter?.authorizedSignatoryName || profileAfter?.ownerName || profileAfter?.partnerOne || profileAfter?.shopName || 'Authorized client'
+  text(M, y, 'CLIENT SIGNATURE', 6.7, 'F2', MUTED)
+  drawSignature(M, y + 10, 180, 39)
+  text(M, y + 52, signatory, 8, 'F2', INK)
+  text(M + 208, y, 'VERIFICATION BARCODE', 6.7, 'F2', MUTED)
+  addCode128Barcode(page, letterId, M + 208, y + 10, W - M - (M + 208), 34)
+  text(M + 208, y + 49, letterId, 7, 'F2', INK)
+  y += 70
+  text(M, y, `Requested by the signed-in client  |  ${dateTime(generatedAt)} IST`, 7, 'F1', MUTED)
+  return documentBlob(pages, { signatureImage })
+}
+
 export function createPaymentReceiptPdf({ profile, order, payment, generatedAt = new Date() }) {
   const page = []
   const rgb = color => color.map(value => value.toFixed(3)).join(' ')
