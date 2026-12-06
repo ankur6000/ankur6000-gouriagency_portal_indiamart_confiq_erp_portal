@@ -3330,7 +3330,7 @@ const server = http.createServer(async (req, res) => {
     const createdAt = order.createdAt || order.date
     const reviewAt = order.reviewQueuedAt || initialReview?.at || initialReview?.createdAt || createdAt
     addPublicEvent('order-created', 'Order created', createdAt, 'created')
-    addPublicEvent('review-queued', 'Automatically sent for admin review', reviewAt, 'review')
+    addPublicEvent('review-queued', 'Sent to admin', reviewAt, 'review')
     for (const [index, entry] of history.entries()) {
       const at = entry.at || entry.createdAt
       if (entry === initialReview && Date.parse(at) === Date.parse(reviewAt)) continue

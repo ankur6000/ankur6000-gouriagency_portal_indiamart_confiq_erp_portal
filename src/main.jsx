@@ -1137,7 +1137,7 @@ function getClientOrderTimeline(order) {
   const createdAt = order.createdAt || order.date
   const reviewAt = order.reviewQueuedAt || initialReviewEntry?.at || initialReviewEntry?.createdAt || createdAt
   add('order-created', 'Order created', 'Your order request was submitted successfully.', createdAt, 'created')
-  add('review-queued', 'Automatically sent for admin review', 'Your order was added to the Gouri Agency review queue.', reviewAt, 'review')
+  add('review-queued', 'Sent to admin', 'Your order has been sent to Gouri Agency.', reviewAt, 'review')
   for (const [index, entry] of statusHistory.entries()) {
     const entryAt = entry.at || entry.createdAt
     const isInitialQueueStatus = entry === initialReviewEntry && ['In progress', 'Pending approval'].includes(entry.status) && Date.parse(entryAt) === Date.parse(reviewAt)
@@ -3306,11 +3306,14 @@ function OrderTrackingPage() {
     try {
       const query = new URLSearchParams({ orderId: normalizedId })
       const response = await fetch(`/api/public/order-status?${query}`)
-      const data = await readApiJson(response, 'Order status is temporarily unavailable. Please try again.')
-      if (!response.ok) throw new Error(data.error || 'We could not find that order.')
+      const data = await readApiJson(response, 'We could not check this order right now. Please try again in a moment.')
+      if (!response.ok) {
+        setError([400, 404, 429].includes(response.status) ? (data.error || 'We could not find that order.') : 'We could not check this order right now. Please try again in a moment.')
+        return
+      }
       setTracking(data)
-    } catch (lookupError) {
-      setError(lookupError.message || 'Order status is temporarily unavailable. Please try again.')
+    } catch {
+      setError('We could not check this order right now. Please try again in a moment.')
     } finally {
       setLoading(false)
     }
@@ -3323,7 +3326,7 @@ function OrderTrackingPage() {
     <section className="order-tracking-card">
       <form className="order-tracking-form" onSubmit={lookupOrder}>
         <label htmlFor="public-order-id">Order ID</label>
-        <div><input id="public-order-id" value={orderId} onChange={event => setOrderId(event.target.value.toUpperCase())} placeholder="GA0000000" autoComplete="off" maxLength={9} aria-describedby="public-order-id-help"/><button className="button dark" type="submit" disabled={loading}>{loading ? 'Checkingâ€¦' : 'Track order'} <ArrowRight size={15}/></button></div>
+        <div><input id="public-order-id" value={orderId} onChange={event => setOrderId(event.target.value.toUpperCase())} placeholder="GA0000000" autoComplete="off" maxLength={9} aria-describedby="public-order-id-help"/><button className="button dark" type="submit" disabled={loading}>{loading ? 'Checking...' : 'Track order'} <ArrowRight size={15}/></button></div>
         <small id="public-order-id-help">Use the order ID from your order confirmation.</small>
       </form>
       {error && <p className="order-tracking-error" role="alert">{error}</p>}
