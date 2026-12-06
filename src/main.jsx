@@ -4335,7 +4335,7 @@ function App() {
             <div className="portal-link-icon"><Plus size={20} /></div>
             <h2>Submit an order</h2>
             <p>Add your shop details, medicine items, and required documents.</p>
-            <button className="button dark portal-link-action" onClick={() => go('orders')}>Open order form <ArrowUpRight size={15} /></button>
+            <button className="button dark portal-link-action" onClick={() => go('orders')}>Place order <ArrowUpRight size={15} /></button>
           </article>
           <article className="portal-link-card">
             <span className="portal-step">02 / YOUR ACCOUNT</span>
