@@ -536,8 +536,22 @@
 .monthly-finance-track i.collected{background:linear-gradient(180deg,#83a18a,#557863)}
 .monthly-finance-column>strong{color:#506257;font-size:9px}
 .monthly-finance-column>span{color:#859087;font-size:8px}
+.bill-amount-trend-chart{grid-column:1/-1}
+.bill-amount-trend-legend{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:-3px 0 5px;color:#68766d;font-size:9px}
+.bill-amount-trend-legend>span{display:inline-flex;align-items:center;gap:7px;color:#476b56;font-weight:700}
+.bill-amount-trend-legend>span i{width:18px;height:3px;border-radius:4px;background:#4d8062}
+.bill-amount-trend-legend small{color:#89938b;font-size:8px}
+.bill-amount-trend-svg{display:block;width:100%;height:142px;overflow:visible}
+.bill-amount-trend-gridline{stroke:#e9eee9;stroke-width:1;vector-effect:non-scaling-stroke}
+.bill-amount-trend-line{fill:none;stroke:#4d8062;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.bill-amount-trend-point{fill:#fff;stroke:#4d8062;stroke-width:3;vector-effect:non-scaling-stroke}
+.bill-amount-trend-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:-5px;text-align:center}
+.bill-amount-trend-months>span{display:grid;gap:4px;min-width:0}
+.bill-amount-trend-months strong{color:#506257;font-size:9px}
+.bill-amount-trend-months small{color:#859087;font-size:8px}
 .client-overview-graphs{display:grid;grid-template-columns:minmax(210px,.8fr) minmax(0,1.2fr);gap:13px;margin:0 22px 18px}
 .client-overview-graphs>.admin-overview-chart{grid-column:auto}
+.client-overview-graphs>.bill-amount-trend-chart{grid-column:1/-1}
 .client-status-chart-content{display:flex;min-height:176px;align-items:center;justify-content:center;gap:18px}
 .client-status-donut{display:grid;width:136px;height:136px;flex:0 0 136px;place-items:center;border-radius:50%}
 .client-status-donut>div{display:flex;width:91px;height:91px;flex-direction:column;align-items:center;justify-content:center;border-radius:50%;background:#fff}

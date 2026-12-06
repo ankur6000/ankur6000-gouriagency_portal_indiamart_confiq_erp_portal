@@ -1343,8 +1343,8 @@ function getMonthlyFinanceRows(orders) {
   })
   const byMonth = new Map(rows.map(row => [row.key, row]))
   for (const order of orders) {
-    const placed = byMonth.get(indiaMonthKey(order.date))
-    if (placed && order.status !== 'Cancelled') {
+    const placed = byMonth.get(indiaMonthKey(order.amountDueUpdatedAt || order.date))
+    if (placed && !['Cancelled', 'Rejected'].includes(order.status)) {
       placed.billed += Number(order.amountDue || 0)
       placed.orders++
     }
@@ -1356,6 +1356,26 @@ function getMonthlyFinanceRows(orders) {
     }
   }
   return rows
+}
+
+function BillAmountTrendChart({ orders, audience = 'admin' }) {
+  const rows = getMonthlyFinanceRows(orders)
+  const maxValue = Math.max(1, ...rows.map(row => row.billed))
+  const total = rows.reduce((sum, row) => sum + row.billed, 0)
+  const points = rows.map((row, index) => ({ ...row, x: 24 + index * 110.4, y: 16 + (1 - row.billed / maxValue) * 104 }))
+  const path = points.map((point, index) => (index ? 'L ' : 'M ') + point.x + ' ' + point.y).join(' ')
+  const title = audience === 'client' ? 'Your bill amount trend' : 'Bill amount trend'
+  const description = 'Monthly bill amount trend for the last six months: ' + points.map(point => point.label + ' ' + formatMoney(point.billed) + ' across ' + point.orders + ' orders').join('; ')
+  return <article className="admin-overview-chart bill-amount-trend-chart">
+    <div className="admin-overview-chart-heading"><div><span className="eyebrow">LAST 6 MONTHS</span><h3>{title}</h3></div><strong>{formatMoney(total)} billed</strong></div>
+    <div className="bill-amount-trend-legend"><span><i aria-hidden="true"/>Bill amount</span><small>Each month uses the latest admin bill entry date. Older records use the order date.</small></div>
+    <svg className="bill-amount-trend-svg" viewBox="0 0 600 142" role="img" aria-label={description} preserveAspectRatio="none">
+      {[16, 68, 120].map(y => <line key={y} x1="24" x2="576" y1={y} y2={y} className="bill-amount-trend-gridline"/>)}
+      <path d={path} className="bill-amount-trend-line"/>
+      {points.map(point => <g key={point.key}><title>{point.label + ': ' + formatMoney(point.billed) + ' across ' + point.orders + ' orders'}</title><circle cx={point.x} cy={point.y} r="4" className="bill-amount-trend-point"/></g>)}
+    </svg>
+    <div className="bill-amount-trend-months" aria-hidden="true">{points.map(point => <span key={point.key}><strong>{point.label}</strong><small>{point.orders} order{point.orders === 1 ? '' : 's'}</small></span>)}</div>
+  </article>
 }
 
 function MonthlyFinanceChart({ orders, audience = 'admin' }) {
@@ -1399,6 +1419,7 @@ function ClientOverviewCharts({ orders }) {
       <div className="client-status-chart-content"><div className="client-status-donut" role="img" aria-label={`${total} orders grouped by status`} style={{ background: statusBackground }}><div><strong>{total}</strong><span>orders</span></div></div><div className="admin-payment-donut-legend">{statuses.map(row => <span key={row.label}><i style={{ background: row.color }}/>{row.label}<strong>{row.count}</strong></span>)}</div></div>
     </article>
     <MonthlyFinanceChart orders={orders} audience="client"/>
+    <BillAmountTrendChart orders={orders} audience="client"/>
   </section>
 }
 
@@ -1427,6 +1448,7 @@ function AdminOverviewCharts({ orders }) {
     <article className="admin-overview-chart admin-payment-chart"><div className="admin-overview-chart-heading"><div><span className="eyebrow">COLLECTION STATUS</span><h3>Paid vs outstanding</h3></div></div><div className="admin-payment-donut-row"><div className="admin-payment-donut" role="img" aria-label={`${paidPercent.toFixed(0)} percent of recorded dues paid`} style={{ background: `conic-gradient(#5f806a 0% ${paidPercent}%, #e9eee7 ${paidPercent}% 100%)` }}><div><strong>{paidPercent.toFixed(0)}%</strong><span>paid</span></div></div><div className="admin-payment-donut-legend"><span><i className="paid"/>Paid<strong>{formatMoney(totals.paid)}</strong></span><span><i className="outstanding"/>Outstanding<strong>{formatMoney(totals.outstanding)}</strong></span><small>Across {activeOrders.length} active orders</small></div></div></article>
     <article className="admin-overview-chart admin-order-status-chart"><div className="admin-overview-chart-heading"><div><span className="eyebrow">WORK QUEUE</span><h3>Orders by status</h3></div><strong>{orders.length} total</strong></div><div className="admin-status-bars">{statusRows.map(item => <div className="admin-status-bar-row" key={item.label}><span>{item.label}</span><div><i style={{ width: `${item.count / maxStatusCount * 100}%`, backgroundColor: item.color }}/></div><strong>{item.count}</strong></div>)}</div></article>
     <MonthlyFinanceChart orders={orders}/>
+    <BillAmountTrendChart orders={orders}/>
   </section>
 }
 
