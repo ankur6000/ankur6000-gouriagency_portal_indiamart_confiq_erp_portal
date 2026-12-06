@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, LockKeyhole, Mail, Menu, Package, Pencil, Phone, Plus, ShieldCheck, Sparkles, WhatsApp, X } from './icons.jsx'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, LockKeyhole, Mail, Menu, Package, Pencil, Phone, Plus, ShieldCheck, Sparkles, Volume2, WhatsApp, X } from './icons.jsx'
 import { createStatementPdf, getStatementPeriodRange } from './statementPdf.js'
 import { createHolidayCalendarPdf } from './holidayPdf.js'
 import { createNoticePdf } from './noticePdf.js'
@@ -3164,8 +3164,45 @@ function PaymentSuccessPage({ details, token, email, onReturn }) {
 function OrderConfirmationPage({ details, onReturn, onSignIn }) {
   const [downloadMessage, setDownloadMessage] = useState('')
   const [downloadError, setDownloadError] = useState(false)
+  const [soundNeedsTap, setSoundNeedsTap] = useState(false)
+  const soundPlayedOrderRef = useRef('')
   const order = details?.order
   const items = order?.items || []
+  const playConfirmationSound = async () => {
+    const AudioContextType = window.AudioContext || window.webkitAudioContext
+    if (!AudioContextType) { setSoundNeedsTap(true); return }
+    let audioContext
+    try {
+      audioContext = new AudioContextType()
+      if (audioContext.state === 'suspended') await audioContext.resume()
+      const start = audioContext.currentTime + 0.025
+      const notes = [{ frequency: 523.25, offset: 0 }, { frequency: 659.25, offset: 0.12 }, { frequency: 783.99, offset: 0.24 }]
+      for (const note of notes) {
+        const oscillator = audioContext.createOscillator()
+        const gain = audioContext.createGain()
+        const noteStart = start + note.offset
+        oscillator.type = 'sine'
+        oscillator.frequency.setValueAtTime(note.frequency, noteStart)
+        gain.gain.setValueAtTime(0.0001, noteStart)
+        gain.gain.linearRampToValueAtTime(0.055, noteStart + 0.018)
+        gain.gain.exponentialRampToValueAtTime(0.0001, noteStart + 0.19)
+        oscillator.connect(gain)
+        gain.connect(audioContext.destination)
+        oscillator.start(noteStart)
+        oscillator.stop(noteStart + 0.2)
+      }
+      setSoundNeedsTap(false)
+      window.setTimeout(() => audioContext.close().catch(() => {}), 800)
+    } catch {
+      if (audioContext) audioContext.close().catch(() => {})
+      setSoundNeedsTap(true)
+    }
+  }
+  useEffect(() => {
+    if (!order?.id || soundPlayedOrderRef.current === order.id) return
+    soundPlayedOrderRef.current = order.id
+    playConfirmationSound()
+  }, [order?.id])
   const emailMessage = details?.emailStatus === 'sent'
     ? `A copy of the order PDF was emailed to ${details.email}.`
     : details?.emailStatus === 'needs_configuration'
@@ -3179,7 +3216,7 @@ function OrderConfirmationPage({ details, onReturn, onSignIn }) {
   if (!order) return null
   return <main className="inner-page payment-success-page order-confirmation-page">
     <section className="payment-success-card order-confirmation-card" aria-labelledby="order-confirmation-title">
-      <div className="payment-success-check"><Check size={25}/></div>
+      <div className="order-confirmation-animated-mark" role="img" aria-label="Order submitted successfully"><svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="25"/><path d="m15 28 9 9 18-19"/></svg></div>
       <span className="eyebrow">ORDER REQUEST RECEIVED</span>
       <h1 id="order-confirmation-title">Order submitted.</h1>
       <p>Your order request has been recorded and is waiting for Gouri Agency approval. Keep the order ID below for reference.</p>
@@ -3188,6 +3225,7 @@ function OrderConfirmationPage({ details, onReturn, onSignIn }) {
       <section className="order-confirmation-items" aria-label="Items submitted"><strong>Items in this order</strong>{items.length ? items.map((item, index) => <div key={`${order.id}-item-${index}`}><span>{item.name}</span><b>{item.quantity}</b></div>) : <p>Order items are included in the downloadable PDF.</p>}</section>
       <p className={`payment-success-message${downloadError ? ' error' : ''}`} role={downloadError ? 'alert' : 'status'}>{downloadMessage || 'Download a copy of your order and profile PDF for your records.'}</p>
       <p className="payment-success-email">{emailMessage}</p>
+      {soundNeedsTap && <button type="button" className="order-confirmation-play-sound" onClick={playConfirmationSound}><Volume2 size={14}/> Play confirmation sound</button>}
       <div className="payment-success-actions order-confirmation-actions"><button className="button dark" type="button" disabled={!details?.pdf} onClick={downloadOrderPdf}>Download order &amp; profile PDF <ArrowDown size={15}/></button><button className="button outline" type="button" onClick={onReturn}>{details.returnPage === 'client' ? 'View my orders' : details.returnPage === 'admin' ? 'Return to admin' : 'Back to home'} <ArrowRight size={15}/></button>{details.returnPage === 'home' && <button className="text-button order-confirmation-sign-in" type="button" onClick={onSignIn}>Sign in to track this order <ArrowUpRight size={14}/></button>}</div>
     </section>
   </main>
