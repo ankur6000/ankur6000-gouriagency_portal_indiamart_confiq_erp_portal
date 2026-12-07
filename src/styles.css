@@ -2171,12 +2171,15 @@ p{line-height:1.7}
 .bank-statement-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 .bank-statement-summary article{display:grid;gap:7px;min-width:0;padding:12px;border:1px solid #e1e8df;border-radius:9px;background:#f8faf7}
 .bank-statement-summary article.balance{border-color:#cbdcc7;background:#eef5eb}
+.bank-statement-summary article.debit-summary strong{color:#b42318}
+.bank-statement-summary article.credit-summary strong{color:#257247}
 .bank-statement-summary span{color:#78847a;font-size:8px;font-weight:700;letter-spacing:.6px;text-transform:uppercase}
 .bank-statement-summary strong{color:#2b4935;font:700 16px 'Manrope',sans-serif;overflow-wrap:anywhere}
 .bank-statement-table-wrap{width:100%;overflow:auto;border:1px solid #e1e8df;border-radius:9px;background:#fff}
-.bank-statement-table{width:100%;min-width:760px;border-collapse:collapse;text-align:left}
+.bank-statement-table{width:100%;min-width:980px;table-layout:fixed;border-collapse:collapse;text-align:left}
+.bank-statement-table col:nth-child(1){width:18%}.bank-statement-table col:nth-child(2){width:19%}.bank-statement-table col:nth-child(3){width:25%}.bank-statement-table col:nth-child(4){width:11%}.bank-statement-table col:nth-child(5){width:9%}.bank-statement-table col:nth-child(6){width:9%}.bank-statement-table col:nth-child(7){width:9%}
 .bank-statement-table th{padding:10px 12px;background:#f1f5ef;color:#66766a;font-size:8px;font-weight:800;letter-spacing:.65px;text-transform:uppercase;white-space:nowrap}
-.bank-statement-table td{padding:11px 12px;border-top:1px solid #edf0eb;color:#4b594f;font-size:10px;vertical-align:top}
+.bank-statement-table td{padding:11px 12px;border-top:1px solid #edf0eb;color:#4b594f;font-size:10px;vertical-align:middle}
 .bank-statement-table tr:hover td{background:#fbfdfb}
 .bank-statement-table td:first-child{min-width:142px;color:#69766d;white-space:nowrap}
 .bank-statement-table td:first-child time{font-size:9px}
@@ -2186,9 +2189,10 @@ p{line-height:1.7}
 .bank-statement-table td:nth-child(2)>small{margin-top:4px;color:#869087;font-size:8px;overflow-wrap:anywhere}
 .bank-statement-status{margin-top:5px;color:#748176;font-size:8px}
 .bank-statement-order-id{color:#365744!important;font-weight:700;white-space:nowrap}
+.bank-statement-table th:nth-last-child(-n+3){text-align:right}
 .bank-statement-table td:nth-last-child(-n+3){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.bank-statement-table td.debit{color:#6b5947}
-.bank-statement-table td.credit{color:#36714a;font-weight:700}
+.bank-statement-table td.debit{color:#b42318!important;font-weight:700}
+.bank-statement-table td.credit{color:#257247!important;font-weight:700}
 .bank-statement-table td.running-balance{color:#263e30;font-weight:800}
 .bank-statement-empty{display:grid;justify-items:center;gap:7px;padding:30px 15px;border:1px dashed #dce5da;border-radius:9px;color:#728074;text-align:center}
 .bank-statement-empty svg{color:#779271}
