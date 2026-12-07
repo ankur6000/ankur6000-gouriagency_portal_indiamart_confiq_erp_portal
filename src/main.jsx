@@ -3292,6 +3292,9 @@ function OrderTrackingPage({ token, role }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [receiptError, setReceiptError] = useState('')
+  const [receiptRequest, setReceiptRequest] = useState(null)
+  const [receiptMobileLast4, setReceiptMobileLast4] = useState('')
+  const [receiptLoading, setReceiptLoading] = useState(false)
 
   async function lookupOrder(event) {
     event.preventDefault()
@@ -3321,6 +3324,43 @@ function OrderTrackingPage({ token, role }) {
     }
   }
 
+  async function downloadTrackingReceipt(event) {
+    event.preventDefault()
+    if (!tracking || !receiptRequest || !/^\d{4}$/.test(receiptMobileLast4)) {
+      setReceiptError('Enter all four digits of the registered mobile number.')
+      return
+    }
+    setReceiptLoading(true)
+    setReceiptError('')
+    try {
+      const response = await fetch('/api/public/order-status/receipt', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: tracking.orderId, paymentId: receiptRequest.paymentId, mobileLast4: receiptMobileLast4 })
+      })
+      if (!response.ok) {
+        const data = await readApiJson(response, 'Receipt verification could not be completed.')
+        throw new Error(data.error || 'Receipt verification could not be completed.')
+      }
+      const blob = await response.blob()
+      const fileName = /filename="([^"]+)"/i.exec(response.headers.get('content-disposition') || '')?.[1] || 'Gouri Agency payment receipt.pdf'
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = fileName
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 3000)
+      setReceiptRequest(null)
+      setReceiptMobileLast4('')
+    } catch (cause) {
+      setReceiptError(cause.message || 'Could not verify and download the receipt.')
+    } finally {
+      setReceiptLoading(false)
+    }
+  }
   const trackEvents = tracking?.events || []
   const paidEvents = trackEvents.filter(event => event.category === 'paid')
   const refundEvents = trackEvents.filter(event => event.category === 'refund')
@@ -3371,11 +3411,29 @@ function OrderTrackingPage({ token, role }) {
         </section>
         <div className="tracking-detail-grid">
           <section className="tracking-activity-card"><div className="tracking-section-heading"><div><span className="eyebrow">TIMESTAMPED UPDATES</span><h2>Order activity</h2></div><span className="tracking-update-count">{trackEvents.length} updates</span></div>
-            <div className="client-order-timeline"><ol>{trackEvents.map((event, index) => <li className={`timeline-${event.category}${index === trackEvents.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div className="order-tracking-event-content"><div className="order-tracking-event-heading"><b>{event.title}</b>{event.paymentId && <button type="button" className="order-tracking-receipt-icon" aria-label="Download payment receipt" title={token ? 'Download receipt' : 'Sign in to download receipt'} onClick={async () => { if (!token) { setReceiptError('Sign in to your client portal to download this payment receipt.'); return } setReceiptError(''); const base = role === 'admin' ? '/api/admin/orders/' : '/api/client/orders/'; const path = `${base}${encodeURIComponent(tracking.orderId)}/payments/${encodeURIComponent(event.paymentId)}/receipt`; try { await downloadProtectedPdf(path, token) } catch (cause) { setReceiptError(cause.message || 'Could not download the payment receipt.') } }}><ArrowDown size={13}/></button>}</div>{event.note && <small>{event.note}</small>}{event.refundAmount > 0 && <small className="tracking-refund-amount">Refund amount: {formatMoney(event.refundAmount)}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol></div>
-            {receiptError && <p className="order-tracking-receipt-error" role="status">{receiptError}</p>}
+            <div className="client-order-timeline"><ol>{trackEvents.map((event, index) => <li className={`timeline-${event.category}${index === trackEvents.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div className="order-tracking-event-content"><div className="order-tracking-event-heading"><b>{event.title}</b>{event.paymentId && <button type="button" className="order-tracking-receipt-icon" aria-label="Verify and download payment receipt" title="Verify mobile to download receipt" onClick={() => { setReceiptRequest({ paymentId: event.paymentId }); setReceiptMobileLast4(''); setReceiptError('') }}><ArrowDown size={13}/></button>}</div>{event.note && <small>{event.note}</small>}{event.refundAmount > 0 && <small className="tracking-refund-amount">Refund amount: {formatMoney(event.refundAmount)}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol></div>
+
           </section>
           {refundEvents.length > 0 && <section className="tracking-refund-card"><div className="tracking-section-heading"><div><span className="eyebrow">PAYMENT REVERSAL</span><h2>Refund details</h2></div><span className={`tracking-refund-status refund-${String(latestRefund.refundStatus || '').replace(/[^a-z_]/g, '')}`}>{latestRefund.title}</span></div><div className="tracking-refund-totals"><div><span>Refunded</span><strong>{formatMoney(completedRefundTotal)}</strong></div><div><span>Processing</span><strong>{formatMoney(pendingRefundTotal)}</strong></div></div><ol className="tracking-refund-list">{refundEvents.map(event => <li key={event.id}><span className={`tracking-refund-dot refund-${String(event.refundStatus || '').replace(/[^a-z_]/g, '')}`}/><div><strong>{event.title}</strong><small>{event.note}</small><time>{formatTimestamp(event.at)} IST</time></div><b>{event.refundAmount > 0 ? formatMoney(event.refundAmount) : 'Pending'}</b></li>)}</ol></section>}
         </div>
+      {receiptRequest && <div className="receipt-verify-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !receiptLoading) { setReceiptRequest(null); setReceiptError('') } }}>
+        <section className="receipt-verify-dialog" role="dialog" aria-modal="true" aria-labelledby="receipt-verify-title">
+          <button type="button" className="receipt-verify-close" aria-label="Close receipt verification" disabled={receiptLoading} onClick={() => { setReceiptRequest(null); setReceiptError('') }}><X size={18}/></button>
+          <span className="receipt-verify-icon"><ShieldCheck size={22}/></span>
+          <span className="eyebrow">SECURE PAYMENT RECEIPT</span>
+          <h2 id="receipt-verify-title">Verify your mobile number</h2>
+          <p>Enter the last four digits of the registered mobile number <strong>{tracking?.maskedMobile || ''}</strong> to download this receipt.</p>
+          <form onSubmit={downloadTrackingReceipt}>
+            <label htmlFor="receipt-mobile-last4">Last four mobile digits</label>
+            <input id="receipt-mobile-last4" autoFocus inputMode="numeric" autoComplete="off" pattern="[0-9]{4}" maxLength={4} value={receiptMobileLast4} onChange={event => setReceiptMobileLast4(event.target.value.replace(/[^0-9]/g, '').slice(0, 4))} placeholder="1234" required disabled={receiptLoading}/>
+            {receiptError && <p className="receipt-verify-error" role="alert">{receiptError}</p>}
+            <button className="button dark receipt-verify-submit" type="submit" disabled={receiptLoading || receiptMobileLast4.length !== 4}>
+              {receiptLoading ? <><span className="receipt-fetch-loader" aria-hidden="true"><i/><i/><i/></span><span>Verifying and preparing receipt...</span></> : <>Verify &amp; download receipt <ArrowDown size={15}/></>}
+            </button>
+          </form>
+          <small>Only the payment receipt for {tracking?.orderId} will be downloaded.</small>
+        </section>
+      </div>}
       </section>}
     </section>
   </main>

@@ -3294,7 +3294,57 @@ async function extractRovaPdf(upload) {
   } finally { await document.destroy() }
 }
 const publicOrderTrackingRateLimit = new Map()
+const publicReceiptVerificationAttempts = new Map()
 const server = http.createServer(async (req, res) => {
+  if (req.method === 'POST' && new URL(req.url, 'http://localhost').pathname === '/api/public/order-status/receipt') {
+    const body = await readJson(req, res, 2048)
+    if (!body) return
+    const orderId = String(body.orderId || '').trim().toUpperCase()
+    const paymentId = String(body.paymentId || '').trim()
+    const mobileLast4 = String(body.mobileLast4 || '').replace(/[^0-9]/g, '')
+    if (!/^GA\d{6,7}$/.test(orderId) || !paymentId || paymentId.length > 100 || !/^\d{4}$/.test(mobileLast4)) {
+      return json(res, 400, { error: 'Enter the last four digits of the registered mobile number.' })
+    }
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim()
+    const attemptKey = clientIp + '/' + orderId
+    const now = Date.now()
+    let attempts = publicReceiptVerificationAttempts.get(attemptKey)
+    if (!attempts || now - attempts.startedAt >= 15 * 60_000) attempts = { startedAt: now, count: 0 }
+    if (attempts.count >= 5) {
+      publicReceiptVerificationAttempts.set(attemptKey, attempts)
+      return json(res, 429, { error: 'Too many attempts. Please wait 15 minutes before verifying again.' })
+    }
+    try { await refreshPortalStateFromAtlas({ force: true, required: true }) }
+    catch (error) {
+      console.error('Could not refresh data for public payment receipt verification:', error.message)
+      return json(res, 503, { error: 'Receipt verification is temporarily unavailable. Please retry shortly.' })
+    }
+    const order = orders.find(item => item.id === orderId)
+    const profile = order ? [...profilesByGst.values()].find(item => item.id === order.profileId) : null
+    const payment = order?.payments?.find(item => String(item.id || '') === paymentId)
+    if (!order || !profile || !payment || !['Paid', 'Verified'].includes(payment.status)) {
+      return json(res, 404, { error: 'A confirmed payment receipt could not be found for this order.' })
+    }
+    const registeredMobile = String(order.mobile || profile.mobile || '').replace(/[^0-9]/g, '')
+    const expectedLast4 = registeredMobile.slice(-4)
+    const expected = Buffer.from(expectedLast4)
+    const supplied = Buffer.from(mobileLast4)
+    const verified = expected.length === 4 && supplied.length === 4 && timingSafeEqual(expected, supplied)
+    if (!verified) {
+      attempts.count += 1
+      publicReceiptVerificationAttempts.set(attemptKey, attempts)
+      if (publicReceiptVerificationAttempts.size > 5000) {
+        for (const [key, value] of publicReceiptVerificationAttempts) if (now - value.startedAt >= 15 * 60_000) publicReceiptVerificationAttempts.delete(key)
+      }
+      return json(res, 401, { error: 'Those digits could not be verified. Check the last four digits and try again.' })
+    }
+    publicReceiptVerificationAttempts.delete(attemptKey)
+    try { return await sendPaymentReceipt(res, order, payment) }
+    catch (error) {
+      console.error('Could not prepare verified public payment receipt:', error.message)
+      return json(res, 503, { error: 'The receipt could not be prepared right now. Please try again.' })
+    }
+  }
   const url = new URL(req.url, `http://${req.headers.host}`)
   const holidayCalendarMatch = /^\/api\/holidays\/(\d{4})\/([A-Z]{2})$/i.exec(url.pathname)
   if (req.method === 'GET' && url.pathname === '/api/public/order-status') {
