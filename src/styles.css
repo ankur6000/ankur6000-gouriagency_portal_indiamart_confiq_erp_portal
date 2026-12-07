@@ -550,18 +550,17 @@
 .bill-amount-trend-legend small{color:#89938b;font-size:8px}
 .bill-amount-trend-svg{display:block;width:100%;height:142px;overflow:visible}
 .bill-amount-trend-gridline{stroke:#e9eee9;stroke-width:1;vector-effect:non-scaling-stroke}
-.bill-amount-trend-line{fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;filter:drop-shadow(0 2px 3px #477c6230);vector-effect:non-scaling-stroke;animation:bill-trend-draw 1.2s cubic-bezier(.2,.7,.25,1) forwards}
-.bill-amount-trend-point{fill:#fff;stroke:#477c62;stroke-width:3;vector-effect:non-scaling-stroke;transform-box:fill-box;transform-origin:center;animation:bill-trend-point-in .42s cubic-bezier(.2,.75,.25,1) both;animation-delay:calc(var(--point-index,0)*75ms)}
-.bill-amount-trend-point.is-latest{stroke:#477c62;filter:drop-shadow(0 0 4px #477c6240);animation:bill-trend-point-in .42s cubic-bezier(.2,.75,.25,1) both,bill-trend-point-breathe 2.6s ease-in-out 1s infinite;animation-delay:calc(var(--point-index,0)*75ms),1s}
+.bill-amount-trend-line{fill:none;stroke:#477c62;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 2px 3px #477c6225);vector-effect:non-scaling-stroke}
+.bill-amount-trend-point{fill:#477c62;stroke:#477c62;stroke-width:2;vector-effect:non-scaling-stroke;transform-box:fill-box;transform-origin:center;animation:bill-trend-point-in .42s cubic-bezier(.2,.75,.25,1) both;animation-delay:calc(var(--point-index,0)*75ms)}
+.bill-amount-trend-point.is-latest{fill:#477c62;stroke:#477c62;filter:drop-shadow(0 0 4px #477c6240);animation:bill-trend-point-in .42s cubic-bezier(.2,.75,.25,1) both,bill-trend-point-breathe 2.6s ease-in-out 1s infinite;animation-delay:calc(var(--point-index,0)*75ms),1s}
 .bill-amount-trend-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:-5px;text-align:center}
 .bill-amount-trend-months>span{display:grid;gap:4px;min-width:0}
 .bill-amount-trend-months strong{color:#506257;font-size:9px}
 .bill-amount-trend-months small{color:#859087;font-size:8px}
-@keyframes bill-trend-draw{to{stroke-dashoffset:0}}
 @keyframes bill-trend-point-in{from{opacity:0;transform:scale(.45)}to{opacity:1;transform:scale(1)}}
 @keyframes bill-trend-point-breathe{0%,100%{filter:drop-shadow(0 0 3px #477c6230)}50%{filter:drop-shadow(0 0 7px #477c6260)}}
 @keyframes finance-bar-rise{from{transform:scaleY(.05);opacity:.6}to{transform:scaleY(1);opacity:1}}
-@media(prefers-reduced-motion:reduce){.bill-amount-trend-line,.bill-amount-trend-point,.monthly-finance-track i{animation:none!important;stroke-dashoffset:0;transform:none}}
+@media(prefers-reduced-motion:reduce){.bill-amount-trend-point,.monthly-finance-track i{animation:none!important;transform:none}}
 .client-overview-graphs{display:grid;grid-template-columns:minmax(210px,.8fr) minmax(0,1.2fr);gap:13px;margin:0 22px 18px}
 .client-overview-graphs>.admin-overview-chart{grid-column:auto}
 .client-overview-graphs>.bill-amount-trend-chart{grid-column:1/-1}
