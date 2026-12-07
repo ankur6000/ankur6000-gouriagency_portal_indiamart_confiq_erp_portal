@@ -349,6 +349,79 @@ function RovaMark({ small = false }) {
   return <span className={`rova-mark${small ? ' is-small' : ''}`} aria-hidden="true"><span className="rova-mark-face">🤖</span><span className="rova-mark-wave">{'\u{1F44B}'}</span></span>
 }
 
+function renderRovaInline(text, keyPrefix) {
+  const parts = String(text).split(/(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`)/g).filter(Boolean)
+  return parts.map((part, index) => {
+    const key = keyPrefix + '-' + index
+    if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) return <strong key={key}>{part.slice(2, -2)}</strong>
+    if (part.startsWith('`') && part.endsWith('`')) return <code key={key}>{part.slice(1, -1)}</code>
+    return part
+  })
+}
+
+function splitRovaTableRow(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim())
+}
+
+function RovaFormattedText({ text }) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n')
+  const blocks = []
+  let index = 0
+  const isList = line => /^\s*(?:[-*\u2022]|\d+[.)])\s+/.test(line)
+  const isHeading = line => /^\s*#{1,4}\s+/.test(line)
+  const isTable = line => /^\s*\|.*\|\s*$/.test(line)
+
+  while (index < lines.length) {
+    const line = lines[index]
+    if (!line.trim()) { index++; continue }
+    if (line.trimStart().startsWith(String.fromCharCode(96).repeat(3))) {
+      index++
+      const code = []
+      while (index < lines.length && !lines[index].trimStart().startsWith(String.fromCharCode(96).repeat(3))) code.push(lines[index++])
+      if (index < lines.length) index++
+      blocks.push(<pre className="rova-text-code" key={'code-' + index}><code>{code.join('\n')}</code></pre>)
+      continue
+    }
+    if (isTable(line) && index + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[index + 1])) {
+      const headers = splitRovaTableRow(line)
+      index += 2
+      const rows = []
+      while (index < lines.length && isTable(lines[index])) rows.push(splitRovaTableRow(lines[index++]))
+      blocks.push(<div className="rova-text-table-wrap" key={'table-' + index}><table className="rova-text-table"><thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{renderRovaInline(cell, 'th-' + cellIndex)}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{headers.map((_, cellIndex) => <td key={cellIndex}>{renderRovaInline(row[cellIndex] || '', 'td-' + rowIndex + '-' + cellIndex)}</td>)}</tr>)}</tbody></table></div>)
+      continue
+    }
+    if (isHeading(line)) {
+      const title = line.trim().replace(/^#{1,4}\s+/, '')
+      blocks.push(<h4 key={'heading-' + index}>{renderRovaInline(title, 'heading-' + index)}</h4>)
+      index++
+      continue
+    }
+    if (isList(line)) {
+      const ordered = /^\s*\d+[.)]\s+/.test(line)
+      const items = []
+      while (index < lines.length && isList(lines[index]) && /^\s*\d+[.)]\s+/.test(lines[index]) === ordered) {
+        items.push(lines[index].replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, ''))
+        index++
+      }
+      const List = ordered ? 'ol' : 'ul'
+      blocks.push(<List className="rova-text-list" key={'list-' + index}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderRovaInline(item, 'list-' + index + '-' + itemIndex)}</li>)}</List>)
+      continue
+    }
+    if (/^\s*>/.test(line)) {
+      const quote = []
+      while (index < lines.length && /^\s*>/.test(lines[index])) quote.push(lines[index++].replace(/^\s*>\s?/, ''))
+      blocks.push(<blockquote key={'quote-' + index}>{renderRovaInline(quote.join(' '), 'quote-' + index)}</blockquote>)
+      continue
+    }
+    const paragraph = [line.trim()]
+    index++
+    while (index < lines.length && lines[index].trim() && !lines[index].trimStart().startsWith(String.fromCharCode(96).repeat(3)) && !isList(lines[index]) && !isHeading(lines[index]) && !/^\s*>/.test(lines[index]) && !isTable(lines[index])) paragraph.push(lines[index++].trim())
+    blocks.push(<p className="rova-message-text" dir="auto" key={'paragraph-' + index}>{renderRovaInline(paragraph.join(' '), 'paragraph-' + index)}</p>)
+  }
+
+  return <div className="rova-formatted-text" dir="auto">{blocks}</div>
+}
+
 export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDraft, onProfileUpdated, onOrderUpdated, selectedGraphType = 'status', GraphComponent }) {
   const name = user?.profile?.ownerName || user?.profile?.shopName || user?.name || ''
   const [open, setOpen] = useState(false)
@@ -1032,7 +1105,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         {messages.map(message => <article className={'rova-message ' + message.role} key={message.id}>
           {message.role === 'assistant' && <RovaMark small/>}
           <div className={'rova-message-stack ' + (message.role === 'user' ? 'is-user' : '')}>
-            <div className="rova-message-content"><p>{message.text}</p>{(message.fileNames || (message.fileName ? [message.fileName] : [])).map((fileName, index) => <small className="rova-file-chip" key={`${fileName}-${index}`}><Paperclip size={11}/> {fileName}</small>)}{message.statementDownload && <a className="rova-statement-download" href={message.statementDownload.url} download={message.statementDownload.fileName}>Download statement PDF</a>}{message.graphType && GraphComponent && <div className="rova-graph-result"><GraphComponent orders={orders} type={message.graphType}/></div>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
+            <div className="rova-message-content">{message.role === 'assistant' ? <RovaFormattedText text={message.text}/> : <p className="rova-message-text" dir="auto">{message.text}</p>}{(message.fileNames || (message.fileName ? [message.fileName] : [])).map((fileName, index) => <small className="rova-file-chip" key={`${fileName}-${index}`}><Paperclip size={11}/> {fileName}</small>)}{message.statementDownload && <a className="rova-statement-download" href={message.statementDownload.url} download={message.statementDownload.fileName}>Download statement PDF</a>}{message.graphType && GraphComponent && <div className="rova-graph-result"><GraphComponent orders={orders} type={message.graphType}/></div>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
             {message.role === 'user' && message.id !== 'welcome' && !busy && !actionBusy && <div className="rova-message-actions"><button type="button" onClick={() => editMessage(message)} aria-label="Edit message" title="Edit message"><Pencil size={12}/> Edit</button><button type="button" onClick={event => sendMessage(event, message.text, { messageId: message.id, attachments: message.attachments || [] })} aria-label="Retry message" title="Retry message"><RotateCcw size={12}/> Retry</button></div>}
           </div>
         </article>)}

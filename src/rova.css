@@ -126,3 +126,41 @@
 .rova-stop:hover{border-color:#d9aba1;background:#fdebe6}
 .rova-file-chip{display:flex;align-items:center;gap:4px}
 @media(max-width:640px){.rova-header{gap:6px;padding-right:9px;padding-left:10px}.rova-header-tools{gap:5px}.rova-header-tools .rova-online{font-size:8px}.rova-header-tools .rova-language-select{max-width:64px}.rova-header-tools .rova-voice-toggle,.rova-clear-chat,.rova-close{width:27px;height:27px}.rova-message-stack{max-width:89%}.rova-editing-banner{align-items:flex-start}}
+
+
+/* Responsive ROVA message typography and predictable bubble alignment. */
+.rova-message{display:grid;grid-template-columns:31px minmax(0,1fr);align-items:start;gap:9px;width:100%;margin:0 0 16px}
+.rova-message.assistant{justify-content:initial}
+.rova-message.user{grid-template-columns:minmax(0,1fr);justify-items:end}
+.rova-message-stack{width:min(100%,680px);max-width:100%;min-width:0}
+.rova-message-stack.is-user{width:fit-content;max-width:min(88%,640px);align-items:flex-end}
+.rova-message-stack .rova-message-content{box-sizing:border-box;width:100%;max-width:100%;min-width:0;padding:13px 15px 9px}
+.rova-message.user .rova-message-content{width:fit-content;max-width:100%;text-align:left}
+.rova-message-text,.rova-formatted-text{max-width:100%;min-width:0;color:inherit;font-size:13px;line-height:1.72;overflow-wrap:anywhere;word-break:normal;text-wrap:pretty}
+.rova-message-text{margin:0;white-space:pre-wrap}
+.rova-formatted-text{display:grid;gap:9px}
+.rova-formatted-text>p{margin:0}
+.rova-formatted-text h4{margin:2px 0 0;color:#294638;font-size:14px;font-weight:750;line-height:1.4;letter-spacing:-.01em}
+.rova-formatted-text strong{color:#294638;font-weight:750}
+.rova-message.user .rova-message-text{font-size:12px;line-height:1.65}
+.rova-message.user .rova-message-text strong{color:#fff}
+.rova-formatted-text code{padding:1px 4px;border:1px solid #e4eae2;border-radius:4px;background:#f3f6f1;color:#405948;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}
+.rova-formatted-text pre{max-width:100%;margin:0;padding:11px 12px;overflow:auto;border:1px solid #dfe7dd;border-radius:8px;background:#f5f7f4;color:#273b30;font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}
+.rova-formatted-text pre code{padding:0;border:0;background:none;color:inherit;font:inherit;overflow-wrap:normal}
+.rova-formatted-text ul,.rova-formatted-text ol{display:grid;gap:5px;margin:0;padding-inline-start:21px}
+.rova-formatted-text li{padding-inline-start:2px;line-height:1.62}
+.rova-formatted-text li::marker{color:#4d8062;font-weight:700}
+.rova-formatted-text blockquote{margin:0;padding:8px 11px;border-inline-start:3px solid #8eac91;border-radius:0 7px 7px 0;background:#f4f7f2;color:#566a5a}
+.rova-text-table-wrap{max-width:100%;overflow:auto;border:1px solid #e1e8df;border-radius:8px;background:#fff}
+.rova-text-table{width:100%;min-width:320px;border-collapse:collapse;text-align:start;font-size:10px;line-height:1.5}
+.rova-text-table th,.rova-text-table td{padding:8px 9px;border-bottom:1px solid #e9eee8;text-align:start;vertical-align:top;overflow-wrap:anywhere}
+.rova-text-table th{background:#f0f5ef;color:#395444;font-weight:750}
+.rova-text-table tr:last-child td{border-bottom:0}
+.rova-message-content .rova-action-card,.rova-message-content .rova-graph-result{width:100%;max-width:100%;box-sizing:border-box}
+.rova-message-meta{gap:8px}
+.rova-message-actions{align-self:flex-end;flex-wrap:wrap}
+.rova-message.user .rova-message-actions{justify-content:flex-end}
+@media(min-width:641px){.rova-messages{padding:20px 18px 14px}.rova-message-stack .rova-message-content{padding:14px 16px 10px}.rova-message-text,.rova-formatted-text{font-size:13.5px;line-height:1.75}.rova-formatted-text h4{font-size:15px}}
+@media(max-width:640px){.rova-widget{right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom))}.rova-panel{width:min(440px,calc(100vw - 20px));height:min(720px,calc(100dvh - 20px));border-radius:16px}.rova-messages{padding:13px 10px 10px;scroll-padding-block:10px}.rova-message{grid-template-columns:24px minmax(0,1fr);gap:7px;margin-bottom:13px}.rova-message-stack{width:100%}.rova-message-stack.is-user{width:fit-content;max-width:88%}.rova-message-stack .rova-message-content{padding:11px 12px 8px;border-radius:5px 12px 12px 12px}.rova-message.user .rova-message-content{border-radius:12px 5px 12px 12px}.rova-message-text,.rova-formatted-text{font-size:12.5px;line-height:1.68}.rova-formatted-text{gap:8px}.rova-formatted-text h4{font-size:13px}.rova-formatted-text pre{font-size:10px}.rova-text-table{min-width:280px;font-size:9px}.rova-text-table th,.rova-text-table td{padding:7px}.rova-message-meta>time{font-size:8px}.rova-message-actions{margin-top:3px}}
+@media(max-width:360px){.rova-header{padding-inline:8px}.rova-header-brand,.rova-header-tools{gap:4px}.rova-header-brand span:not(.rova-mark){font-size:9px}.rova-header-tools .rova-language-select{max-width:54px}.rova-message{grid-template-columns:22px minmax(0,1fr);gap:6px}.rova-panel .rova-mark.is-small{flex-basis:22px;width:22px;height:22px;min-width:22px;min-height:22px}.rova-panel .rova-mark.is-small .rova-mark-face{font-size:11px}.rova-message-stack.is-user{max-width:90%}}
+@media(prefers-reduced-motion:reduce){.rova-message{animation:none}}
