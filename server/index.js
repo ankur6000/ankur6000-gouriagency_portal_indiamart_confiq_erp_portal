@@ -3350,6 +3350,21 @@ const server = http.createServer(async (req, res) => {
         ...(paymentId ? { paymentId } : {})
       })
     }
+    for (const [paymentIndex, payment] of (order.payments || []).entries()) {
+      const provider = String(payment.originalProvider || payment.provider || 'Payment').replace(/[^A-Za-z0-9 &-]/g, '').slice(0, 40)
+      const refunds = Array.isArray(payment.refunds) ? payment.refunds : []
+      const addRefundEvent = (refund, refundIndex) => {
+        const refundStatus = String(refund.status || payment.refundStatus || 'pending').toLowerCase().replace(/[^a-z_]/g, '').slice(0, 40)
+        const titleByStatus = { initiating: 'Refund requested', pending: 'Refund processing', processed: 'Refunded', failed: 'Refund failed', manual_review: 'Refund under review', partially_refunded: 'Partially refunded' }
+        const title = titleByStatus[refundStatus] || 'Refund status updated'
+        const amount = Number(refund.amount ?? refund.amountRefunded ?? payment.amountRefunded ?? 0)
+        const at = refund.updatedAt || refund.createdAt || payment.refundUpdatedAt || payment.cancelledAt || payment.updatedAt || payment.paidAt
+        const note = `${provider || 'Payment'} refund update.`
+        addPublicEvent(`refund-${paymentIndex}-${refundIndex}`, title, at, 'refund', { note, refundAmount: amount, refundStatus })
+      }
+      if (refunds.length) refunds.forEach((refund, refundIndex) => addRefundEvent(refund, refundIndex))
+      else if (payment.refundStatus) addRefundEvent({ status: payment.refundStatus, amount: payment.amountRefunded || payment.amount || 0, updatedAt: payment.updatedAt || payment.cancelledAt }, 0)
+    }
     const safeStatus = String(order.status || 'In progress').trim().slice(0, 48)
     if (/^[A-Za-z0-9][A-Za-z0-9 &/-]{0,47}$/.test(safeStatus) && !events.some(event => event.title.toLowerCase() === safeStatus.toLowerCase()) && !['In progress', 'Pending approval'].includes(safeStatus)) {
       addPublicEvent('current-status', safeStatus, order.updatedAt || order.cancelledAt || order.date, safeStatus === 'Rejected' ? 'rejected' : safeStatus === 'Cancelled' ? 'cancelled' : 'order')

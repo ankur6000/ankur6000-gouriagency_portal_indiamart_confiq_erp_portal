@@ -3321,6 +3321,24 @@ function OrderTrackingPage({ token, role }) {
     }
   }
 
+  const trackEvents = tracking?.events || []
+  const paidEvents = trackEvents.filter(event => event.category === 'paid')
+  const refundEvents = trackEvents.filter(event => event.category === 'refund')
+  const completedRefundTotal = refundEvents.filter(event => ['processed', 'partially_refunded'].includes(event.refundStatus)).reduce((sum, event) => sum + Number(event.refundAmount || 0), 0)
+  const pendingRefundTotal = refundEvents.filter(event => ['initiating', 'pending', 'manual_review'].includes(event.refundStatus)).reduce((sum, event) => sum + Number(event.refundAmount || 0), 0)
+  const orderCreatedEvent = trackEvents.find(event => event.category === 'created')
+  const sentEvent = trackEvents.find(event => event.title === 'Sent to admin')
+  const inProgressEvent = trackEvents.find(event => event.category === 'in-progress')
+  const terminalTitle = ['Approved', 'Complete', 'Rejected', 'Cancelled'].find(status => tracking?.status?.toLowerCase() === status.toLowerCase())
+  const terminalEvent = terminalTitle ? trackEvents.filter(event => event.title.toLowerCase() === terminalTitle.toLowerCase()).slice(-1)[0] : null
+  const journeySteps = [
+    { title: 'Order placed', event: orderCreatedEvent },
+    { title: 'Sent to admin', event: sentEvent },
+    { title: 'In progress', event: inProgressEvent },
+    { title: terminalTitle || 'Awaiting decision', event: terminalEvent }
+  ]
+  const journeyProgress = terminalTitle ? 100 : inProgressEvent ? 67 : sentEvent ? 44 : 22
+  const latestRefund = refundEvents.slice(-1)[0]
   return <main className="inner-page order-tracking-page">
     <div className="eyebrow"><span className="live-dot"/> ORDER STATUS</div>
     <h1 className="inner-title">Track your <em>order.</em></h1>
@@ -3333,8 +3351,26 @@ function OrderTrackingPage({ token, role }) {
       </form>
       {error && <p className="order-tracking-error" role="alert">{error}</p>}
       {tracking && <section className="order-tracking-result" aria-live="polite">
-        <header><div><span className="eyebrow">ORDER</span><strong>{tracking.orderId}</strong></div><span className={`order-status-badge status-${String(tracking.status).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{tracking.status}</span></header>
-        <div className="client-order-timeline"><strong>Order progress</strong><ol>{tracking.events.map((event, index) => <li className={`timeline-${event.category}${index === tracking.events.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div className="order-tracking-event-content"><div className="order-tracking-event-heading"><b>{event.title}</b>{event.paymentId && <button type="button" className="order-tracking-receipt-icon" aria-label="Download payment receipt" title={token ? 'Download receipt' : 'Sign in to download receipt'} onClick={async () => { if (!token) { setReceiptError('Sign in to your client portal to download this payment receipt.'); return } setReceiptError(''); const base = role === 'admin' ? '/api/admin/orders/' : '/api/client/orders/'; const path = `${base}${encodeURIComponent(tracking.orderId)}/payments/${encodeURIComponent(event.paymentId)}/receipt`; try { await downloadProtectedPdf(path, token) } catch (cause) { setReceiptError(cause.message || 'Could not download the payment receipt.') } }}><ArrowDown size={13}/></button>}</div>{event.note && <small>{event.note}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol></div>{receiptError && <p className="order-tracking-receipt-error" role="status">{receiptError}</p>}
+        <header className="tracking-result-header"><div className="tracking-order-identity"><span className="tracking-order-icon"><Package size={19}/></span><div><span className="eyebrow">LIVE ORDER TRACKING</span><strong>{tracking.orderId}</strong></div></div><span className={`order-status-badge status-${String(tracking.status).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{tracking.status}</span></header>
+        <div className="tracking-summary-grid">
+          <article className="tracking-summary-status"><span>Current status</span><strong>{tracking.status}</strong><small>Updated in India Standard Time</small></article>
+          <article><span>Payment updates</span><strong>{paidEvents.length}</strong><small>{paidEvents.length === 1 ? 'confirmed payment' : 'confirmed payments'}</small></article>
+          <article className={refundEvents.length ? 'tracking-summary-refunds has-refunds' : 'tracking-summary-refunds'}><span>Refund activity</span><strong>{refundEvents.length ? (completedRefundTotal + pendingRefundTotal > 0 ? formatMoney(completedRefundTotal + pendingRefundTotal) : latestRefund.title) : 'None'}</strong><small>{refundEvents.length ? latestRefund.title : 'No refund recorded'}</small></article>
+        </div>
+        <section className="tracking-journey-card" aria-label="Order progress graph">
+          <div className="tracking-section-heading"><div><span className="eyebrow">ORDER JOURNEY</span><h2>Your order progress</h2></div><span className="tracking-live-label"><i/>Live status</span></div>
+          <div className="tracking-journey" style={{ '--journey-progress': `${journeyProgress}%` }}>
+            <div className="tracking-journey-track"><i/></div>
+            {journeySteps.map((step, index) => <div className={`tracking-journey-step${index < (terminalTitle ? 4 : 3) ? ' complete' : ''}${index === (terminalTitle ? 3 : 2) ? ' current' : ''}`} key={step.title}><span className="tracking-journey-dot">{index < (terminalTitle ? 4 : 3) ? <Check size={13}/> : index + 1}</span><div><strong>{step.title}</strong>{step.event?.at ? <time>{formatTimestamp(step.event.at)} IST</time> : <small>{index === 3 ? 'Waiting for agency review' : 'Upcoming'}</small>}</div></div>)}
+          </div>
+        </section>
+        <div className="tracking-detail-grid">
+          <section className="tracking-activity-card"><div className="tracking-section-heading"><div><span className="eyebrow">TIMESTAMPED UPDATES</span><h2>Order activity</h2></div><span className="tracking-update-count">{trackEvents.length} updates</span></div>
+            <div className="client-order-timeline"><ol>{trackEvents.map((event, index) => <li className={`timeline-${event.category}${index === trackEvents.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div className="order-tracking-event-content"><div className="order-tracking-event-heading"><b>{event.title}</b>{event.paymentId && <button type="button" className="order-tracking-receipt-icon" aria-label="Download payment receipt" title={token ? 'Download receipt' : 'Sign in to download receipt'} onClick={async () => { if (!token) { setReceiptError('Sign in to your client portal to download this payment receipt.'); return } setReceiptError(''); const base = role === 'admin' ? '/api/admin/orders/' : '/api/client/orders/'; const path = `${base}${encodeURIComponent(tracking.orderId)}/payments/${encodeURIComponent(event.paymentId)}/receipt`; try { await downloadProtectedPdf(path, token) } catch (cause) { setReceiptError(cause.message || 'Could not download the payment receipt.') } }}><ArrowDown size={13}/></button>}</div>{event.note && <small>{event.note}</small>}{event.refundAmount > 0 && <small className="tracking-refund-amount">Refund amount: {formatMoney(event.refundAmount)}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol></div>
+            {receiptError && <p className="order-tracking-receipt-error" role="status">{receiptError}</p>}
+          </section>
+          {refundEvents.length > 0 && <section className="tracking-refund-card"><div className="tracking-section-heading"><div><span className="eyebrow">PAYMENT REVERSAL</span><h2>Refund details</h2></div><span className={`tracking-refund-status refund-${String(latestRefund.refundStatus || '').replace(/[^a-z_]/g, '')}`}>{latestRefund.title}</span></div><div className="tracking-refund-totals"><div><span>Refunded</span><strong>{formatMoney(completedRefundTotal)}</strong></div><div><span>Processing</span><strong>{formatMoney(pendingRefundTotal)}</strong></div></div><ol className="tracking-refund-list">{refundEvents.map(event => <li key={event.id}><span className={`tracking-refund-dot refund-${String(event.refundStatus || '').replace(/[^a-z_]/g, '')}`}/><div><strong>{event.title}</strong><small>{event.note}</small><time>{formatTimestamp(event.at)} IST</time></div><b>{event.refundAmount > 0 ? formatMoney(event.refundAmount) : 'Pending'}</b></li>)}</ol></section>}
+        </div>
       </section>}
     </section>
   </main>
