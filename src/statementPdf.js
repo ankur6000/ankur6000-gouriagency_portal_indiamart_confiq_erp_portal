@@ -1,3 +1,4 @@
+import { getStatementLedgerSummary } from './statementLedger.js'
 const PAGE_WIDTH = 595
 const PAGE_HEIGHT = 842
 const MARGIN = 42
@@ -100,6 +101,7 @@ function moneyColumn(value) {
 
 export function createStatementPdf({ profile, orders = [], fromDate, toDate, generatedAt = new Date() }) {
   const allOrders = [...orders]
+  const ledgerSummary = getStatementLedgerSummary(allOrders, fromDate, toDate)
   const ordersInPeriod = allOrders.filter(order => {
     const date = dateKeyFromValue(order.date)
     return date && date >= fromDate && date <= toDate
@@ -132,6 +134,18 @@ export function createStatementPdf({ profile, orders = [], fromDate, toDate, gen
   const color = (r, g, b) => `${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)}`
   const fillRect = (x, top, width, height, rgb) => commands.push(`${color(...rgb)} rg ${x} ${PAGE_HEIGHT - top - height} ${width} ${height} re f`)
   const line = (x1, top1, x2, top2, rgb = [0.86, 0.89, 0.86], width = 0.6) => commands.push(`${color(...rgb)} RG ${width} w ${x1} ${PAGE_HEIGHT - top1} m ${x2} ${PAGE_HEIGHT - top2} l S`)
+  const wavyCard = (x, top, width, height, fill, stroke) => {
+    const yTop = PAGE_HEIGHT - top; const yBottom = PAGE_HEIGHT - top - height
+    commands.push(`${color(...fill)} rg ${color(...stroke)} RG 0.8 w ${x + 11} ${yTop} m ${x + width - 11} ${yTop} l ${x + width - 3} ${yTop} ${x + width} ${yTop - 4} ${x + width} ${yTop - 12} c ${x + width} ${yBottom + 12} l ${x + width} ${yBottom + 4} ${x + width - 4} ${yBottom} ${x + width - 12} ${yBottom} c ${x + 12} ${yBottom} l ${x + 4} ${yBottom} ${x} ${yBottom + 4} ${x} ${yBottom + 12} c ${x} ${yTop - 12} l ${x} ${yTop - 4} ${x + 4} ${yTop} ${x + 12} ${yTop} c h B`)
+  }
+  const pieWedge = (cx, topCenter, radius, start, end, fill) => {
+    const cy = PAGE_HEIGHT - topCenter
+    const point = angle => [cx + Math.cos(angle) * radius, cy - Math.sin(angle) * radius]
+    const first = point(start); let path = `${color(...fill)} rg ${cx} ${cy} m ${first[0]} ${first[1]} l`
+    const steps = Math.max(2, Math.ceil((end - start) / (Math.PI / 24)))
+    for (let step = 1; step <= steps; step++) { const p = point(start + (end - start) * step / steps); path += ` ${p[0]} ${p[1]} l` }
+    commands.push(path + ` ${cx} ${cy} l h f`)
+  }
   const text = (x, top, value, size = 9, font = 'F1', rgb = [0.15, 0.21, 0.17]) => {
     commands.push(`${color(...rgb)} rg BT /${font} ${size} Tf 1 0 0 1 ${x} ${PAGE_HEIGHT - top - size} Tm (${escapePdf(value)}) Tj ET`)
   }
@@ -198,6 +212,39 @@ export function createStatementPdf({ profile, orders = [], fromDate, toDate, gen
   cursor += 70
   paragraph(`For this period: ${ordersInPeriod.length} orders placed; ${pdfMoney(confirmedPaymentsInPeriod)} in payments verified or captured.`, MARGIN, cursor, 100, 8, 12)
   cursor += 22
+
+  sectionTitle('Period debit and credit summary')
+  ensureSpace(121)
+  const periodTop = cursor
+  const splitGap = 10
+  const splitWidth = (PAGE_WIDTH - MARGIN * 2 - splitGap) / 2
+  const debitColor = [0.76, 0.24, 0.21]
+  const creditColor = [0.24, 0.48, 0.34]
+  wavyCard(MARGIN, periodTop, splitWidth, 43, [1.00, 0.94, 0.93], [0.91, 0.77, 0.75])
+  wavyCard(MARGIN + splitWidth + splitGap, periodTop, splitWidth, 43, [0.93, 0.97, 0.92], [0.78, 0.87, 0.76])
+  text(MARGIN + 12, periodTop + 9, 'TOTAL DEBIT', 7, 'F2', debitColor)
+  text(MARGIN + 12, periodTop + 23, pdfMoney(ledgerSummary.totalDebits), 11, 'F2', debitColor)
+  text(MARGIN + splitWidth + splitGap + 12, periodTop + 9, 'TOTAL CREDIT', 7, 'F2', creditColor)
+  text(MARGIN + splitWidth + splitGap + 12, periodTop + 23, pdfMoney(ledgerSummary.totalCredits), 11, 'F2', creditColor)
+  const activityTotal = ledgerSummary.totalDebits + ledgerSummary.totalCredits
+  const pieX = MARGIN + 30
+  const pieY = periodTop + 83
+  const pieRadius = 25
+  if (activityTotal > 0) {
+    const debitEnd = -Math.PI / 2 + Math.PI * 2 * ledgerSummary.totalDebits / activityTotal
+    if (ledgerSummary.totalDebits > 0) pieWedge(pieX, pieY, pieRadius, -Math.PI / 2, debitEnd, [0.78, 0.29, 0.26])
+    if (ledgerSummary.totalCredits > 0) pieWedge(pieX, pieY, pieRadius, debitEnd, Math.PI * 1.5, [0.30, 0.55, 0.39])
+  } else {
+    for (let slice = 0; slice < 32; slice++) pieWedge(pieX, pieY, pieRadius, slice / 32 * Math.PI * 2, (slice + 1) / 32 * Math.PI * 2, [0.88, 0.91, 0.87])
+  }
+  text(MARGIN + 68, periodTop + 59, 'Period ledger mix', 8, 'F2', [0.22, 0.32, 0.25])
+  const debitShare = activityTotal ? ledgerSummary.totalDebits / activityTotal * 100 : 0
+  const creditShare = activityTotal ? ledgerSummary.totalCredits / activityTotal * 100 : 0
+  fillRect(MARGIN + 69, periodTop + 74, 7, 7, [0.78, 0.29, 0.26])
+  text(MARGIN + 82, periodTop + 72, `Debits  ${pdfMoney(ledgerSummary.totalDebits)}  (${debitShare.toFixed(1)}%)`, 8, 'F1', debitColor)
+  fillRect(MARGIN + 69, periodTop + 91, 7, 7, [0.30, 0.55, 0.39])
+  text(MARGIN + 82, periodTop + 89, `Credits  ${pdfMoney(ledgerSummary.totalCredits)}  (${creditShare.toFixed(1)}%)`, 8, 'F1', creditColor)
+  cursor += 112
 
   sectionTitle(`Orders placed during period (${ordersInPeriod.length})`)
   const orderColumns = [

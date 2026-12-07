@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, LockKeyhole, Mail, Menu, Package, Pencil, Phone, Plus, ShieldCheck, Sparkles, Volume2, WhatsApp, X } from './icons.jsx'
 import { createStatementPdf, getStatementPeriodRange } from './statementPdf.js'
+import { getStatementLedgerSummary } from './statementLedger.js'
+import { addStatementPieChart } from './statementWorkbook.js'
 import { createHolidayCalendarPdf } from './holidayPdf.js'
 import { createNoticePdf } from './noticePdf.js'
 import { indiaHolidayStates } from './indiaHolidayStates.js'
@@ -1525,62 +1527,6 @@ function AdminOverviewCharts({ orders }) {
   </section>
 }
 
-function getStatementMedicineNames(order) {
-  return (order.items || []).map(item => {
-    const name = String(item.medicineName || item.name || item.productName || '').trim()
-    if (!name) return ''
-    const quantity = String(item.quantity ?? item.qty ?? '').trim()
-    const unit = String(item.unit || item.quantityType || '').trim()
-    return [name, quantity ? `${quantity}${unit ? ` ${unit}` : ''}` : ''].filter(Boolean).join(' - ')
-  }).filter(Boolean).join('; ')
-}
-
-function buildClientStatementEntries(orders = []) {
-  const entries = []
-  const addEntry = entry => {
-    const date = entry.date || ''
-    if (!Number.isFinite(Date.parse(date))) return
-    entries.push({ debit: 0, credit: 0, medicineItems: '', ...entry })
-  }
-  for (const order of orders) {
-    const due = Math.max(0, Number(order.amountDue || 0))
-    const medicineItems = getStatementMedicineNames(order)
-    if (due > 0 && order.status !== 'Rejected') {
-      addEntry({ key: 'bill:' + order.id, date: order.amountDueUpdatedAt || order.date || order.createdAt, orderId: order.id, description: 'Order bill', detail: '', medicineItems, debit: due, credit: 0, status: order.status || 'Order placed', reference: '' })
-      if (order.status === 'Cancelled' && order.cancelledAt) {
-        addEntry({ key: 'void:' + order.id, date: order.cancelledAt, orderId: order.id, description: 'Cancelled order bill reversed', detail: 'Order cancellation', medicineItems, debit: 0, credit: due, status: 'Cancelled', reference: '' })
-      }
-    }
-    for (const payment of order.payments || []) {
-      if (['Paid', 'Verified'].includes(payment.status)) {
-        const amount = Math.max(0, Number(payment.amountApplied ?? payment.amount ?? 0))
-        if (amount > 0) {
-          const provider = payment.provider === 'Account credit' ? 'Account credit' : (payment.provider || 'Payment')
-          const reference = payment.reference || payment.razorpayPaymentId || payment.cashfreePaymentId || payment.payuPaymentId || payment.payuTxnId || payment.easebuzzPaymentId || payment.easebuzzTxnId || ''
-          addEntry({ key: 'payment:' + order.id + ':' + payment.id, date: payment.paidAt || payment.reviewedAt || payment.submittedAt || payment.createdAt, orderId: order.id, description: provider + ' payment', detail: reference, medicineItems, debit: 0, credit: amount, status: payment.status, reference })
-        }
-      }
-      const refunds = payment.refunds?.length ? payment.refunds : payment.refundStatus ? [{ id: payment.refundId || 'refund', amount: payment.amountRefunded || payment.amount, status: payment.refundStatus, reason: payment.refundFailureReason || '', updatedAt: payment.refundUpdatedAt }] : []
-      for (const [index, refund] of refunds.entries()) {
-        if (refund.allocationOrderId && refund.allocationOrderId !== order.id) continue
-        const refundStatus = String(refund.status || payment.refundStatus || 'pending').toLowerCase()
-        const refundDate = refund.processedAt || refund.updatedAt || refund.createdAt || payment.refundUpdatedAt || payment.paidAt || payment.submittedAt
-        const refundAmount = Math.max(0, Number(refund.billCreditAmount ?? refund.amount ?? 0))
-        const statusLabel = ({ processed: 'Refunded', pending: 'Refund processing', initiating: 'Starting refund', failed: 'Refund failed', manual_review: 'Agency review' })[refundStatus] || refundStatus.replaceAll('_', ' ')
-        const reference = refund.id || refund.receipt || ''
-        addEntry({ key: 'refund:' + order.id + ':' + payment.id + ':' + (refund.id || index), date: refundDate, orderId: order.id, description: 'Refund from ' + (payment.originalProvider || payment.provider || 'payment provider'), detail: reference || refund.reason || '', medicineItems, debit: refundStatus === 'processed' ? refundAmount : 0, credit: 0, status: statusLabel, reference })
-      }
-    }
-  }
-  entries.sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || String(a.orderId).localeCompare(String(b.orderId)) || a.key.localeCompare(b.key))
-  let runningBalance = 0
-  for (const entry of entries) {
-    runningBalance = Math.round((runningBalance + Number(entry.debit || 0) - Number(entry.credit || 0) + Number.EPSILON) * 100) / 100
-    entry.balance = runningBalance
-  }
-  return entries
-}
-
 function StatementDownload({ profile, orders, token, admin = false, rangeState = null }) {
   const initialRange = getStatementPeriodRange('7d')
   const [localPeriod, setLocalPeriod] = useState('7d')
@@ -1619,13 +1565,9 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
     if (invalidRange) { setMessage('Choose a valid start and end date.'); setMessageIsError(true); return }
     try {
       const XLSX = await import('xlsx')
-      const allEntries = buildClientStatementEntries(orders)
-      const periodEntries = allEntries.filter(entry => { const key = indiaDateKey(entry.date); return key && key >= range.start && key <= range.end })
-      const openingBalance = [...allEntries].reverse().find(entry => indiaDateKey(entry.date) < range.start)?.balance || 0
-      const closingBalance = [...allEntries].reverse().find(entry => indiaDateKey(entry.date) <= range.end)?.balance || openingBalance
-      const totalDebits = periodEntries.reduce((sum, entry) => sum + Number(entry.debit || 0), 0)
-      const totalCredits = periodEntries.reduce((sum, entry) => sum + Number(entry.credit || 0), 0)
+      const { periodEntries, openingBalance, closingBalance, totalDebits, totalCredits } = getStatementLedgerSummary(orders, range.start, range.end)
       const workbook = XLSX.utils.book_new()
+      workbook.Props = { Title: 'Gouri Agency Client Account Statement', Subject: 'Order, debit, credit and payment ledger', Author: 'Gouri Agency', Keywords: 'account statement, ledger, payments' }
       const summary = XLSX.utils.aoa_to_sheet([
         ['GOURI AGENCY | CLIENT ACCOUNT STATEMENT'],
         ['Shop name', profile.shopName || 'Client account'],
@@ -1637,10 +1579,17 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
         ['Credits in period (INR)', totalCredits],
         ['Closing balance (INR)', closingBalance],
         [],
-        ['System-generated account statement. Dates and times use India Standard Time.']
+        ['System-generated account statement. Dates and times use India Standard Time.'],
+        [],
+        ['PERIOD DEBIT / CREDIT SUMMARY'],
+        ['Activity', 'Amount (INR)'],
+        ['Total debit', totalDebits],
+        ['Total credit', totalCredits]
       ])
-      summary['!cols'] = [{ wch: 32 }, { wch: 54 }]
-      for (const address of ['B6', 'B7', 'B8', 'B9']) if (summary[address]) summary[address].z = '₹#,##0.00;[Red]-₹#,##0.00'
+      summary['!cols'] = [{ wch: 34 }, { wch: 27 }, { wch: 3 }, ...Array.from({ length: 8 }, () => ({ wch: 14 }))]
+      summary['!rows'] = [{ hpt: 30 }, ...Array.from({ length: 15 }, (_, index) => ({ hpt: index === 12 ? 22 : 20 }))]
+      summary['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }]
+      for (const address of ['B6', 'B7', 'B8', 'B9', 'B15', 'B16']) if (summary[address]) summary[address].z = '"INR "#,##0.00;[Red]-"INR "#,##0.00'
       XLSX.utils.book_append_sheet(workbook, summary, 'Summary')
 
       const transactions = XLSX.utils.aoa_to_sheet([
@@ -1652,14 +1601,23 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
       ])
       transactions['!cols'] = [{ wch: 25 }, { wch: 32 }, { wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 18 }, { wch: 30 }]
       transactions['!autofilter'] = { ref: 'A1:I' + Math.max(1, periodEntries.length + 1) }
+      transactions['!freeze'] = { xSplit: 0, ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft', state: 'frozen' }
       for (let row = 2; row <= periodEntries.length + 1; row++) {
         for (const col of ['E', 'F', 'G']) {
           const cell = transactions[col + row]
-          if (cell) cell.z = '₹#,##0.00;[Red]-₹#,##0.00'
+          if (cell) cell.z = '"INR "#,##0.00;[Red]-"INR "#,##0.00'
         }
       }
       XLSX.utils.book_append_sheet(workbook, transactions, 'Transactions')
-      XLSX.writeFile(workbook, safeArchiveName(profile.shopName || 'Client') + '-statement-' + range.start + '-to-' + range.end + '.xlsx', { bookType: 'xlsx', compression: true })
+      const bytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array', compression: false })
+      const charted = await addStatementPieChart(bytes, { debit: totalDebits, credit: totalCredits })
+      const blob = new Blob([charted], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const link = document.createElement('a')
+      const url = URL.createObjectURL(blob)
+      link.href = url
+      link.download = safeArchiveName(profile.shopName || 'Client') + '-statement-' + range.start + '-to-' + range.end + '.xlsx'
+      document.body.appendChild(link); link.click(); link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       notifyActionSuccess('Excel account statement downloaded.')
     } catch (error) {
       setMessage(error.message || 'Could not create the Excel account statement.')
@@ -1718,21 +1676,32 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
   </section>
 }
 
+function StatementDebitCreditChart({ debit, credit }) {
+  const total = Math.max(0, Number(debit || 0)) + Math.max(0, Number(credit || 0))
+  const debitPercent = total > 0 ? Math.max(0, Number(debit || 0)) / total * 100 : 0
+  const creditPercent = total > 0 ? Math.max(0, Number(credit || 0)) / total * 100 : 0
+  const background = total > 0
+    ? `conic-gradient(#c84a43 0% ${debitPercent}% , #4c8a61 ${debitPercent}% 100%)`
+    : '#e9eee8'
+  return <div className="statement-activity-summary">
+    <div className="statement-pie-row">
+      <div className="statement-pie-chart" role="img" aria-label={`Statement activity: debit ${formatMoney(debit)} (${debitPercent.toFixed(1)}%), credit ${formatMoney(credit)} (${creditPercent.toFixed(1)}%)`} style={{ background }}><div><strong>{total ? '100%' : '—'}</strong><span>activity</span></div></div>
+      <div className="statement-pie-legend"><strong>Statement activity</strong><span><i className="debit-dot"/>Debit<strong>{formatMoney(debit)} · {debitPercent.toFixed(1)}%</strong></span><span><i className="credit-dot"/>Credit<strong>{formatMoney(credit)} · {creditPercent.toFixed(1)}%</strong></span><small>Shares are calculated from the selected statement period.</small></div>
+    </div>
+  </div>
+}
+
 function ClientBankStatement({ orders = [], fromDate, toDate }) {
-  const entries = buildClientStatementEntries(orders)
-  const periodEntries = entries.filter(entry => { const key = indiaDateKey(entry.date); return key && key >= fromDate && key <= toDate })
-  const openingBalance = [...entries].reverse().find(entry => indiaDateKey(entry.date) < fromDate)?.balance || 0
-  const closingBalance = [...entries].reverse().find(entry => indiaDateKey(entry.date) <= toDate)?.balance || openingBalance
-  const periodDebits = periodEntries.reduce((sum, entry) => sum + Number(entry.debit || 0), 0)
-  const periodCredits = periodEntries.reduce((sum, entry) => sum + Number(entry.credit || 0), 0)
+  const { periodEntries, openingBalance, closingBalance, totalDebits, totalCredits } = getStatementLedgerSummary(orders, fromDate, toDate)
   return <section className="client-bank-statement" aria-label="Client account statement">
     <div className="bank-statement-heading"><div><span className="eyebrow">ACCOUNT LEDGER · IST</span><h3>Statement activity</h3><p>{fromDate} to {toDate} · orders, medicine items, payments, and refunds.</p></div><span className="bank-statement-count">{periodEntries.length} entries</span></div>
     <div className="bank-statement-summary">
       <article><span>Opening balance</span><strong>{formatMoney(openingBalance)}</strong></article>
-      <article className="debit-summary"><span>Debits in period</span><strong>{formatMoney(periodDebits)}</strong></article>
-      <article className="credit-summary"><span>Credits in period</span><strong>{formatMoney(periodCredits)}</strong></article>
+      <article className="debit-summary"><span>Debits in period</span><strong>{formatMoney(totalDebits)}</strong></article>
+      <article className="credit-summary"><span>Credits in period</span><strong>{formatMoney(totalCredits)}</strong></article>
       <article className="balance"><span>Closing balance</span><strong>{formatMoney(closingBalance)}</strong></article>
     </div>
+    <StatementDebitCreditChart debit={totalDebits} credit={totalCredits}/>
     {periodEntries.length ? <div className="bank-statement-table-wrap" role="region" aria-label="Scrollable account activity table" tabIndex={0}><table className="bank-statement-table"><colgroup><col/><col/><col/><col/><col/><col/><col/></colgroup><thead><tr><th scope="col">Date &amp; time</th><th scope="col">Particulars</th><th scope="col">Medicine / items</th><th scope="col">Order ID</th><th scope="col" className="amount-column">Debit</th><th scope="col" className="amount-column">Credit</th><th scope="col" className="amount-column">Balance</th></tr></thead><tbody>{[...periodEntries].reverse().map(entry => <tr key={entry.key}><td data-label="Date & time"><time dateTime={entry.date}>{formatTimestamp(entry.date)} IST</time></td><td data-label="Particulars"><strong>{entry.description}</strong>{entry.detail && <small>{entry.detail}</small>}<span className="bank-statement-status">{entry.status}</span></td><td data-label="Medicine / items" className="bank-statement-medicine">{entry.medicineItems || '—'}</td><td data-label="Order ID" className="bank-statement-order-id">{entry.orderId}</td><td data-label="Debit" className={`amount-column${entry.debit ? ' debit' : ''}`}>{entry.debit ? formatMoney(entry.debit) : '—'}</td><td data-label="Credit" className={`amount-column${entry.credit ? ' credit' : ''}`}>{entry.credit ? formatMoney(entry.credit) : '—'}</td><td data-label="Balance" className="amount-column running-balance">{formatMoney(entry.balance)}</td></tr>)}</tbody></table></div> : <div className="bank-statement-empty"><Package size={19}/><strong>No account activity in this period</strong><span>Choose another date range to view recorded entries.</span></div>}
     <p className="bank-statement-footnote">Only confirmed payments affect credits. Failed attempts are excluded. Running balances include account activity before the selected period. Dates and times use India Standard Time.</p>
   </section>
