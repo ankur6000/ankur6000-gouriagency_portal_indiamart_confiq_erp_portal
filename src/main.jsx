@@ -1512,17 +1512,6 @@ function buildClientStatementEntries(orders = []) {
   return entries
 }
 
-function statementCsvCell(value) {
-  let text = String(value ?? '').replace(/\r?\n/g, ' ').trim()
-  if (/^[\s]*[=+@]/.test(text) || /^[\s]*-[^\d.]/.test(text)) text = `'${text}`
-  return `"${text.replaceAll('"', '""')}"`
-}
-
-function statementCsvNumber(value) {
-  const number = Number(value || 0)
-  return Number.isFinite(number) ? number.toFixed(2) : '0.00'
-}
-
 function StatementDownload({ profile, orders, token, admin = false, rangeState = null }) {
   const initialRange = getStatementPeriodRange('7d')
   const [localPeriod, setLocalPeriod] = useState('7d')
@@ -1556,41 +1545,55 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
       setMessageIsError(true)
     }
   }
-  const downloadCsv = () => {
+  const downloadExcel = async () => {
     setMessage(''); setMessageIsError(false)
     if (invalidRange) { setMessage('Choose a valid start and end date.'); setMessageIsError(true); return }
     try {
+      const XLSX = await import('xlsx')
       const allEntries = buildClientStatementEntries(orders)
       const periodEntries = allEntries.filter(entry => { const key = indiaDateKey(entry.date); return key && key >= range.start && key <= range.end })
       const openingBalance = [...allEntries].reverse().find(entry => indiaDateKey(entry.date) < range.start)?.balance || 0
       const closingBalance = [...allEntries].reverse().find(entry => indiaDateKey(entry.date) <= range.end)?.balance || openingBalance
-      const rows = [
-        [statementCsvCell('GOURI AGENCY | CLIENT ACCOUNT STATEMENT')],
-        [statementCsvCell('Shop name'), statementCsvCell(profile.shopName || 'Client account')],
-        [statementCsvCell('GSTIN'), statementCsvCell(profile.gstNumber || 'Not provided')],
-        [statementCsvCell('Statement period'), statementCsvCell(`${range.start} to ${range.end}`)],
-        [statementCsvCell('Generated at'), statementCsvCell(`${formatTimestamp(new Date())} IST`)],
-        [statementCsvCell('Opening balance'), statementCsvNumber(openingBalance)],
+      const totalDebits = periodEntries.reduce((sum, entry) => sum + Number(entry.debit || 0), 0)
+      const totalCredits = periodEntries.reduce((sum, entry) => sum + Number(entry.credit || 0), 0)
+      const workbook = XLSX.utils.book_new()
+      const summary = XLSX.utils.aoa_to_sheet([
+        ['GOURI AGENCY | CLIENT ACCOUNT STATEMENT'],
+        ['Shop name', profile.shopName || 'Client account'],
+        ['GSTIN', profile.gstNumber || 'Not provided'],
+        ['Statement period', range.start + ' to ' + range.end],
+        ['Generated at', formatTimestamp(new Date()) + ' IST'],
+        ['Opening balance (INR)', openingBalance],
+        ['Debits in period (INR)', totalDebits],
+        ['Credits in period (INR)', totalCredits],
+        ['Closing balance (INR)', closingBalance],
         [],
-        ['Date & time (IST)', 'Particulars', 'Medicine / items', 'Order ID', 'Debit (INR)', 'Credit (INR)', 'Running balance (INR)', 'Status', 'Reference'].map(statementCsvCell),
-        ...periodEntries.map(entry => [
+        ['System-generated account statement. Dates and times use India Standard Time.']
+      ])
+      summary['!cols'] = [{ wch: 32 }, { wch: 54 }]
+      for (const address of ['B6', 'B7', 'B8', 'B9']) if (summary[address]) summary[address].z = '₹#,##0.00;[Red]-₹#,##0.00'
+      XLSX.utils.book_append_sheet(workbook, summary, 'Summary')
+
+      const transactions = XLSX.utils.aoa_to_sheet([
+        ['Date & time (IST)', 'Particulars', 'Medicine / items', 'Order ID', 'Debit (INR)', 'Credit (INR)', 'Running balance (INR)', 'Status', 'Reference'],
+        ...[...periodEntries].reverse().map(entry => [
           formatTimestamp(entry.date) + ' IST', entry.description, entry.medicineItems || 'No medicine items recorded', entry.orderId,
-          statementCsvNumber(entry.debit), statementCsvNumber(entry.credit), statementCsvNumber(entry.balance), entry.status, entry.reference || entry.detail || ''
-        ].map(statementCsvCell)),
-        [],
-        [statementCsvCell('Closing balance'), statementCsvNumber(closingBalance)],
-        [statementCsvCell('Note'), statementCsvCell('System-generated account statement. All dates and times are in India Standard Time.')]
-      ]
-      const csv = `\uFEFF${rows.map(row => row.join(',')).join('\r\n')}`
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${safeArchiveName(profile.shopName || 'Client')}-statement-${range.start}-to-${range.end}.csv`
-      document.body.appendChild(link); link.click(); link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      notifyActionSuccess('Account statement CSV downloaded.')
+          Number(entry.debit || 0), Number(entry.credit || 0), Number(entry.balance || 0), entry.status, entry.reference || entry.detail || ''
+        ])
+      ])
+      transactions['!cols'] = [{ wch: 25 }, { wch: 32 }, { wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 18 }, { wch: 30 }]
+      transactions['!autofilter'] = { ref: 'A1:I' + Math.max(1, periodEntries.length + 1) }
+      for (let row = 2; row <= periodEntries.length + 1; row++) {
+        for (const col of ['E', 'F', 'G']) {
+          const cell = transactions[col + row]
+          if (cell) cell.z = '₹#,##0.00;[Red]-₹#,##0.00'
+        }
+      }
+      XLSX.utils.book_append_sheet(workbook, transactions, 'Transactions')
+      XLSX.writeFile(workbook, safeArchiveName(profile.shopName || 'Client') + '-statement-' + range.start + '-to-' + range.end + '.xlsx', { bookType: 'xlsx', compression: true })
+      notifyActionSuccess('Excel account statement downloaded.')
     } catch (error) {
-      setMessage(error.message || 'Could not create the CSV account statement.')
+      setMessage(error.message || 'Could not create the Excel account statement.')
       setMessageIsError(true)
     }
   }
@@ -1639,7 +1642,7 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
       </select></label>
       {period === 'custom' && <div className="statement-custom-range"><label>From<input type="date" value={fromDate} max={toDate || undefined} onChange={event => { setFromDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label><label>To<input type="date" value={toDate} min={fromDate || undefined} onChange={event => { setToDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label></div>}
       <button className="button dark statement-download-button" type="button" disabled={invalidRange} onClick={download}>Download PDF <ArrowDown size={15}/></button>
-      <button className="button outline statement-csv-button" type="button" disabled={invalidRange} onClick={downloadCsv}>Download CSV <ArrowDown size={15}/></button>
+      <button className="button outline statement-excel-button" type="button" disabled={invalidRange} onClick={downloadExcel}>Download Excel (.xlsx) <ArrowDown size={15}/></button>
       <button className="button outline statement-email-button" type="button" disabled={invalidRange || sendingEmail} onClick={emailStatement}>{sendingEmail ? <LoadingAction loading label="Sending email…"/> : <>Email PDF <Mail size={14}/></>}</button>
     </div>
     {message && <small className={`statement-download-message ${messageIsError ? 'error' : 'success'}`} role={messageIsError ? 'alert' : 'status'}>{message}</small>}
@@ -1661,7 +1664,7 @@ function ClientBankStatement({ orders = [], fromDate, toDate }) {
       <article className="credit-summary"><span>Credits in period</span><strong>{formatMoney(periodCredits)}</strong></article>
       <article className="balance"><span>Closing balance</span><strong>{formatMoney(closingBalance)}</strong></article>
     </div>
-    {periodEntries.length ? <div className="bank-statement-table-wrap" role="region" aria-label="Scrollable account activity table" tabIndex={0}><table className="bank-statement-table"><colgroup><col/><col/><col/><col/><col/><col/><col/></colgroup><thead><tr><th scope="col">Date &amp; time</th><th scope="col">Particulars</th><th scope="col">Medicine / items</th><th scope="col">Order ID</th><th scope="col">Debit</th><th scope="col">Credit</th><th scope="col">Balance</th></tr></thead><tbody>{[...periodEntries].reverse().map(entry => <tr key={entry.key}><td data-label="Date & time"><time dateTime={entry.date}>{formatTimestamp(entry.date)} IST</time></td><td data-label="Particulars"><strong>{entry.description}</strong>{entry.detail && <small>{entry.detail}</small>}<span className="bank-statement-status">{entry.status}</span></td><td data-label="Medicine / items" className="bank-statement-medicine">{entry.medicineItems || '—'}</td><td data-label="Order ID" className="bank-statement-order-id">{entry.orderId}</td><td data-label="Debit" className={entry.debit ? 'debit' : ''}>{entry.debit ? formatMoney(entry.debit) : '—'}</td><td data-label="Credit" className={entry.credit ? 'credit' : ''}>{entry.credit ? formatMoney(entry.credit) : '—'}</td><td data-label="Balance" className="running-balance">{formatMoney(entry.balance)}</td></tr>)}</tbody></table></div> : <div className="bank-statement-empty"><Package size={19}/><strong>No account activity in this period</strong><span>Choose another date range to view recorded entries.</span></div>}
+    {periodEntries.length ? <div className="bank-statement-table-wrap" role="region" aria-label="Scrollable account activity table" tabIndex={0}><table className="bank-statement-table"><colgroup><col/><col/><col/><col/><col/><col/><col/></colgroup><thead><tr><th scope="col">Date &amp; time</th><th scope="col">Particulars</th><th scope="col">Medicine / items</th><th scope="col">Order ID</th><th scope="col" className="amount-column">Debit</th><th scope="col" className="amount-column">Credit</th><th scope="col" className="amount-column">Balance</th></tr></thead><tbody>{[...periodEntries].reverse().map(entry => <tr key={entry.key}><td data-label="Date & time"><time dateTime={entry.date}>{formatTimestamp(entry.date)} IST</time></td><td data-label="Particulars"><strong>{entry.description}</strong>{entry.detail && <small>{entry.detail}</small>}<span className="bank-statement-status">{entry.status}</span></td><td data-label="Medicine / items" className="bank-statement-medicine">{entry.medicineItems || '—'}</td><td data-label="Order ID" className="bank-statement-order-id">{entry.orderId}</td><td data-label="Debit" className={`amount-column${entry.debit ? ' debit' : ''}`}>{entry.debit ? formatMoney(entry.debit) : '—'}</td><td data-label="Credit" className={`amount-column${entry.credit ? ' credit' : ''}`}>{entry.credit ? formatMoney(entry.credit) : '—'}</td><td data-label="Balance" className="amount-column running-balance">{formatMoney(entry.balance)}</td></tr>)}</tbody></table></div> : <div className="bank-statement-empty"><Package size={19}/><strong>No account activity in this period</strong><span>Choose another date range to view recorded entries.</span></div>}
     <p className="bank-statement-footnote">Only confirmed payments affect credits. Failed attempts are excluded. Running balances include account activity before the selected period. Dates and times use India Standard Time.</p>
   </section>
 }

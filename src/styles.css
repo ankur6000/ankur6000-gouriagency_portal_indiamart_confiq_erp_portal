@@ -2187,8 +2187,8 @@ p{line-height:1.7}
 .bank-statement-table td:nth-child(2)>small{margin-top:4px;color:#869087;font-size:8px;overflow-wrap:anywhere}
 .bank-statement-status{margin-top:5px;color:#748176;font-size:8px}
 .bank-statement-order-id{color:#365744!important;font-weight:700;white-space:nowrap}
-.bank-statement-table th:nth-last-child(-n+3){text-align:right}
-.bank-statement-table td:nth-last-child(-n+3){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bank-statement-table th.amount-column,.bank-statement-table td.amount-column{text-align:right!important;white-space:nowrap;padding-left:8px;padding-right:16px;font-variant-numeric:tabular-nums}
+.bank-statement-table th.amount-column{color:#526458}
 .bank-statement-table td.debit{color:#b42318!important;font-weight:700}
 .bank-statement-table td.credit{color:#257247!important;font-weight:700}
 .bank-statement-table td.running-balance{color:#263e30;font-weight:800}
@@ -2555,16 +2555,16 @@ p{line-height:1.7}
 @media(max-width:480px){.receipt-verify-overlay{align-items:end;padding:10px}.receipt-verify-dialog{width:100%;max-height:calc(100dvh - 20px);padding:25px 20px 22px;border-radius:19px}.receipt-verify-dialog h2{font-size:22px}.receipt-verify-submit{min-height:50px}}
 @media(prefers-reduced-motion:reduce){.receipt-verify-overlay,.receipt-verify-dialog{animation:none}.receipt-fetch-loader i{animation-duration:2s}}
 
-/* Account statement date filtering and Excel-friendly CSV export. */
+/* Account statement date filtering and Excel workbook export. */
 .statement-controls{grid-template-columns:minmax(155px,1fr) minmax(205px,1.2fr) repeat(3,auto)}
 .statement-download-heading small{color:#7a857b;font-size:9px;line-height:1.45}
-.statement-csv-button{min-height:39px;padding:0 13px;gap:8px;white-space:nowrap;font-size:9px}
+.statement-excel-button{min-height:39px;padding:0 13px;gap:8px;white-space:nowrap;font-size:9px}
 .bank-statement-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
 .bank-statement-table{min-width:980px}
 .bank-statement-table td.bank-statement-medicine{min-width:190px;max-width:290px;color:#405b48;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:800px){
   .statement-controls{grid-template-columns:1fr;gap:9px}
-  .statement-download-button,.statement-email-button,.statement-csv-button{width:100%;justify-content:center}
+  .statement-download-button,.statement-email-button,.statement-excel-button{width:100%;justify-content:center}
 }
 @media(max-width:700px){
   .bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
