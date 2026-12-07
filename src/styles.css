@@ -2462,3 +2462,57 @@ p{line-height:1.7}
 .tracking-customer-match p>strong{color:#435449;font-size:12px;font-weight:600;overflow-wrap:anywhere}
 @media(max-width:650px){.tracking-customer-match{grid-template-columns:1fr 1fr;gap:12px;padding:14px}.tracking-customer-match>div{grid-column:1/-1}.tracking-customer-match p:first-of-type{padding-left:0;border-left:0}}
 @media(max-width:420px){.tracking-customer-match{grid-template-columns:1fr}.tracking-customer-match>div{grid-column:auto}.tracking-customer-match p,.tracking-customer-match p:first-of-type{padding:0;border:0}.tracking-customer-match p{grid-template-columns:58px minmax(0,1fr);align-items:center}}
+/* Responsive progress graph and milestone status treatments */
+.order-tracking-page{width:min(1080px,calc(100% - 40px));box-sizing:border-box;margin-inline:auto}
+.order-tracking-card,.order-tracking-result,.tracking-detail-grid,.tracking-journey-card,.tracking-activity-card,.tracking-refund-card{min-width:0;box-sizing:border-box}
+.tracking-detail-grid{grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr)}
+.tracking-journey-track{height:4px;background:linear-gradient(90deg,#e8edf4,#e9f0e9);box-shadow:inset 0 1px 2px #213b4b12}
+.tracking-journey-track i{position:relative;overflow:hidden;background:linear-gradient(90deg,#5378ad 0%,#3f9da0 52%,#5b9b68 100%);box-shadow:0 0 12px #4c8f9c55}
+.tracking-journey-track i:after{position:absolute;inset:0;content:"";background:linear-gradient(105deg,transparent 28%,#ffffffa8 50%,transparent 72%);background-size:220% 100%;animation:tracking-progress-shimmer 2.8s ease-in-out infinite}
+.tracking-journey-step:nth-of-type(2).complete .tracking-journey-dot{border-color:#5579ad;background:#5579ad}
+.tracking-journey-step:nth-of-type(3).complete .tracking-journey-dot{border-color:#438e9a;background:#438e9a}
+.tracking-journey-step:nth-of-type(4).complete .tracking-journey-dot{border-color:#578c65;background:#578c65}
+.tracking-journey-step.current .tracking-journey-dot{border-color:#d29a32;background:#fff4dc;color:#916617}
+.tracking-journey[data-terminal-status="Cancelled"] .tracking-journey-track i{background:linear-gradient(90deg,#5278a7 0%,#57936d 72%,#c84f4f 100%);box-shadow:0 0 12px #c84f4f38}
+.tracking-journey[data-terminal-status="Cancelled"] .tracking-journey-step:last-child .tracking-journey-dot,.tracking-journey[data-terminal-status="Rejected"] .tracking-journey-step:last-child .tracking-journey-dot{border-color:#bd4a45;background:#bd4a45;color:#fff;box-shadow:0 0 0 5px #fff,0 0 0 8px #bd4a4524}
+.tracking-summary-grid>article[data-order-status="Cancelled"],.tracking-summary-grid>article[data-order-status="Rejected"]{border-color:#ebc9c6;background:linear-gradient(140deg,#fff1ef,#fff)}
+.tracking-summary-grid>article[data-order-status="Cancelled"]>strong,.tracking-summary-grid>article[data-order-status="Rejected"]>strong{color:#a7443d}
+.tracking-activity-card .client-order-timeline li.timeline-cancelled .client-timeline-dot,.tracking-activity-card .client-order-timeline li.timeline-rejected .client-timeline-dot{border-color:#bd4a45;background:#bd4a45;box-shadow:0 0 0 4px #bd4a451c}
+@keyframes tracking-progress-shimmer{0%{background-position:120% 0}100%{background-position:-120% 0}}
+@media(max-width:900px){.tracking-detail-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){
+  .order-tracking-page{width:calc(100% - 24px);padding:28px 0 44px}
+  .order-tracking-card{padding:14px}
+  .order-tracking-form>div{grid-template-columns:minmax(0,1fr);gap:9px}
+  .order-tracking-form button{width:100%}
+  .tracking-result-header{flex-wrap:wrap;align-items:center}
+  .tracking-result-header .order-status-badge{max-width:46%;margin-left:auto}
+  .tracking-summary-grid{grid-template-columns:minmax(0,1fr)}
+  .tracking-summary-grid>article:first-child{grid-column:auto}
+  .tracking-summary-grid>article{min-height:0;padding:13px 15px}
+  .tracking-summary-grid>article>strong{font-size:21px;overflow-wrap:anywhere}
+  .tracking-detail-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .tracking-journey-card,.tracking-activity-card,.tracking-refund-card{padding:15px}
+  .tracking-journey{gap:0}
+  .tracking-journey-track{top:13px;bottom:17px;left:12px;width:3px;height:auto}
+  .tracking-journey-track i{height:var(--journey-progress)}
+  .tracking-journey-track i:after{display:none}
+  .tracking-journey-step{grid-template-columns:26px minmax(0,1fr);gap:10px;min-height:62px}
+  .tracking-journey-dot{width:24px;height:24px}
+  .tracking-journey-step>div{padding:2px 0 14px}
+  .tracking-journey-step strong{font-size:12px;overflow-wrap:anywhere}
+  .tracking-journey-step time,.tracking-journey-step small{font-size:10px}
+  .tracking-refund-list li{grid-template-columns:10px minmax(0,1fr);gap:8px}
+  .tracking-refund-list li>b{grid-column:2;white-space:normal;font-size:11px}
+  .tracking-activity-card .client-order-timeline li{grid-template-columns:15px minmax(0,1fr);gap:9px}
+}
+@media(max-width:380px){
+  .order-tracking-page{width:calc(100% - 18px)}
+  .order-tracking-card{padding:11px}
+  .tracking-result-header{align-items:flex-start}
+  .tracking-result-header .order-status-badge{max-width:42%;font-size:9px}
+  .tracking-section-heading{gap:8px}
+  .tracking-live-label,.tracking-update-count{max-width:44%;white-space:normal;text-align:center}
+  .tracking-summary-grid>article>strong{font-size:19px}
+}
+@media(prefers-reduced-motion:reduce){.tracking-journey-track i:after{animation:none}}

@@ -3358,15 +3358,15 @@ function OrderTrackingPage({ token, role }) {
           <p><span>Mobile</span><strong>{tracking.maskedMobile || '-'}</strong></p>
         </section>
         <div className="tracking-summary-grid">
-          <article className="tracking-summary-status"><span>Current status</span><strong>{tracking.status}</strong><small>Updated in India Standard Time</small></article>
+          <article className="tracking-summary-status" data-order-status={tracking.status}><span>Current status</span><strong>{tracking.status}</strong><small>Updated in India Standard Time</small></article>
           <article><span>Payment updates</span><strong>{paidEvents.length}</strong><small>{paidEvents.length === 1 ? 'confirmed payment' : 'confirmed payments'}</small></article>
           <article className={refundEvents.length ? 'tracking-summary-refunds has-refunds' : 'tracking-summary-refunds'}><span>Refund activity</span><strong>{refundEvents.length ? (completedRefundTotal + pendingRefundTotal > 0 ? formatMoney(completedRefundTotal + pendingRefundTotal) : latestRefund.title) : 'None'}</strong><small>{refundEvents.length ? latestRefund.title : 'No refund recorded'}</small></article>
         </div>
         <section className="tracking-journey-card" aria-label="Order progress graph">
           <div className="tracking-section-heading"><div><span className="eyebrow">ORDER JOURNEY</span><h2>Your order progress</h2></div><span className="tracking-live-label"><i/>Live status</span></div>
-          <div className="tracking-journey" style={{ '--journey-progress': `${journeyProgress}%` }}>
+          <div className="tracking-journey" data-terminal-status={terminalTitle} style={{ '--journey-progress': `${journeyProgress}%` }}>
             <div className="tracking-journey-track"><i/></div>
-            {journeySteps.map((step, index) => <div className={`tracking-journey-step${index < (terminalTitle ? 4 : 3) ? ' complete' : ''}${index === (terminalTitle ? 3 : 2) ? ' current' : ''}`} key={step.title}><span className="tracking-journey-dot">{index < (terminalTitle ? 4 : 3) ? <Check size={13}/> : index + 1}</span><div><strong>{step.title}</strong>{step.event?.at ? <time>{formatTimestamp(step.event.at)} IST</time> : <small>{index === 3 ? 'Waiting for agency review' : 'Upcoming'}</small>}</div></div>)}
+            {journeySteps.map((step, index) => <div className={`tracking-journey-step${index < (terminalTitle ? 4 : 3) ? ' complete' : ''}${index === (terminalTitle ? 3 : 2) ? ' current' : ''}`} key={step.title}><span className="tracking-journey-dot">{index === 3 && ['Cancelled', 'Rejected'].includes(terminalTitle) ? <X size={14} strokeWidth={3}/> : index < (terminalTitle ? 4 : 3) ? <Check size={13}/> : index + 1}</span><div><strong>{step.title}</strong>{step.event?.at ? <time>{formatTimestamp(step.event.at)} IST</time> : <small>{index === 3 ? 'Waiting for agency review' : 'Upcoming'}</small>}</div></div>)}
           </div>
         </section>
         <div className="tracking-detail-grid">
