@@ -563,6 +563,38 @@
 @media(prefers-reduced-motion:reduce){.bill-amount-trend-point,.monthly-finance-track i{animation:none!important;transform:none}}
 .client-overview-graphs{display:grid;grid-template-columns:minmax(210px,.8fr) minmax(0,1.2fr);gap:13px;margin:0 22px 18px}
 .client-overview-graphs>.admin-overview-chart{grid-column:auto}
+.client-overview-graph-picker{grid-template-columns:minmax(0,1fr)}
+.client-overview-graph-picker>.admin-overview-chart{grid-column:1/-1}
+.client-graph-picker{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding:14px 16px;border:1px solid #dce6df;border-radius:11px;background:linear-gradient(135deg,#f8fbf7,#fff)}
+.client-graph-picker label{display:grid;min-width:min(100%,360px);gap:6px;color:#526458;font-size:9px;font-weight:700}
+.client-graph-picker select{min-height:39px;padding:0 12px;border:1px solid #d5e1d6;border-radius:8px;background:#fff;color:#263c30;font:600 11px 'Manrope',sans-serif}
+.client-graph-picker small{max-width:420px;color:#79877d;font-size:9px;line-height:1.5}
+.client-hexagon-svg{display:block;width:min(100%,430px);height:auto;max-height:245px;margin:0 auto;overflow:visible}
+.client-hexagon-grid{fill:none;stroke:#dce7dd;stroke-width:1.2}
+.client-hexagon-axis{stroke:#e5ece5;stroke-width:1}
+.client-hexagon-value{fill:#477c6230;stroke:#477c62;stroke-width:2.5;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.client-hexagon-point{stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.client-hexagon-legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 12px;margin-top:8px}
+.client-hexagon-legend>span{display:grid;grid-template-columns:8px minmax(0,1fr) auto;align-items:center;gap:6px;color:#607066;font-size:8px;line-height:1.35}
+.client-hexagon-legend i{width:8px;height:8px;border-radius:50%}
+.client-hexagon-legend strong{color:#31483a;font-size:9px;font-variant-numeric:tabular-nums}
+.rova-graph-result{margin-top:9px;overflow:hidden;border-radius:9px}
+.rova-graph-result .admin-overview-chart{grid-column:auto;width:100%;padding:10px;border-radius:9px;box-shadow:none}
+.rova-graph-result .admin-overview-chart-heading{gap:6px}
+.rova-graph-result .admin-overview-chart-heading h3{font-size:12px}
+.rova-graph-result .admin-overview-chart-heading>strong{font-size:9px}
+.rova-graph-result .client-status-chart-content{min-height:130px;gap:10px}
+.rova-graph-result .client-status-donut{width:96px;height:96px;flex-basis:96px}
+.rova-graph-result .client-status-donut>div{width:66px;height:66px}
+.rova-graph-result .client-status-donut>div strong{font-size:15px}
+.rova-graph-result .admin-payment-donut-legend{gap:7px}
+.rova-graph-result .admin-payment-donut-legend>span{grid-template-columns:8px minmax(0,1fr) auto;gap:5px;font-size:8px}
+.rova-graph-result .admin-payment-donut-legend>span strong{font-size:8px}
+.rova-graph-result .monthly-finance-bars{height:130px}
+.rova-graph-result .bill-amount-trend-svg{height:110px}
+.rova-graph-result .client-hexagon-svg{max-height:190px}
+.rova-graph-result .client-hexagon-legend{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+
 .client-overview-graphs>.bill-amount-trend-chart{grid-column:1/-1}
 .client-overview-graphs>.monthly-finance-chart{grid-column:1/-1}
 .client-due-age-chart .admin-payment-donut-legend{gap:14px}
@@ -1711,7 +1743,7 @@ p{line-height:1.7}
 @keyframes dashboard-donut-breathe{0%,100%{filter:drop-shadow(0 4px 8px #315f4510)}50%{filter:drop-shadow(0 6px 12px #315f4528)}}
 @keyframes dashboard-progress-breathe{0%,100%{box-shadow:0 0 0 3px #538a6618,0 0 5px #538a6620}50%{box-shadow:0 0 0 4px #538a6626,0 0 9px #538a6645}}
 @media(max-width:1000px){.dashboard .sales-metrics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:760px){.dashboard .admin-overview-graphs,.dashboard .client-overview-graphs{grid-template-columns:minmax(0,1fr)}.dashboard .stats-grid:not(.profile-stats),.dashboard .payment-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .sales-metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .admin-overview-chart,.dashboard .client-overview-graphs>.admin-overview-chart{padding:16px}}
+@media(max-width:760px){.client-graph-picker{align-items:stretch;flex-direction:column;gap:8px}.client-graph-picker label{min-width:0}.client-hexagon-legend{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .admin-overview-graphs,.dashboard .client-overview-graphs{grid-template-columns:minmax(0,1fr)}.dashboard .stats-grid:not(.profile-stats),.dashboard .payment-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .sales-metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard .admin-overview-chart,.dashboard .client-overview-graphs>.admin-overview-chart{padding:16px}}
 @media(max-width:480px){.dashboard .stats-grid:not(.profile-stats),.dashboard .payment-overview-grid,.dashboard .sales-metrics-grid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.dashboard .dash-panel,.dashboard .stats-grid article,.dashboard .payment-overview-grid article,.dashboard .admin-overview-chart,.dashboard .client-payment-order,.dashboard .sales-metrics-grid article,.dashboard .sales-chart-panel,.dashboard .daily-top-customers,.dashboard .admin-daily-bar-track i,.dashboard .monthly-finance-track>i,.dashboard .sales-trend-bars span,.dashboard .admin-payment-donut,.dashboard .client-status-donut,.dashboard .client-transaction-progress li.is-current .client-transaction-progress-dot{animation:none!important;transition:none!important}}
 
@@ -2571,3 +2603,7 @@ p{line-height:1.7}
   .bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .bank-statement-table{min-width:980px}
 }
+
+/* Keep the selectable client chart and its picker full-width in dashboard layouts. */
+.dashboard .client-overview-graphs.client-overview-graph-picker{grid-template-columns:minmax(0,1fr)}
+.dashboard .client-overview-graphs.client-overview-graph-picker>.admin-overview-chart{grid-column:1/-1}

@@ -1430,7 +1430,7 @@ function OutstandingDueAgeChart({ orders = [] }) {
   </article>
 }
 
-function ClientOverviewCharts({ orders }) {
+function ClientOrderStatusChart({ orders = [] }) {
   const statuses = [
     { label: 'In progress', color: '#a6bd84', count: orders.filter(order => ['In progress', 'Pending approval'].includes(order.status) && !order.approvedAt).length },
     { label: 'Approved', color: '#658d72', count: orders.filter(order => order.status === 'Approved' || (order.status === 'In progress' && order.approvedAt)).length },
@@ -1440,18 +1440,59 @@ function ClientOverviewCharts({ orders }) {
   const total = statuses.reduce((sum, row) => sum + row.count, 0)
   let cursor = 0
   const slices = statuses.filter(row => row.count > 0).map(row => {
-    const from = cursor
+    const start = cursor
     cursor += row.count / Math.max(total, 1) * 100
-    return `${row.color} ${from}% ${cursor}%`
+    return row.color + ' ' + start + '% ' + cursor + '%'
   })
-  const statusBackground = total ? `conic-gradient(${slices.join(', ')})` : '#edf1eb'
-  return <section className="client-overview-graphs" aria-label="Your order and payment charts">
-    <article className="admin-overview-chart client-status-chart"><div className="admin-overview-chart-heading"><div><span className="eyebrow">ORDER SNAPSHOT</span><h3>Orders by status</h3></div><strong>{orders.length} total</strong></div>
-      <div className="client-status-chart-content"><div className="client-status-donut" role="img" aria-label={`${total} orders grouped by status`} style={{ background: statusBackground }}><div><strong>{total}</strong><span>orders</span></div></div><div className="admin-payment-donut-legend">{statuses.map(row => <span key={row.label}><i style={{ background: row.color }}/>{row.label}<strong>{row.count}</strong></span>)}</div></div>
-    </article>
-    <OutstandingDueAgeChart orders={orders}/>
-    <MonthlyFinanceChart orders={orders} audience="client"/>
-    <BillAmountTrendChart orders={orders} audience="client"/>
+  const background = total ? 'conic-gradient(' + slices.join(', ') + ')' : '#edf1eb'
+  return <article className="admin-overview-chart client-status-chart"><div className="admin-overview-chart-heading"><div><span className="eyebrow">ORDER SNAPSHOT</span><h3>Orders by status</h3></div><strong>{orders.length} total</strong></div>
+    <div className="client-status-chart-content"><div className="client-status-donut" role="img" aria-label={total + ' orders grouped by status'} style={{ background }}><div><strong>{total}</strong><span>orders</span></div></div><div className="admin-payment-donut-legend">{statuses.map(row => <span key={row.label}><i style={{ background: row.color }}/>{row.label}<strong>{row.count}</strong></span>)}</div></div>
+  </article>
+}
+
+function ClientHexagonChart({ orders = [] }) {
+  const metrics = [
+    { label: 'In progress', color: '#a6bd84', count: orders.filter(order => ['In progress', 'Pending approval'].includes(order.status) && !order.approvedAt).length },
+    { label: 'Approved', color: '#658d72', count: orders.filter(order => order.status === 'Approved' || (order.status === 'In progress' && order.approvedAt)).length },
+    { label: 'Complete', color: '#49705b', count: orders.filter(order => order.status === 'Complete').length },
+    { label: 'Cancelled / rejected', color: '#c9877c', count: orders.filter(order => ['Cancelled', 'Rejected'].includes(order.status)).length },
+    { label: '8-15 days overdue', color: '#d89b18', count: orders.filter(order => getDueAgeTone(order) === 'yellow').length },
+    { label: 'Over 15 days overdue', color: '#c7463d', count: orders.filter(order => getDueAgeTone(order) === 'red').length }
+  ]
+  const maximum = Math.max(1, ...metrics.map(metric => metric.count))
+  const centerX = 160
+  const centerY = 106
+  const radius = 77
+  const coordinate = (index, scale) => {
+    const angle = -Math.PI / 2 + index * Math.PI / 3
+    return [centerX + Math.cos(angle) * radius * scale, centerY + Math.sin(angle) * radius * scale]
+  }
+  const polygon = scale => metrics.map((_, index) => coordinate(index, scale).map(value => value.toFixed(1)).join(',')).join(' ')
+  const valuePoints = metrics.map((metric, index) => coordinate(index, metric.count / maximum).map(value => value.toFixed(1)).join(',')).join(' ')
+  return <article className="admin-overview-chart client-hexagon-chart">
+    <div className="admin-overview-chart-heading"><div><span className="eyebrow">HEXAGON SNAPSHOT</span><h3>Orders &amp; due age</h3></div><strong>{orders.length} orders</strong></div>
+    <svg className="client-hexagon-svg" viewBox="0 0 320 214" role="img" aria-label={'Six-part client overview: ' + metrics.map(metric => metric.label + ' ' + metric.count).join(', ')}>
+      {[0.25, 0.5, 0.75, 1].map(scale => <polygon key={scale} points={polygon(scale)} className="client-hexagon-grid"/>)}
+      {metrics.map((metric, index) => { const point = coordinate(index, 1); return <line key={metric.label} x1={centerX} y1={centerY} x2={point[0]} y2={point[1]} className="client-hexagon-axis"/> })}
+      <polygon points={valuePoints} className="client-hexagon-value"/>
+      {metrics.map((metric, index) => { const point = coordinate(index, metric.count / maximum); return <circle key={metric.label} cx={point[0]} cy={point[1]} r="3.5" fill={metric.color} className="client-hexagon-point"/> })}
+    </svg>
+    <div className="client-hexagon-legend">{metrics.map(metric => <span key={metric.label}><i style={{ background: metric.color }}/>{metric.label}<strong>{metric.count}</strong></span>)}</div>
+  </article>
+}
+
+function ClientDashboardGraph({ orders = [], type = 'status' }) {
+  if (type === 'overdue') return <OutstandingDueAgeChart orders={orders}/>
+  if (type === 'finance') return <MonthlyFinanceChart orders={orders} audience="client"/>
+  if (type === 'trend') return <BillAmountTrendChart orders={orders} audience="client"/>
+  if (type === 'hexagon') return <ClientHexagonChart orders={orders}/>
+  return <ClientOrderStatusChart orders={orders}/>
+}
+
+function ClientOverviewCharts({ orders, selectedGraph, onGraphChange }) {
+  return <section className="client-overview-graphs client-overview-graph-picker" aria-label="Your order and payment charts">
+    <div className="client-graph-picker"><label><span>Choose a graph</span><select value={selectedGraph} onChange={event => onGraphChange(event.target.value)} aria-label="Choose dashboard graph"><option value="status">Orders by status - pie</option><option value="overdue">Overdue dues - pie</option><option value="finance">Billing and payments - bars</option><option value="trend">Bill amount trend - line</option><option value="hexagon">Orders and due age - hexagon</option></select></label><small>Choose the chart you want to review. ROVA can show the selected chart when you ask for a graph.</small></div>
+    <ClientDashboardGraph orders={orders} type={selectedGraph}/>
   </section>
 }
 
@@ -3563,6 +3604,7 @@ function App() {
   const [preloaderVisible, setPreloaderVisible] = useState(true)
   const [preloaderLeaving, setPreloaderLeaving] = useState(false)
   const [clientTab, setClientTab] = useState('overview')
+  const [clientGraphType, setClientGraphType] = useState('status')
   const [adminTab, setAdminTab] = useState('overview')
   const [externalPortal, setExternalPortal] = useState(null)
   const [paymentSuccess, setPaymentSuccess] = useState(null)
@@ -4849,7 +4891,7 @@ function App() {
         <DashboardTabBar tabs={clientDashboardTabs} active={clientTab} idPrefix="client-dashboard" label="Client dashboard sections" onChange={setClientTab}/>
         {clientPromoCode?.enabled && clientPromoCode.code && <aside className="client-promo-banner"><span aria-hidden="true">{clientPromoCode.emoji || '🎉'}</span><div><strong>{clientPromoCode.discountType === 'percent' ? `${clientPromoCode.discountValue}% off` : `${formatMoney(clientPromoCode.discountValue)} off`} with promo code {clientPromoCode.code}</strong><small>Enter this code in an eligible order’s payment section to deduct the discount from its outstanding balance.</small></div></aside>}
         <div className="dashboard-tab-panel" id="client-dashboard-panel" role="tabpanel" tabIndex={0} aria-labelledby={`client-dashboard-${clientTab}-tab`}>
-        {clientTab === 'overview' && <section className="dash-panel client-overview-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT OVERVIEW</span><h2>Your balance at a glance</h2></div><Package size={22}/></div><PaymentSummary orders={clientOrders} title="Your overall balance" className="client-payment-overview"/><ClientOverviewCharts orders={clientOrders}/><div className="dashboard-overview-actions"><button type="button" className="button dark" onClick={() => setClientTab('orders')}>View orders and payments <ArrowRight size={14}/></button><button type="button" className="button outline" onClick={() => setClientTab('statements')}>Email a statement <ArrowRight size={14}/></button></div></section>}
+        {clientTab === 'overview' && <section className="dash-panel client-overview-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT OVERVIEW</span><h2>Your balance at a glance</h2></div><Package size={22}/></div><PaymentSummary orders={clientOrders} title="Your overall balance" className="client-payment-overview"/><ClientOverviewCharts orders={clientOrders} selectedGraph={clientGraphType} onGraphChange={setClientGraphType}/><div className="dashboard-overview-actions"><button type="button" className="button dark" onClick={() => setClientTab('orders')}>View orders and payments <ArrowRight size={14}/></button><button type="button" className="button outline" onClick={() => setClientTab('statements')}>Email a statement <ArrowRight size={14}/></button></div></section>}
         {clientTab === 'pay-dues' && <ClientDuesTab orders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} gatewayCharges={clientGatewayCharges} token={user.token} currentTime={currentTime} notice={clientOrderNotice} onOrdersUpdated={updatedOrders => setClientOrders(prev => prev.map(item => updatedOrders.find(updated => updated.id === item.id) || item))} onOrderUpdated={updated => setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item))} onPaymentSuccess={showPaymentSuccess}/>}
         {clientTab === 'orders' && <div className="dash-panel client-orders-panel">
           <div className="panel-heading"><div><span className="eyebrow">ORDERS & PAYMENTS</span><h2>Your orders and dues</h2></div><Package size={22}/></div>
@@ -4876,7 +4918,7 @@ function App() {
         {clientTab === 'messages' && <CommunicationsPanel token={user.token} role="client" profile={user?.profile}/>}
         {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline" onClick={() => setClientTab('documents')}>Open documents &amp; updates <ArrowUpRight size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
         </div>
-        <RovaChat user={user} orders={clientOrders} onNavigate={setClientTab} onPlaceOrderDraft={(draftItems, scanNote) => {
+        <RovaChat user={user} orders={clientOrders} selectedGraphType={clientGraphType} GraphComponent={ClientDashboardGraph} onNavigate={setClientTab} onPlaceOrderDraft={(draftItems, scanNote) => {
           go('orders')
           setItems(draftItems)
           const note = String(scanNote || '').trim()

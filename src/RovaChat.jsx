@@ -315,11 +315,41 @@ function formatMoney(value) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0))
 }
 
+function requestedGraphType(text, selectedGraphType) {
+  const prompt = String(text || '')
+  const graphIntent = /(graph|chart|pie|trend|visual|diagram|radar|hexagon|plot|\u0917\u094d\u0930\u093e\u092b|\u091a\u093e\u0930\u094d\u091f|\u0930\u0947\u0916\u093e\u091a\u093f\u0924\u094d\u0930|\u0937\u091f\u094d\u092d\u0941\u091c|\u0997\u09cd\u09b0\u09be\u09ab|\u099a\u09be\u09b0\u09cd\u099f|\u099a\u09bf\u09a4\u09cd\u09b0|\u09b7\u09a1\u09bc\u09ad\u09c1\u099c)/iu
+  if (!graphIntent.test(prompt)) return ''
+  if (/(hexagon|radar|\u0937\u091f\u094d\u092d\u0941\u091c|\u09b7\u09a1\u09bc\u09ad\u09c1\u099c)/iu.test(prompt)) return 'hexagon'
+  if (/(overdue|outstanding|due|\u092c\u0915\u093e\u092f\u093e|\u09ac\u0995\u09c7\u09df\u09bc\u09be|\u09ac\u0995\u09c7\u09df\u09be)/iu.test(prompt)) return 'overdue'
+  if (/(trend|\u0930\u0941\u091d\u093e\u0928|\u09aa\u09cd\u09b0\u09ac\u09a3\u09a4\u09be)/iu.test(prompt)) return 'trend'
+  if (/(payment|billing|collection|\u092d\u0941\u0917\u0924\u093e\u0928|\u092c\u093f\u0932\u093f\u0902\u0917|\u09aa\u09c7\u09ae\u09c7\u09a8\u09cd\u099f|\u09ac\u09bf\u09b2)/iu.test(prompt)) return 'finance'
+  if (/(status|order|\u0906\u0926\u0947\u0936|\u0938\u094d\u0925\u093f\u0924\u093f|\u0985\u09b0\u09cd\u09a1\u09be\u09b0|\u0985\u09ac\u09b8\u09cd\u09a5\u09be)/iu.test(prompt)) return 'status'
+  return selectedGraphType || 'status'
+}
+
+function graphReply(type, language, prompt = '') {
+  const replyLanguage = language === 'auto'
+    ? /[\u0980-\u09ff]/u.test(prompt) ? 'bn' : /[\u0900-\u097f]/u.test(prompt) ? 'hi' : 'en'
+    : language
+  const labels = {
+    en: {
+      status: 'Here is your order-status pie chart, based on your client account.',
+      overdue: 'Here is your overdue-dues pie chart, grouped by age.',
+      finance: 'Here is your billing and payment chart for the last six months.',
+      trend: 'Here is your six-month bill trend.',
+      hexagon: 'Here is your six-part order and due-age hexagon chart.'
+    },
+    hi: { all: '\u092f\u0939 \u0930\u0939\u093e \u0906\u092a\u0915\u093e \u091a\u093e\u0930\u094d\u091f\u0964' },
+    bn: { all: '\u098f\u0987 \u09a8\u09bf\u09a8 \u0986\u09aa\u09a8\u09be\u09b0 \u099a\u09be\u09b0\u09cd\u099f\u0964' }
+  }
+  return labels[replyLanguage]?.[type] || labels[replyLanguage]?.all || labels.en[type] || labels.en.status
+}
+
 function RovaMark({ small = false }) {
   return <span className={`rova-mark${small ? ' is-small' : ''}`} aria-hidden="true"><span className="rova-mark-face">🤖</span><span className="rova-mark-wave">{'\u{1F44B}'}</span></span>
 }
 
-export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDraft, onProfileUpdated, onOrderUpdated }) {
+export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDraft, onProfileUpdated, onOrderUpdated, selectedGraphType = 'status', GraphComponent }) {
   const name = user?.profile?.ownerName || user?.profile?.shopName || user?.name || ''
   const [open, setOpen] = useState(false)
   const [language, setLanguage] = useState(getStoredLanguage)
@@ -723,6 +753,13 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
       return
     }
+    const graphType = requestedGraphType(text, selectedGraphType)
+    if (graphType) {
+      const assistantMessage = { id: crypto.randomUUID(), role: 'assistant', text: graphReply(graphType, language, text), graphType }
+      setMessages(previous => [...previous, assistantMessage])
+      if (autoSpeak) speakText(assistantMessage.text, assistantMessage.id, false)
+      return
+    }
     setBusy(true)
     setGenerating(true)
     const processingCopy = getRovaCopy(getGreetingLanguage(language)).processing
@@ -995,7 +1032,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         {messages.map(message => <article className={'rova-message ' + message.role} key={message.id}>
           {message.role === 'assistant' && <RovaMark small/>}
           <div className={'rova-message-stack ' + (message.role === 'user' ? 'is-user' : '')}>
-            <div className="rova-message-content"><p>{message.text}</p>{(message.fileNames || (message.fileName ? [message.fileName] : [])).map((fileName, index) => <small className="rova-file-chip" key={`${fileName}-${index}`}><Paperclip size={11}/> {fileName}</small>)}{message.statementDownload && <a className="rova-statement-download" href={message.statementDownload.url} download={message.statementDownload.fileName}>Download statement PDF</a>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
+            <div className="rova-message-content"><p>{message.text}</p>{(message.fileNames || (message.fileName ? [message.fileName] : [])).map((fileName, index) => <small className="rova-file-chip" key={`${fileName}-${index}`}><Paperclip size={11}/> {fileName}</small>)}{message.statementDownload && <a className="rova-statement-download" href={message.statementDownload.url} download={message.statementDownload.fileName}>Download statement PDF</a>}{message.graphType && GraphComponent && <div className="rova-graph-result"><GraphComponent orders={orders} type={message.graphType}/></div>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
             {message.role === 'user' && message.id !== 'welcome' && !busy && !actionBusy && <div className="rova-message-actions"><button type="button" onClick={() => editMessage(message)} aria-label="Edit message" title="Edit message"><Pencil size={12}/> Edit</button><button type="button" onClick={event => sendMessage(event, message.text, { messageId: message.id, attachments: message.attachments || [] })} aria-label="Retry message" title="Retry message"><RotateCcw size={12}/> Retry</button></div>}
           </div>
         </article>)}
