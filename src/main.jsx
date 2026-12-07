@@ -1403,6 +1403,33 @@ function MonthlyFinanceChart({ orders, audience = 'admin' }) {
   </article>
 }
 
+function OutstandingDueAgeChart({ orders = [] }) {
+  const buckets = [
+    { tone: 'yellow', label: '8–15 days', color: '#d89b18' },
+    { tone: 'red', label: 'Over 15 days', color: '#c7463d' }
+  ].map(bucket => {
+    const overdueOrders = orders.filter(order => getDueAgeTone(order) === bucket.tone)
+    const amount = overdueOrders.reduce((sum, order) => sum + Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)), 0)
+    return { ...bucket, count: overdueOrders.length, amount }
+  })
+  const overdueCount = buckets.reduce((sum, bucket) => sum + bucket.count, 0)
+  const overdueAmount = buckets.reduce((sum, bucket) => sum + bucket.amount, 0)
+  let cursor = 0
+  const slices = buckets.filter(bucket => bucket.count > 0).map(bucket => {
+    const start = cursor
+    cursor += bucket.count / overdueCount * 100
+    return bucket.color + ' ' + start + '% ' + cursor + '%'
+  })
+  const background = overdueCount ? 'conic-gradient(' + slices.join(', ') + ')' : '#edf1eb'
+  const description = overdueCount
+    ? buckets.map(bucket => bucket.label + ': ' + bucket.count + ' orders, ' + formatMoney(bucket.amount)).join('; ')
+    : 'No overdue orders'
+  return <article className="admin-overview-chart client-status-chart client-due-age-chart">
+    <div className="admin-overview-chart-heading"><div><span className="eyebrow">PAYMENT AGING</span><h3>Overdue dues by age</h3></div><strong>{formatMoney(overdueAmount)} overdue</strong></div>
+    <div className="client-status-chart-content"><div className="client-status-donut" role="img" aria-label={description} style={{ background }}><div><strong>{overdueCount}</strong><span>overdue orders</span></div></div><div className="admin-payment-donut-legend">{buckets.map(bucket => <span key={bucket.tone}><i style={{ background: bucket.color }}/>{bucket.label}<strong>{bucket.count} · {formatMoney(bucket.amount)}</strong></span>)}</div></div>
+  </article>
+}
+
 function ClientOverviewCharts({ orders }) {
   const statuses = [
     { label: 'In progress', color: '#a6bd84', count: orders.filter(order => ['In progress', 'Pending approval'].includes(order.status) && !order.approvedAt).length },
@@ -1422,6 +1449,7 @@ function ClientOverviewCharts({ orders }) {
     <article className="admin-overview-chart client-status-chart"><div className="admin-overview-chart-heading"><div><span className="eyebrow">ORDER SNAPSHOT</span><h3>Orders by status</h3></div><strong>{orders.length} total</strong></div>
       <div className="client-status-chart-content"><div className="client-status-donut" role="img" aria-label={`${total} orders grouped by status`} style={{ background: statusBackground }}><div><strong>{total}</strong><span>orders</span></div></div><div className="admin-payment-donut-legend">{statuses.map(row => <span key={row.label}><i style={{ background: row.color }}/>{row.label}<strong>{row.count}</strong></span>)}</div></div>
     </article>
+    <OutstandingDueAgeChart orders={orders}/>
     <MonthlyFinanceChart orders={orders} audience="client"/>
     <BillAmountTrendChart orders={orders} audience="client"/>
   </section>

@@ -564,6 +564,8 @@
 .client-overview-graphs{display:grid;grid-template-columns:minmax(210px,.8fr) minmax(0,1.2fr);gap:13px;margin:0 22px 18px}
 .client-overview-graphs>.admin-overview-chart{grid-column:auto}
 .client-overview-graphs>.bill-amount-trend-chart{grid-column:1/-1}
+.client-overview-graphs>.monthly-finance-chart{grid-column:1/-1}
+.client-due-age-chart .admin-payment-donut-legend{gap:14px}
 .client-status-chart-content{display:flex;min-height:176px;align-items:center;justify-content:center;gap:18px}
 .client-status-donut{display:grid;width:136px;height:136px;flex:0 0 136px;place-items:center;border-radius:50%}
 .client-status-donut>div{display:flex;width:91px;height:91px;flex-direction:column;align-items:center;justify-content:center;border-radius:50%;background:#fff}
