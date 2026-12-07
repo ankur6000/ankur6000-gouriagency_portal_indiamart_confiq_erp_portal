@@ -2674,3 +2674,40 @@ p{line-height:1.7}
   .client-overview-chart-grid .client-status-chart .admin-payment-donut-legend>span{font-size:8px}
   .client-overview-chart-grid .client-hexagon-legend{gap:7px 8px}
 }
+
+
+/* Keep the account statement summary and activity chart aligned on narrow screens. */
+.dashboard .client-bank-statement{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.bank-statement-summary{grid-template-columns:repeat(4,minmax(0,1fr));min-width:0}
+.bank-statement-summary article{min-width:0;box-sizing:border-box}
+.statement-pie-row{width:min(100%,540px);box-sizing:border-box}
+@media(max-width:900px){
+  .bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .statement-pie-row{width:100%;max-width:none}
+}
+@media(max-width:700px){
+  .dashboard .client-bank-statement{margin:14px 8px 0;padding:12px;gap:12px}
+  .bank-statement-heading{align-items:flex-start;flex-wrap:wrap;gap:8px}
+  .bank-statement-heading>div{flex:1 1 210px}
+  .bank-statement-heading p{max-width:100%;overflow-wrap:anywhere}
+  .bank-statement-count{margin-left:auto}
+  .bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .bank-statement-summary article{grid-template-columns:minmax(0,1fr);align-content:center;gap:6px;padding:11px}
+  .bank-statement-summary span{font-size:7px;letter-spacing:.45px;line-height:1.35;overflow-wrap:anywhere}
+  .bank-statement-summary strong{text-align:left;font-size:14px;line-height:1.25}
+  .statement-pie-row{display:grid;grid-template-columns:clamp(80px,24vw,94px) minmax(0,1fr);align-items:center;gap:11px;width:100%;max-width:none;padding:11px}
+  .statement-pie-chart{width:clamp(80px,24vw,94px);flex:none}
+  .statement-pie-legend{min-width:0;gap:8px;font-size:9px}
+  .statement-pie-legend>span{grid-template-columns:8px minmax(0,1fr) auto;gap:5px;min-width:0}
+  .statement-pie-legend>span>strong{max-width:100%;font-size:8px;text-align:right;white-space:normal;overflow-wrap:anywhere}
+  .statement-pie-legend small{grid-column:1/-1;font-size:7px}
+}
+@media(max-width:380px){
+  .dashboard .client-bank-statement{margin-right:6px;margin-left:6px;padding:10px}
+  .bank-statement-summary article{padding:9px}
+  .bank-statement-summary strong{font-size:13px}
+  .statement-pie-row{grid-template-columns:76px minmax(0,1fr);gap:9px;padding:9px}
+  .statement-pie-chart{width:76px}
+  .statement-pie-legend>span{grid-template-columns:7px minmax(0,1fr);row-gap:3px}
+  .statement-pie-legend>span>strong{grid-column:2;text-align:left}
+}
