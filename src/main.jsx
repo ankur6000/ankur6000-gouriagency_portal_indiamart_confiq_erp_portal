@@ -1472,7 +1472,7 @@ function ClientHexagonChart({ orders = [] }) {
   const polygon = scale => metrics.map((_, index) => coordinate(index, scale).map(value => value.toFixed(1)).join(',')).join(' ')
   const valuePoints = metrics.map((metric, index) => coordinate(index, metric.count / maximum).map(value => value.toFixed(1)).join(',')).join(' ')
   return <article className="admin-overview-chart client-hexagon-chart">
-    <div className="admin-overview-chart-heading"><div><span className="eyebrow">HEXAGON SNAPSHOT</span><h3>Orders &amp; due age</h3></div><strong>{orders.length} orders</strong></div>
+    <div className="admin-overview-chart-heading"><div><span className="eyebrow">ACCOUNT HEALTH</span><h3>Order and account health</h3></div><strong>{orders.length} orders</strong></div>
     <svg className="client-hexagon-svg" viewBox="0 0 320 214" role="img" aria-label={'Six-part client overview: ' + metrics.map(metric => metric.label + ' ' + metric.count).join(', ')}>
       {[0.25, 0.5, 0.75, 1].map(scale => <polygon key={scale} points={polygon(scale)} className="client-hexagon-grid"/>)}
       {metrics.map((metric, index) => { const point = coordinate(index, 1); return <line key={metric.label} x1={centerX} y1={centerY} x2={point[0]} y2={point[1]} className="client-hexagon-axis"/> })}
@@ -1491,13 +1491,22 @@ function ClientDashboardGraph({ orders = [], type = 'status' }) {
   return <ClientOrderStatusChart orders={orders}/>
 }
 
-function ClientOverviewCharts({ orders, selectedGraph, onGraphChange }) {
-  return <section className="client-overview-graphs client-overview-graph-picker" aria-label="Your order and payment charts">
-    <div className="client-graph-picker"><label><span>Choose a graph</span><select value={selectedGraph} onChange={event => onGraphChange(event.target.value)} aria-label="Choose dashboard graph"><option value="status">Orders by status - pie</option><option value="overdue">Overdue dues - pie</option><option value="finance">Billing and payments - bars</option><option value="trend">Bill amount trend - line</option><option value="hexagon">Orders and due age - hexagon</option></select></label><small>Choose the chart you want to review. ROVA can show the selected chart when you ask for a graph.</small></div>
-    <ClientDashboardGraph orders={orders} type={selectedGraph}/>
+function ClientOverviewCharts({ orders }) {
+  return <section className="client-overview-graphs" aria-label="Order and payment analytics">
+    <header className="client-overview-charts-heading">
+      <span className="eyebrow">ACCOUNT ANALYTICS</span>
+      <h2>Orders and payment overview</h2>
+      <p>Review order status, overdue balances, billing, and payments in one place.</p>
+    </header>
+    <div className="client-overview-chart-grid">
+      <ClientOrderStatusChart orders={orders}/>
+      <OutstandingDueAgeChart orders={orders}/>
+      <MonthlyFinanceChart orders={orders} audience="client"/>
+      <ClientHexagonChart orders={orders}/>
+      <BillAmountTrendChart orders={orders} audience="client"/>
+    </div>
   </section>
 }
-
 function AdminOverviewCharts({ orders }) {
   const activeOrders = orders.filter(order => order.status !== 'Cancelled')
   const totals = summarizeOrderPayments(activeOrders)
@@ -4860,7 +4869,7 @@ function App() {
         <DashboardTabBar tabs={clientDashboardTabs} active={clientTab} idPrefix="client-dashboard" label="Client dashboard sections" onChange={setClientTab}/>
         {clientPromoCode?.enabled && clientPromoCode.code && <aside className="client-promo-banner"><span aria-hidden="true">{clientPromoCode.emoji || '🎉'}</span><div><strong>{clientPromoCode.discountType === 'percent' ? `${clientPromoCode.discountValue}% off` : `${formatMoney(clientPromoCode.discountValue)} off`} with promo code {clientPromoCode.code}</strong><small>Enter this code in an eligible order’s payment section to deduct the discount from its outstanding balance.</small></div></aside>}
         <div className="dashboard-tab-panel" id="client-dashboard-panel" role="tabpanel" tabIndex={0} aria-labelledby={`client-dashboard-${clientTab}-tab`}>
-        {clientTab === 'overview' && <section className="dash-panel client-overview-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT OVERVIEW</span><h2>Your balance at a glance</h2></div><Package size={22}/></div><PaymentSummary orders={clientOrders} title="Your overall balance" className="client-payment-overview"/><ClientOverviewCharts orders={clientOrders} selectedGraph={clientGraphType} onGraphChange={setClientGraphType}/><div className="dashboard-overview-actions"><button type="button" className="button dark" onClick={() => setClientTab('orders')}>View orders and payments <ArrowRight size={14}/></button><button type="button" className="button outline" onClick={() => setClientTab('statements')}>Email a statement <ArrowRight size={14}/></button></div></section>}
+        {clientTab === 'overview' && <section className="dash-panel client-overview-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT OVERVIEW</span><h2>Your balance at a glance</h2></div><Package size={22}/></div><PaymentSummary orders={clientOrders} title="Your overall balance" className="client-payment-overview"/><ClientOverviewCharts orders={clientOrders}/><div className="dashboard-overview-actions"><button type="button" className="button dark" onClick={() => setClientTab('orders')}>View orders and payments <ArrowRight size={14}/></button><button type="button" className="button outline" onClick={() => setClientTab('statements')}>Email a statement <ArrowRight size={14}/></button></div></section>}
         {clientTab === 'pay-dues' && <ClientDuesTab orders={clientOrders} razorpayKeyId={razorpayKeyId} cashfreeEnabled={cashfreeEnabled} cashfreeEnvironment={cashfreeEnvironment} payuEnabled={payuEnabled} easebuzzEnabled={easebuzzEnabled} bankTransferDetails={bankTransferDetails} promoCode={clientPromoCode} paymentCharges={clientPaymentCharges} gatewayCharges={clientGatewayCharges} token={user.token} currentTime={currentTime} notice={clientOrderNotice} onOrdersUpdated={updatedOrders => setClientOrders(prev => prev.map(item => updatedOrders.find(updated => updated.id === item.id) || item))} onOrderUpdated={updated => setClientOrders(prev => prev.map(item => item.id === updated.id ? updated : item))} onPaymentSuccess={showPaymentSuccess}/>}
         {clientTab === 'orders' && <div className="dash-panel client-orders-panel">
           <div className="panel-heading"><div><span className="eyebrow">ORDERS & PAYMENTS</span><h2>Your orders and dues</h2></div><Package size={22}/></div>

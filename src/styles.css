@@ -2637,3 +2637,40 @@ p{line-height:1.7}
 @media(max-width:760px){.statement-activity-summary{grid-template-columns:1fr}.statement-pie-row{justify-content:flex-start}.statement-pie-chart{flex-basis:94px;width:94px}}
 @media(max-width:480px){.statement-activity-cards{gap:8px}.statement-activity-card{min-height:76px;padding:12px;border-radius:14px 9px 13px 8px}.statement-activity-card strong{font-size:15px}.statement-pie-row{gap:11px;padding:11px}.statement-pie-chart{flex-basis:84px;width:84px}}
 @media(prefers-reduced-motion:reduce){.statement-pie-chart{transition:none}}
+
+
+/* Client overview analytics: show every chart together in a responsive grid. */
+.dashboard .client-overview-graphs{display:block;margin:0 22px 20px}
+.client-overview-charts-heading{margin:0 0 14px;padding:0 1px}
+.client-overview-charts-heading>.eyebrow{color:#738276}
+.client-overview-charts-heading h2{margin:5px 0 4px;color:#203329;font-size:clamp(17px,2vw,21px);line-height:1.25;letter-spacing:-.45px}
+.client-overview-charts-heading p{margin:0;color:#748177;font-size:10px;line-height:1.55}
+.client-overview-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:14px}
+.dashboard .client-overview-chart-grid>.admin-overview-chart{grid-column:auto;min-width:0;height:100%;padding:18px}
+.dashboard .client-overview-chart-grid>.monthly-finance-chart{grid-column:auto}
+.dashboard .client-overview-chart-grid>.bill-amount-trend-chart{grid-column:1/-1}
+.client-overview-chart-grid>.admin-overview-chart .admin-overview-chart-heading h3{font-size:clamp(12px,1.3vw,15px);line-height:1.35}
+.client-overview-chart-grid .client-hexagon-legend{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
+@media(max-width:760px){
+  .dashboard .client-overview-graphs{margin-right:14px;margin-left:14px}
+  .client-overview-chart-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .dashboard .client-overview-chart-grid>.admin-overview-chart,.dashboard .client-overview-chart-grid>.monthly-finance-chart,.dashboard .client-overview-chart-grid>.bill-amount-trend-chart{grid-column:1;min-height:0;padding:16px}
+  .client-overview-charts-heading{margin-bottom:12px}
+  .client-overview-charts-heading h2{font-size:18px}
+  .client-overview-chart-grid .client-status-chart-content{min-height:148px;gap:14px}
+  .client-overview-chart-grid .client-status-donut{width:116px;height:116px;flex-basis:116px}
+  .client-overview-chart-grid .client-status-donut>div{width:78px;height:78px}
+  .client-overview-chart-grid .monthly-finance-bars{height:152px;gap:5px}
+  .client-overview-chart-grid .bill-amount-trend-svg{height:126px}
+  .client-overview-chart-grid .client-hexagon-svg{max-height:220px}
+}
+@media(max-width:390px){
+  .dashboard .client-overview-graphs{margin-right:10px;margin-left:10px}
+  .dashboard .client-overview-chart-grid>.admin-overview-chart{padding:13px}
+  .client-overview-chart-grid .client-status-chart-content{gap:10px}
+  .client-overview-chart-grid .client-status-donut{width:98px;height:98px;flex-basis:98px}
+  .client-overview-chart-grid .client-status-donut>div{width:68px;height:68px}
+  .client-overview-chart-grid .client-status-chart .admin-payment-donut-legend{gap:7px}
+  .client-overview-chart-grid .client-status-chart .admin-payment-donut-legend>span{font-size:8px}
+  .client-overview-chart-grid .client-hexagon-legend{gap:7px 8px}
+}
