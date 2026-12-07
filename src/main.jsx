@@ -3352,6 +3352,11 @@ function OrderTrackingPage({ token, role }) {
       {error && <p className="order-tracking-error" role="alert">{error}</p>}
       {tracking && <section className="order-tracking-result" aria-live="polite">
         <header className="tracking-result-header"><div className="tracking-order-identity"><span className="tracking-order-icon"><Package size={19}/></span><div><span className="eyebrow">LIVE ORDER TRACKING</span><strong>{tracking.orderId}</strong></div></div><span className={`order-status-badge status-${String(tracking.status).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{tracking.status}</span></header>
+        <section className="tracking-customer-match" aria-label="Masked customer details">
+          <div><span className="eyebrow">ORDER MATCH</span><strong>{tracking.maskedShopName || '-'}</strong></div>
+          <p><span>Email</span><strong>{tracking.maskedEmail || '-'}</strong></p>
+          <p><span>Mobile</span><strong>{tracking.maskedMobile || '-'}</strong></p>
+        </section>
         <div className="tracking-summary-grid">
           <article className="tracking-summary-status"><span>Current status</span><strong>{tracking.status}</strong><small>Updated in India Standard Time</small></article>
           <article><span>Payment updates</span><strong>{paidEvents.length}</strong><small>{paidEvents.length === 1 ? 'confirmed payment' : 'confirmed payments'}</small></article>

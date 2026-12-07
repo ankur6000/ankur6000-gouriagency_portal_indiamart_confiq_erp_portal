@@ -2452,3 +2452,13 @@ p{line-height:1.7}
 }
 @keyframes tracking-progress-grow-vertical{from{height:0}to{height:var(--journey-progress)}}
 @media(prefers-reduced-motion:reduce){.tracking-journey-track i,.tracking-journey-step.current .tracking-journey-dot{animation:none!important}}
+/* Masked customer match details on public order tracking */
+.tracking-customer-match{display:grid;grid-template-columns:minmax(180px,1.1fr) repeat(2,minmax(0,1fr));align-items:center;gap:12px;margin:0 0 14px;padding:15px 18px;border:1px solid #e0e8de;border-radius:13px;background:linear-gradient(110deg,#f7faf6,#fff)}
+.tracking-customer-match>div{display:grid;gap:5px;min-width:0}
+.tracking-customer-match .eyebrow{font-size:9px}
+.tracking-customer-match>div>strong{color:#2c4435;font-size:14px;overflow-wrap:anywhere}
+.tracking-customer-match p{display:grid;gap:4px;min-width:0;margin:0;padding-left:14px;border-left:1px solid #e0e8de}
+.tracking-customer-match p>span{color:#7b887e;font-size:10px;font-weight:600}
+.tracking-customer-match p>strong{color:#435449;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+@media(max-width:650px){.tracking-customer-match{grid-template-columns:1fr 1fr;gap:12px;padding:14px}.tracking-customer-match>div{grid-column:1/-1}.tracking-customer-match p:first-of-type{padding-left:0;border-left:0}}
+@media(max-width:420px){.tracking-customer-match{grid-template-columns:1fr}.tracking-customer-match>div{grid-column:auto}.tracking-customer-match p,.tracking-customer-match p:first-of-type{padding:0;border:0}.tracking-customer-match p{grid-template-columns:58px minmax(0,1fr);align-items:center}}

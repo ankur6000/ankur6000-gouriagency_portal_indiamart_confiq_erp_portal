@@ -3320,6 +3320,28 @@ const server = http.createServer(async (req, res) => {
     const order = orders.find(item => item.id === orderId)
     if (!order) return json(res, 404, { error: 'No order was found with that ID. Check the ID and try again.' })
 
+    const trackedProfile = [...profilesByGst.values()].find(profile => profile.id === order.profileId)
+    const maskShopName = value => {
+      const chars = Array.from(String(value || '').trim())
+      const mask = String.fromCharCode(8226)
+      if (chars.length <= 6) return chars.length ? chars.slice(0, 2).join('') + mask.repeat(4) : '-'
+      return chars.slice(0, 2).join('') + mask.repeat(chars.length - 6) + chars.slice(-4).join('')
+    }
+    const maskEmail = value => {
+      const localPart = String(value || '').trim().split('@')[0]
+      const visible = Array.from(localPart).slice(0, 2).join('')
+      const mask = String.fromCharCode(8226)
+      return visible ? visible + mask.repeat(4) + '@' + mask.repeat(4) : '-'
+    }
+    const maskMobile = value => {
+      const digits = String(value || '').replace(/[^0-9]/g, '')
+      return digits ? String.fromCharCode(8226).repeat(Math.max(4, digits.length - 4)) + digits.slice(-4) : '-'
+    }
+    const maskedCustomer = {
+      maskedShopName: maskShopName(order.shopName || trackedProfile?.shopName),
+      maskedEmail: maskEmail(order.email || trackedProfile?.email),
+      maskedMobile: maskMobile(order.mobile || trackedProfile?.mobile)
+    }
     const events = []
     const addPublicEvent = (id, title, at, category = 'order', extra = {}) => {
       if (!at || !Number.isFinite(Date.parse(at))) return
@@ -3370,7 +3392,7 @@ const server = http.createServer(async (req, res) => {
       addPublicEvent('current-status', safeStatus, order.updatedAt || order.cancelledAt || order.date, safeStatus === 'Rejected' ? 'rejected' : safeStatus === 'Cancelled' ? 'cancelled' : 'order')
     }
     events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-    return json(res, 200, { orderId: order.id, status: safeStatus, events })
+    return json(res, 200, { orderId: order.id, status: safeStatus, ...maskedCustomer, events })
   }
   if (req.method === 'GET' && url.pathname === '/api/google/client-config') return json(res, 200, { enabled: Boolean(GOOGLE_CLIENT_ID), clientId: GOOGLE_CLIENT_ID })
   if (req.method === 'GET' && url.pathname === '/api/public-stats') {
