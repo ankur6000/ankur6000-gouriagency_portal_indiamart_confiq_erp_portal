@@ -96,39 +96,79 @@ function updateStyles(xml) {
     return base
   }
   const fontBase = appendCollection('fonts', [
-    '<font><b/><sz val="15"/><color rgb="FF173629"/><name val="Aptos Display"/></font>',
+    '<font><b/><sz val="18"/><color rgb="FFFFFFFF"/><name val="Aptos Display"/></font>',
+    '<font><i/><sz val="9"/><color rgb="FFDCE8DF"/><name val="Aptos"/></font>',
+    '<font><b/><sz val="9"/><color rgb="FF53675A"/><name val="Aptos"/></font>',
+    '<font><sz val="10"/><color rgb="FF283B2F"/><name val="Aptos"/></font>',
     '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font>',
     '<font><b/><sz val="10"/><color rgb="FFB42318"/><name val="Aptos"/></font>',
-    '<font><b/><sz val="10"/><color rgb="FF257247"/><name val="Aptos"/></font>'
+    '<font><b/><sz val="10"/><color rgb="FF257247"/><name val="Aptos"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FF214B36"/><name val="Aptos"/></font>',
+    '<font><sz val="9"/><color rgb="FF46574B"/><name val="Aptos"/></font>'
   ])
   const fillBase = appendCollection('fills', [
     '<fill><patternFill patternType="solid"><fgColor rgb="FF315A47"/><bgColor indexed="64"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F5EF"/><bgColor indexed="64"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF1EF"/><bgColor indexed="64"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFEEF7EE"/><bgColor indexed="64"/></patternFill></fill>',
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F5EF"/><bgColor indexed="64"/></patternFill></fill>'
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAF7"/><bgColor indexed="64"/></patternFill></fill>'
   ])
+  const borderBase = appendCollection('borders', [
+    '<border><left/><right/><top/><bottom style="thin"><color rgb="FFE1E8E0"/></bottom><diagonal/></border>'
+  ])
+  const alignment = (horizontal, wrap = '1') => '<alignment horizontal="' + horizontal + '" vertical="center" wrapText="' + wrap + '"/>'
+  const numFmtStart = xml.indexOf('<numFmts')
+  const numFmtEnd = numFmtStart >= 0 ? xml.indexOf('</numFmts>', numFmtStart) : -1
+  const existingNumFmtXml = numFmtStart >= 0 && numFmtEnd >= 0 ? xml.slice(numFmtStart, numFmtEnd) : ''
+  const existingFormatIds = [...existingNumFmtXml.matchAll(/numFmtId="(\d+)"/g)].map(match => Number(match[1]))
+  const currencyFormatId = Math.max(163, ...existingFormatIds) + 1
+  const makeXf = (font, fill, options = {}) => {
+    const numFmt = options.currency ? String(currencyFormatId) : '0'
+    const fillId = fill === null ? '0' : String(fillBase + fill)
+    const borderId = options.border ? String(borderBase) : '0'
+    const body = '<xf numFmtId="' + numFmt + '" fontId="' + (fontBase + font) + '" fillId="' + fillId + '" borderId="' + borderId + '" xfId="0" applyFont="1" applyFill="1"' + (options.border ? ' applyBorder="1"' : '') + (options.currency ? ' applyNumberFormat="1"' : '') + ' applyAlignment="1">' + alignment(options.align || 'left', options.wrap === false ? '0' : '1') + '</xf>'
+    return body
+  }
   const xfBase = appendCollection('cellXfs', [
-    '<xf numFmtId="0" fontId="' + fontBase + '" fillId="0" borderId="0" xfId="0" applyFont="1"/>',
-    '<xf numFmtId="0" fontId="' + (fontBase + 1) + '" fillId="' + fillBase + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>',
-    '<xf numFmtId="0" fontId="' + (fontBase + 2) + '" fillId="' + (fillBase + 1) + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>',
-    '<xf numFmtId="0" fontId="' + (fontBase + 3) + '" fillId="' + (fillBase + 2) + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>',
-    '<xf numFmtId="0" fontId="' + (fontBase + 1) + '" fillId="' + (fillBase + 3) + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>',
-    '<xf numFmtId="180" fontId="' + (fontBase + 2) + '" fillId="' + (fillBase + 1) + '" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>',
-    '<xf numFmtId="180" fontId="' + (fontBase + 3) + '" fillId="' + (fillBase + 2) + '" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>'
+    makeXf(0, 0, { border: true }),
+    makeXf(1, 0, { border: true }),
+    makeXf(2, 1, { border: true }),
+    makeXf(3, null, { border: true }),
+    makeXf(6, 3, { currency: true, align: 'right', border: true, wrap: false }),
+    makeXf(5, 2, { border: true }),
+    makeXf(6, 3, { border: true }),
+    makeXf(7, 3, { currency: true, align: 'right', border: true, wrap: false }),
+    makeXf(4, 0, { border: true }),
+    makeXf(4, 0, { border: true, align: 'center' }),
+    makeXf(5, 2, { currency: true, align: 'right', border: true, wrap: false }),
+    makeXf(6, 3, { currency: true, align: 'right', border: true, wrap: false }),
+    makeXf(8, null, { border: true }),
+    makeXf(8, 4, { border: true }),
+    makeXf(8, 1, { border: true, align: 'center' })
   ])
-  const customFmt = '<numFmt numFmtId="180" formatCode="&quot;INR &quot;#,##0.00;[Red]-&quot;INR &quot;#,##0.00"/>'
+  const customFmt = '<numFmt numFmtId="' + currencyFormatId + '" formatCode="&quot;INR &quot;#,##0.00;[Red]-&quot;INR &quot;#,##0.00"/>'
   if (xml.includes('<numFmts')) {
-    const openEnd = xml.indexOf('>', xml.indexOf('<numFmts'))
+    const tagStart = xml.indexOf('<numFmts')
+    const openEnd = xml.indexOf('>', tagStart)
     const close = xml.indexOf('</numFmts>', openEnd)
-    const open = xml.slice(xml.indexOf('<numFmts'), openEnd + 1)
+    const open = xml.slice(tagStart, openEnd + 1)
     const count = Number((open.match(/count="(\d+)"/) || [])[1] || 0)
-    xml = xml.slice(0, xml.indexOf('<numFmts')) + open.replace(/count="\d+"/, 'count="' + (count + 1) + '"') + xml.slice(openEnd + 1, close) + customFmt + xml.slice(close)
+    const updatedOpen = /count="\d+"/.test(open) ? open.replace(/count="\d+"/, 'count="' + (count + 1) + '"') : open.replace('>', ' count="' + (count + 1) + '">')
+    xml = xml.slice(0, tagStart) + updatedOpen + xml.slice(openEnd + 1, close) + customFmt + xml.slice(close)
   } else {
     const fontsIndex = xml.indexOf('<fonts')
     xml = xml.slice(0, fontsIndex) + '<numFmts count="1">' + customFmt + '</numFmts>' + xml.slice(fontsIndex)
   }
-  void xfBase
-  return xml
+  return {
+    xml,
+    styles: {
+      title: xfBase, subtitle: xfBase + 1, metaLabel: xfBase + 2, metaValue: xfBase + 3,
+      openingMoney: xfBase + 4, debitLabel: xfBase + 5, creditLabel: xfBase + 6,
+      closingMoney: xfBase + 7, section: xfBase + 8, tableHeader: xfBase + 9,
+      debitMoney: xfBase + 10, creditMoney: xfBase + 11, row: xfBase + 12,
+      altRow: xfBase + 13, centered: xfBase + 14
+    }
+  }
 }
 
 function styleCell(xml, address, style) {
@@ -156,34 +196,45 @@ function pieChartXml(debit, credit) {
 export async function addStatementPieChart(input, { debit, credit }) {
   const files = readZip(asBytes(input))
   const sheetPath = 'xl/worksheets/sheet1.xml'
+  const stylesPath = 'xl/styles.xml'
+  const styled = updateStyles(new TextDecoder().decode(files.get(stylesPath)))
+  const styles = styled.styles
   let sheet = new TextDecoder().decode(files.get(sheetPath))
   if (!sheet) throw new Error('Could not add the chart to the statement workbook.')
-  sheet = styleCell(sheet, 'A1', 2)
-  sheet = styleCell(sheet, 'A13', 6); sheet = styleCell(sheet, 'B13', 6)
-  for (const cell of ['A14', 'B14']) sheet = styleCell(sheet, cell, 3)
-  sheet = styleCell(sheet, 'A15', 4); sheet = styleCell(sheet, 'B15', 7)
-  sheet = styleCell(sheet, 'A16', 5); sheet = styleCell(sheet, 'B16', 8)
-  sheet = styleCell(sheet, 'A7', 4); sheet = styleCell(sheet, 'B7', 7)
-  sheet = styleCell(sheet, 'A8', 5); sheet = styleCell(sheet, 'B8', 8)
+  sheet = styleCell(sheet, 'A1', styles.title)
+  for (const cell of ['A2', 'A3', 'A4', 'A5']) sheet = styleCell(sheet, cell, styles.metaLabel)
+  for (const cell of ['B2', 'B3', 'B4', 'B5']) sheet = styleCell(sheet, cell, styles.metaValue)
+  sheet = styleCell(sheet, 'A6', styles.metaLabel); sheet = styleCell(sheet, 'B6', styles.openingMoney)
+  sheet = styleCell(sheet, 'A7', styles.debitLabel); sheet = styleCell(sheet, 'B7', styles.debitMoney)
+  sheet = styleCell(sheet, 'A8', styles.creditLabel); sheet = styleCell(sheet, 'B8', styles.creditMoney)
+  sheet = styleCell(sheet, 'A9', styles.creditLabel); sheet = styleCell(sheet, 'B9', styles.closingMoney)
+  sheet = styleCell(sheet, 'A13', styles.section); sheet = styleCell(sheet, 'B13', styles.section)
+  sheet = styleCell(sheet, 'A14', styles.tableHeader); sheet = styleCell(sheet, 'B14', styles.tableHeader)
+  sheet = styleCell(sheet, 'A15', styles.debitLabel); sheet = styleCell(sheet, 'B15', styles.debitMoney)
+  sheet = styleCell(sheet, 'A16', styles.creditLabel); sheet = styleCell(sheet, 'B16', styles.creditMoney)
   if (!sheet.includes('r:id="rIdStatementDrawing"')) {
     if (!sheet.includes('xmlns:r=')) sheet = sheet.replace('<worksheet ', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ')
     sheet = sheet.replace('</worksheet>', '<drawing r:id="rIdStatementDrawing"/></worksheet>')
   }
   files.set(sheetPath, new TextEncoder().encode(sheet))
 
-  let transactions = new TextDecoder().decode(files.get('xl/worksheets/sheet2.xml') || new Uint8Array())
+  const transactionsPath = 'xl/worksheets/sheet2.xml'
+  let transactions = new TextDecoder().decode(files.get(transactionsPath) || new Uint8Array())
   if (transactions) {
-    transactions = styleCell(transactions, 'A1', 3)
-    const maxRow = Math.max(1, ...[...transactions.matchAll(/r="F(\d+)"/g)].map(match => Number(match[1]) || 1))
+    const maxRow = Math.max(1, ...[...transactions.matchAll(/r="[A-I](\d+)"/g)].map(match => Number(match[1]) || 1))
+    for (const column of 'ABCDEFGHI') transactions = styleCell(transactions, column + '1', styles.tableHeader)
     for (let row = 2; row <= maxRow; row++) {
-      transactions = styleCell(transactions, 'E' + row, 7)
-      transactions = styleCell(transactions, 'F' + row, 8)
+      const rowStyle = row % 2 === 0 ? styles.altRow : styles.row
+      for (const column of 'ABCDEFGHI') transactions = styleCell(transactions, column + row, rowStyle)
+      transactions = styleCell(transactions, 'D' + row, styles.centered)
+      transactions = styleCell(transactions, 'E' + row, styles.debitMoney)
+      transactions = styleCell(transactions, 'F' + row, styles.creditMoney)
+      transactions = styleCell(transactions, 'G' + row, styles.closingMoney)
     }
-    files.set('xl/worksheets/sheet2.xml', new TextEncoder().encode(transactions))
+    files.set(transactionsPath, new TextEncoder().encode(transactions))
   }
+  files.set(stylesPath, new TextEncoder().encode(styled.xml))
 
-  const stylesPath = 'xl/styles.xml'
-  files.set(stylesPath, new TextEncoder().encode(updateStyles(new TextDecoder().decode(files.get(stylesPath)))))
   const relationshipPath = 'xl/worksheets/_rels/sheet1.xml.rels'
   files.set(relationshipPath, new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStatementDrawing" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>'))
   files.set('xl/drawings/_rels/drawing1.xml.rels', new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/></Relationships>'))

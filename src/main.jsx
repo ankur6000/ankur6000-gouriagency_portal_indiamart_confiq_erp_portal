@@ -1407,7 +1407,7 @@ function MonthlyFinanceChart({ orders, audience = 'admin' }) {
 
 function OutstandingDueAgeChart({ orders = [] }) {
   const buckets = [
-    { tone: 'yellow', label: '8–15 days', color: '#d89b18' },
+    { tone: 'yellow', label: '8-15 days', color: '#d89b18' },
     { tone: 'red', label: 'Over 15 days', color: '#c7463d' }
   ].map(bucket => {
     const overdueOrders = orders.filter(order => getDueAgeTone(order) === bucket.tone)
@@ -1416,19 +1416,29 @@ function OutstandingDueAgeChart({ orders = [] }) {
   })
   const overdueCount = buckets.reduce((sum, bucket) => sum + bucket.count, 0)
   const overdueAmount = buckets.reduce((sum, bucket) => sum + bucket.amount, 0)
-  let cursor = 0
-  const slices = buckets.filter(bucket => bucket.count > 0).map(bucket => {
-    const start = cursor
-    cursor += bucket.count / overdueCount * 100
-    return bucket.color + ' ' + start + '% ' + cursor + '%'
-  })
-  const background = overdueCount ? 'conic-gradient(' + slices.join(', ') + ')' : '#edf1eb'
+  const maxAmount = Math.max(1, ...buckets.map(bucket => bucket.amount))
+  const points = buckets.map((bucket, index) => ({
+    ...bucket,
+    x: index === 0 ? 105 : 325,
+    y: 126 - bucket.amount / maxAmount * 92
+  }))
   const description = overdueCount
-    ? buckets.map(bucket => bucket.label + ': ' + bucket.count + ' orders, ' + formatMoney(bucket.amount)).join('; ')
+    ? points.map(point => point.label + ': ' + point.count + ' orders, ' + formatMoney(point.amount)).join('; ')
     : 'No overdue orders'
-  return <article className="admin-overview-chart client-status-chart client-due-age-chart">
+  const path = 'M ' + points[0].x + ' ' + points[0].y + ' L ' + points[1].x + ' ' + points[1].y
+  return <article className="admin-overview-chart client-due-age-chart">
     <div className="admin-overview-chart-heading"><div><span className="eyebrow">PAYMENT AGING</span><h3>Overdue dues by age</h3></div><strong>{formatMoney(overdueAmount)} overdue</strong></div>
-    <div className="client-status-chart-content"><div className="client-status-donut" role="img" aria-label={description} style={{ background }}><div><strong>{overdueCount}</strong><span>overdue orders</span></div></div><div className="admin-payment-donut-legend">{buckets.map(bucket => <span key={bucket.tone}><i style={{ background: bucket.color }}/>{bucket.label}<strong>{bucket.count} · {formatMoney(bucket.amount)}</strong></span>)}</div></div>
+    <svg className="due-age-line-svg" viewBox="0 0 430 184" role="img" aria-label={description} preserveAspectRatio="none">
+      {[34, 80, 126].map(y => <line key={y} x1="48" x2="382" y1={y} y2={y} className="due-age-line-grid"/> )}
+      <path d={path} className="due-age-line-path"/>
+      {points.map(point => <g key={point.tone}>
+        <title>{point.label + ': ' + point.count + ' orders, ' + formatMoney(point.amount) + ' outstanding'}</title>
+        <circle cx={point.x} cy={point.y} r="5" className={'due-age-line-point ' + point.tone}/>
+        <text x={point.x} y={point.y - 13} textAnchor="middle" className="due-age-line-value">{formatMoney(point.amount)}</text>
+        <text x={point.x} y="153" textAnchor="middle" className="due-age-line-label">{point.label}</text>
+        <text x={point.x} y="170" textAnchor="middle" className="due-age-line-count">{point.count} order{point.count === 1 ? '' : 's'}</text>
+      </g>)}
+    </svg>
   </article>
 }
 
@@ -1595,8 +1605,8 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
         ['Total debit', totalDebits],
         ['Total credit', totalCredits]
       ])
-      summary['!cols'] = [{ wch: 34 }, { wch: 27 }, { wch: 3 }, ...Array.from({ length: 8 }, () => ({ wch: 14 }))]
-      summary['!rows'] = [{ hpt: 30 }, ...Array.from({ length: 15 }, (_, index) => ({ hpt: index === 12 ? 22 : 20 }))]
+      summary['!cols'] = [{ wch: 36 }, { wch: 27 }, { wch: 3 }, ...Array.from({ length: 8 }, () => ({ wch: 13 }))]
+      summary['!rows'] = [{ hpt: 34 }, ...Array.from({ length: 15 }, (_, index) => ({ hpt: index === 12 ? 25 : index < 5 ? 22 : 24 }))]
       summary['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }]
       for (const address of ['B6', 'B7', 'B8', 'B9', 'B15', 'B16']) if (summary[address]) summary[address].z = '"INR "#,##0.00;[Red]-"INR "#,##0.00'
       XLSX.utils.book_append_sheet(workbook, summary, 'Summary')
@@ -1609,6 +1619,7 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
         ])
       ])
       transactions['!cols'] = [{ wch: 25 }, { wch: 32 }, { wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 18 }, { wch: 30 }]
+      transactions['!rows'] = [{ hpt: 30 }, ...Array.from({ length: periodEntries.length }, () => ({ hpt: 34 }))]
       transactions['!autofilter'] = { ref: 'A1:I' + Math.max(1, periodEntries.length + 1) }
       transactions['!freeze'] = { xSplit: 0, ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft', state: 'frozen' }
       for (let row = 2; row <= periodEntries.length + 1; row++) {

@@ -2711,3 +2711,28 @@ p{line-height:1.7}
   .statement-pie-legend>span{grid-template-columns:7px minmax(0,1fr);row-gap:3px}
   .statement-pie-legend>span>strong{grid-column:2;text-align:left}
 }
+
+
+/* Clear, responsive line chart for overdue balances by age. */
+.client-due-age-chart{min-width:0}
+.due-age-line-svg{display:block;width:100%;height:176px;overflow:visible}
+.due-age-line-grid{stroke:#e7ece6;stroke-width:1;vector-effect:non-scaling-stroke}
+.due-age-line-path{fill:none;stroke:#4c8063;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.due-age-line-point{stroke:#fff;stroke-width:2.5;vector-effect:non-scaling-stroke}
+.due-age-line-point.yellow{fill:#d89b18}
+.due-age-line-point.red{fill:#c7463d}
+.due-age-line-value{fill:#34483a;font:700 10px 'Manrope',sans-serif}
+.due-age-line-label{fill:#56665a;font:700 9px 'Manrope',sans-serif}
+.due-age-line-count{fill:#7c897e;font:9px 'Manrope',sans-serif}
+@media(max-width:760px){.due-age-line-svg{height:162px}.client-due-age-chart .admin-overview-chart-heading{align-items:flex-start}.client-due-age-chart .admin-overview-chart-heading>strong{max-width:42%;font-size:9px;text-align:right;white-space:normal}}
+@media(max-width:380px){.due-age-line-svg{height:150px}.due-age-line-value{font-size:9px}.due-age-line-label,.due-age-line-count{font-size:8px}}
+
+/* Keep statement summaries, activity graphs, and tables within narrow client screens. */
+.dashboard .client-bank-statement{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.bank-statement-heading,.bank-statement-summary,.statement-pie-row,.bank-statement-table-wrap{min-width:0;max-width:100%;box-sizing:border-box}
+.bank-statement-summary article{min-width:0;overflow:hidden}
+.bank-statement-summary strong,.statement-pie-legend>span>strong{overflow-wrap:anywhere}
+.bank-statement-table-wrap{overflow-x:auto;overscroll-behavior-x:contain}
+@media(max-width:900px){.bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.statement-pie-row{display:grid;grid-template-columns:clamp(76px,24vw,94px) minmax(0,1fr);align-items:center;gap:10px;width:100%}.statement-pie-chart{width:clamp(76px,24vw,94px);flex:none}.statement-pie-legend{min-width:0}.statement-pie-legend>span{grid-template-columns:8px minmax(0,1fr) auto;gap:5px;min-width:0}.statement-pie-legend>span>strong{max-width:100%;font-size:8px;text-align:right;white-space:normal}.bank-statement-table{min-width:920px}}
+@media(max-width:380px){.dashboard .client-bank-statement{padding:10px}.bank-statement-summary{gap:7px}.bank-statement-summary article{padding:9px}.bank-statement-summary strong{font-size:13px}.statement-pie-row{grid-template-columns:72px minmax(0,1fr);gap:8px}.statement-pie-chart{width:72px}.statement-pie-legend>span{grid-template-columns:7px minmax(0,1fr);row-gap:3px}.statement-pie-legend>span>strong{grid-column:2;text-align:left}}
