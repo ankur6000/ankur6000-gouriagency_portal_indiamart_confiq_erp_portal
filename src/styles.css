@@ -2736,3 +2736,15 @@ p{line-height:1.7}
 @media(max-width:900px){.bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.bank-statement-summary{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.statement-pie-row{display:grid;grid-template-columns:clamp(76px,24vw,94px) minmax(0,1fr);align-items:center;gap:10px;width:100%}.statement-pie-chart{width:clamp(76px,24vw,94px);flex:none}.statement-pie-legend{min-width:0}.statement-pie-legend>span{grid-template-columns:8px minmax(0,1fr) auto;gap:5px;min-width:0}.statement-pie-legend>span>strong{max-width:100%;font-size:8px;text-align:right;white-space:normal}.bank-statement-table{min-width:920px}}
 @media(max-width:380px){.dashboard .client-bank-statement{padding:10px}.bank-statement-summary{gap:7px}.bank-statement-summary article{padding:9px}.bank-statement-summary strong{font-size:13px}.statement-pie-row{grid-template-columns:72px minmax(0,1fr);gap:8px}.statement-pie-chart{width:72px}.statement-pie-legend>span{grid-template-columns:7px minmax(0,1fr);row-gap:3px}.statement-pie-legend>span>strong{grid-column:2;text-align:left}}
+
+
+/* Homepage GA brand mark */
+.brand-mark{display:flex;align-items:center;justify-content:center;gap:0;font-family:Manrope,sans-serif;font-size:15px;letter-spacing:-1.35px}
+.brand-mark span{position:static;transform:none;line-height:1}
+.brand-mark i{position:static;top:auto;right:auto;margin-left:-1px;font-size:11px;line-height:1;color:var(--lime);text-shadow:none}
+.brand-mark.small{font-size:12px}
+.brand-mark.small i{font-size:9px}
+.brand-loading-mark.inline .brand-mark span{transform:none}
+.brand-loading-mark.inline .brand-mark i{position:static;top:auto;right:auto;margin-left:-1px;font-size:5px}
+.login-showcase-brand .brand-mark i{position:static;top:auto;right:auto;margin-left:-1px}
+@media(max-width:700px){.topbar .brand-mark{width:36px;height:36px;font-size:14px}.topbar .brand-mark i{font-size:10px}}
