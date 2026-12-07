@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Mic, Paperclip, Pencil, RotateCcw, Send, Sparkles, Square, Trash2, Volume2, VolumeX, X } from './icons.jsx'
 import { readMedicineOrderSheet, readPronunciationGlossary } from './orderSheet.js'
 import { createStatementPdf } from './statementPdf.js'
+import { getStatementDownloadContext } from './statementDownloadContext.js'
 import './rova.css'
 
 const API = '/api'
@@ -981,7 +982,9 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
         if (!isDateKey(fromDate) || !isDateKey(toDate) || fromDate > toDate || toDate > today) throw new Error('Please ask ROVA for a clear statement period using dates in India Standard Time.')
         if (!user?.profile?.id) throw new Error('Sign in to your client profile before downloading a statement.')
-        const blob = createStatementPdf({ profile: user.profile, orders, fromDate, toDate })
+        const downloadContext = await getStatementDownloadContext({ token: user.token })
+        const generatedAt = new Date()
+        const blob = createStatementPdf({ profile: user.profile, orders, fromDate, toDate, generatedAt, downloadContext })
         const safeShopName = String(user.profile.shopName || 'Client').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'Client'
         const fileName = `${safeShopName}-statement-${fromDate}-to-${toDate}.pdf`
         const objectUrl = URL.createObjectURL(blob)

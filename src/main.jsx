@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, LockKeyhole, Mail, Menu, Package, Pencil, Phone, Plus, ShieldCheck, Sparkles, Volume2, WhatsApp, X } from './icons.jsx'
 import { createStatementPdf, getStatementPeriodRange } from './statementPdf.js'
+import { getStatementDownloadContext } from './statementDownloadContext.js'
 import { getStatementLedgerSummary } from './statementLedger.js'
 import { addStatementPieChart } from './statementWorkbook.js'
 import { createHolidayCalendarPdf } from './holidayPdf.js'
@@ -1560,24 +1561,28 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
   const [message, setMessage] = useState('')
   const [messageIsError, setMessageIsError] = useState(false)
   const [sendingEmail, setSendingEmail] = useState(false)
+  const [preparingPdf, setPreparingPdf] = useState(false)
   const range = period === 'custom' ? { start: fromDate, end: toDate } : getStatementPeriodRange(period)
   const invalidRange = !range.start || !range.end || range.start > range.end
-  const download = () => {
+  const download = async () => {
     setMessage(''); setMessageIsError(false)
     if (invalidRange) { setMessage('Choose a valid start and end date.'); setMessageIsError(true); return }
+    setPreparingPdf(true)
     try {
-      const blob = createStatementPdf({ profile, orders, fromDate: range.start, toDate: range.end })
+      const downloadContext = await getStatementDownloadContext({ token })
+      const generatedAt = new Date()
+      const blob = createStatementPdf({ profile, orders, fromDate: range.start, toDate: range.end, generatedAt, downloadContext })
       const link = document.createElement('a')
       const url = URL.createObjectURL(blob)
       link.href = url
-      link.download = `${safeArchiveName(profile.shopName || 'Client')}-statement-${range.start}-to-${range.end}.pdf`
+      link.download = safeArchiveName(profile.shopName || 'Client') + '-statement-' + range.start + '-to-' + range.end + '.pdf'
       document.body.appendChild(link); link.click(); link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      notifyActionSuccess('Account statement downloaded.')
+      notifyActionSuccess('Statement PDF prepared with download details.')
     } catch (error) {
       setMessage(error.message || 'Could not create this account statement.')
       setMessageIsError(true)
-    }
+    } finally { setPreparingPdf(false) }
   }
   const downloadExcel = async () => {
     setMessage(''); setMessageIsError(false)
@@ -1652,10 +1657,12 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
       const endpoint = admin
         ? `${API}/admin/profiles/${encodeURIComponent(profile.id)}/statement/email`
         : `${API}/client/statement/email`
+      const downloadContext = await getStatementDownloadContext({ token })
+      downloadContext.delivery = 'email'
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ fromDate: range.start, toDate: range.end })
+        body: JSON.stringify({ fromDate: range.start, toDate: range.end, downloadContext })
       })
       const data = await readApiJson(response).catch(() => ({}))
       if (!response.ok) throw new Error(data.error || 'Could not email this account statement.')
@@ -1688,9 +1695,9 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
         <option value="custom">Custom date range</option>
       </select></label>
       {period === 'custom' && <div className="statement-custom-range"><label>From<input type="date" value={fromDate} max={toDate || undefined} onChange={event => { setFromDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label><label>To<input type="date" value={toDate} min={fromDate || undefined} onChange={event => { setToDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label></div>}
-      <button className="button dark statement-download-button" type="button" disabled={invalidRange} onClick={download}>Download PDF <ArrowDown size={15}/></button>
+      <button className="button dark statement-download-button" type="button" disabled={preparingPdf || invalidRange} onClick={download}>{preparingPdf ? <LoadingAction loading label="Preparing PDF..."/> : <>Download PDF <ArrowDown size={15}/></>}</button>
       <button className="button outline statement-excel-button" type="button" disabled={invalidRange} onClick={downloadExcel}>Download Excel (.xlsx) <ArrowDown size={15}/></button>
-      <button className="button outline statement-email-button" type="button" disabled={invalidRange || sendingEmail} onClick={emailStatement}>{sendingEmail ? <LoadingAction loading label="Sending email…"/> : <>Email PDF <Mail size={14}/></>}</button>
+      <button className="button outline statement-email-button" type="button" disabled={invalidRange || sendingEmail || preparingPdf} onClick={emailStatement}>{sendingEmail ? <LoadingAction loading label="Sending email…"/> : <>Email PDF <Mail size={14}/></>}</button>
     </div>
     {message && <small className={`statement-download-message ${messageIsError ? 'error' : 'success'}`} role={messageIsError ? 'alert' : 'status'}>{message}</small>}
   </section>

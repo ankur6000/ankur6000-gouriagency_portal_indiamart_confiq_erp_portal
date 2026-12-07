@@ -2849,12 +2849,12 @@ function validStatementDate(value) {
   const date = new Date(`${value}T00:00:00.000Z`)
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
-async function queueStatementEmail(profile, accountOrders, fromDate, toDate) {
+async function queueStatementEmail(profile, accountOrders, fromDate, toDate, downloadContext = null) {
   if (!profile.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email)) {
     throw new Error('This profile does not have a valid registered email address.')
   }
   const generatedAt = new Date()
-  const pdf = createStatementPdf({ profile, orders: accountOrders, fromDate, toDate, generatedAt })
+  const pdf = createStatementPdf({ profile, orders: accountOrders, fromDate, toDate, generatedAt, downloadContext })
   const attachment = {
     name: `${safeFileName(profile.shopName || 'Client')}-statement-${fromDate}-to-${toDate}.pdf`,
     data: await blobDataUrl(pdf)
@@ -3346,6 +3346,14 @@ const server = http.createServer(async (req, res) => {
     }
   }
   const url = new URL(req.url, `http://${req.headers.host}`)
+  if (req.method === 'GET' && url.pathname === '/api/statement/download-context') {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || (!clientSessions.has(token) && !adminSessions.has(token))) return json(res, 401, { error: 'Sign in before creating a statement PDF.' })
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+    const ipAddress = (forwarded || String(req.socket.remoteAddress || 'Unavailable')).slice(0, 80)
+    return json(res, 200, { ipAddress, capturedAt: new Date().toISOString(), stored: false })
+  }
+
   const holidayCalendarMatch = /^\/api\/holidays\/(\d{4})\/([A-Z]{2})$/i.exec(url.pathname)
   if (req.method === 'GET' && url.pathname === '/api/public/order-status') {
     const orderId = String(url.searchParams.get('orderId') || '').trim().toUpperCase()
@@ -4376,7 +4384,7 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const accountOrders = orders.filter(order => order.profileId === profile.id)
-      const job = await queueStatementEmail(profile, accountOrders, fromDate, toDate)
+      const job = await queueStatementEmail(profile, accountOrders, fromDate, toDate, body.downloadContext)
       return json(res, 202, { emailStatus: job.status, to: profile.email, filename: job.attachments?.[0]?.filename || `${safeFileName(profile.shopName)}-statement.pdf` })
     } catch (error) {
       return json(res, 400, { error: error.message || 'Could not prepare the statement email.' })
@@ -5563,7 +5571,7 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const accountOrders = orders.filter(order => order.profileId === profile.id)
-      const job = await queueStatementEmail(profile, accountOrders, fromDate, toDate)
+      const job = await queueStatementEmail(profile, accountOrders, fromDate, toDate, body.downloadContext)
       return json(res, 202, { emailStatus: job.status, to: profile.email, filename: job.attachments?.[0]?.filename || `${safeFileName(profile.shopName)}-statement.pdf` })
     } catch (error) {
       return json(res, 400, { error: error.message || 'Could not prepare the statement email.' })

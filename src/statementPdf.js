@@ -1,4 +1,5 @@
 import { getStatementLedgerSummary } from './statementLedger.js'
+import QRCode from 'qrcode'
 const PAGE_WIDTH = 595
 const PAGE_HEIGHT = 842
 const MARGIN = 42
@@ -99,8 +100,31 @@ function moneyColumn(value) {
   return pdfMoney(value)
 }
 
-export function createStatementPdf({ profile, orders = [], fromDate, toDate, generatedAt = new Date() }) {
+const CODE39_PATTERNS = {
+  '0': 'nnnwwnwnn', '1': 'wnnwnnnnw', '2': 'nnwwnnnnw', '3': 'wnwwnnnnn', '4': 'nnnwwnnnw',
+  '5': 'wnnwwnnnn', '6': 'nnwwwnnnn', '7': 'nnnwnnwnw', '8': 'wnnwnnwnn', '9': 'nnwwnnwnn',
+  A: 'wnnnnwnnw', B: 'nnwnnwnnw', C: 'wnwnnwnnn', D: 'nnnnwwnnw', E: 'wnnnwwnnn',
+  F: 'nnwnwwnnn', G: 'nnnnnwwnw', H: 'wnnnnwwnn', I: 'nnwnnwwnn', J: 'nnnnwwwnn',
+  K: 'wnnnnnnww', L: 'nnwnnnnww', M: 'wnwnnnnwn', N: 'nnnnwnnww', O: 'wnnnwnnwn',
+  P: 'nnwnwnnwn', Q: 'nnnnnnwww', R: 'wnnnnnwwn', S: 'nnwnnnwwn', T: 'nnnnwnwwn',
+  U: 'wwnnnnnnw', V: 'nwwnnnnnw', W: 'wwwnnnnnn', X: 'nwnnwnnnw', Y: 'wwnnwnnnn',
+  Z: 'nwwnwnnnn', '-': 'nwnnnnwnw', '*': 'nwnnwnwnn'
+}
+
+function createStatementReference(date) {
+  const datePart = shopDateKey(date).replaceAll('-', '')
+  const randomPart = globalThis.crypto?.randomUUID?.().replaceAll('-', '').slice(0, 10) || Math.random().toString(36).slice(2, 12).toUpperCase()
+  return 'GA-STMT-' + datePart + '-' + randomPart.toUpperCase()
+}
+
+export function createStatementPdf({ profile, orders = [], fromDate, toDate, generatedAt = new Date(), downloadContext = null }) {
   const allOrders = [...orders]
+  const statementId = createStatementReference(generatedAt)
+  const downloadTime = downloadContext?.downloadedAt ? new Date(downloadContext.downloadedAt) : null
+  const downloadLocation = pdfSafe(downloadContext?.location || 'Not shared')
+  const downloadIp = pdfSafe(downloadContext?.ipAddress || 'Not captured')
+  const qrPayload = JSON.stringify({ id: statementId, from: fromDate, to: toDate, created: generatedAt.toISOString() })
+  const qrMatrix = QRCode.create(qrPayload, { errorCorrectionLevel: 'M' }).modules
   const ledgerSummary = getStatementLedgerSummary(allOrders, fromDate, toDate)
   const ordersInPeriod = allOrders.filter(order => {
     const date = dateKeyFromValue(order.date)
@@ -138,6 +162,29 @@ export function createStatementPdf({ profile, orders = [], fromDate, toDate, gen
     const yTop = PAGE_HEIGHT - top; const yBottom = PAGE_HEIGHT - top - height
     commands.push(`${color(...fill)} rg ${color(...stroke)} RG 0.8 w ${x + 11} ${yTop} m ${x + width - 11} ${yTop} l ${x + width - 3} ${yTop} ${x + width} ${yTop - 4} ${x + width} ${yTop - 12} c ${x + width} ${yBottom + 12} l ${x + width} ${yBottom + 4} ${x + width - 4} ${yBottom} ${x + width - 12} ${yBottom} c ${x + 12} ${yBottom} l ${x + 4} ${yBottom} ${x} ${yBottom + 4} ${x} ${yBottom + 12} c ${x} ${yTop - 12} l ${x} ${yTop - 4} ${x + 4} ${yTop} ${x + 12} ${yTop} c h B`)
   }
+  const drawQr = (x, top, size) => {
+    const quietModules = 4
+    const fullSize = qrMatrix.size + quietModules * 2
+    const cell = size / fullSize
+    for (let row = 0; row < qrMatrix.size; row++) for (let column = 0; column < qrMatrix.size; column++) {
+      if (qrMatrix.get(row, column)) fillRect(x + (column + quietModules) * cell, top + (row + quietModules) * cell, cell + 0.08, cell + 0.08, [0.08, 0.13, 0.10])
+    }
+  }
+  const drawBarcode = (value, x, top, height, maxWidth) => {
+    const symbols = '*' + String(value).replace(/[^A-Z0-9-]/g, '') + '*'
+    const patterns = [...symbols].map(character => CODE39_PATTERNS[character])
+    const units = patterns.reduce((total, pattern) => total + [...pattern].reduce((sum, width) => sum + (width === 'w' ? 2 : 1), 0) + 1, -1)
+    const narrow = maxWidth / Math.max(1, units)
+    let cursorX = x
+    patterns.forEach(pattern => {
+      [...pattern].forEach((width, index) => {
+        const barWidth = narrow * (width === 'w' ? 2 : 1)
+        if (index % 2 === 0) fillRect(cursorX, top, barWidth, height, [0.08, 0.13, 0.10])
+        cursorX += barWidth
+      })
+      cursorX += narrow
+    })
+  }
   const pieWedge = (cx, topCenter, radius, start, end, fill) => {
     const cy = PAGE_HEIGHT - topCenter
     const point = angle => [cx + Math.cos(angle) * radius, cy - Math.sin(angle) * radius]
@@ -170,7 +217,7 @@ export function createStatementPdf({ profile, orders = [], fromDate, toDate, gen
       cursor = 128
     } else cursor = 77
   }
-  const ensureSpace = height => { if (cursor + height > PAGE_HEIGHT - 44) startPage(false) }
+  const ensureSpace = height => { if (cursor + height > PAGE_HEIGHT - 84) startPage(false) }
   const sectionTitle = title => {
     ensureSpace(28)
     text(MARGIN, cursor, title.toUpperCase(), 9, 'F2', [0.25, 0.36, 0.28])
@@ -320,9 +367,19 @@ export function createStatementPdf({ profile, orders = [], fromDate, toDate, gen
   text(MARGIN + 12, cursor + 10, 'This statement is digitally generated and is valid without a handwritten signature.', 8, 'F2', [0.22, 0.34, 0.25])
 
   pages.forEach((page, index) => {
-    page.push(`0.84 0.87 0.84 RG 0.5 w ${MARGIN} 34 m ${PAGE_WIDTH - MARGIN} 34 l S`)
-    page.push(`0.45 0.50 0.46 rg BT /F1 7 Tf 1 0 0 1 ${MARGIN} 20 Tm (Gouri Agency - Account statement) Tj ET`)
-    page.push(`0.45 0.50 0.46 rg BT /F1 7 Tf 1 0 0 1 ${PAGE_WIDTH - MARGIN - 65} 20 Tm (Page ${index + 1} of ${pages.length}) Tj ET`)
+    const metadata = []
+    const priorCommands = commands
+    commands = metadata
+    line(MARGIN, 760, PAGE_WIDTH - MARGIN, 760, [0.82, 0.87, 0.82], 0.7)
+    text(MARGIN, 766, 'STATEMENT ID  ' + statementId, 6.5, 'F2', [0.22, 0.34, 0.25])
+    text(MARGIN, 778, 'GENERATED  ' + pdfDateTime(generatedAt) + ' IST', 6, 'F1', [0.36, 0.42, 0.37])
+    text(MARGIN, 790, (downloadContext?.delivery === 'email' ? 'EMAIL REQUESTED  ' : 'DOWNLOADED  ') + (downloadTime && !Number.isNaN(downloadTime.getTime()) ? pdfDateTime(downloadTime) + ' IST' : 'Not recorded'), 6, 'F1', [0.36, 0.42, 0.37])
+    text(MARGIN, 802, 'LOCATION  ' + downloadLocation + '  |  IP  ' + downloadIp, 5.5, 'F1', [0.36, 0.42, 0.37])
+    drawBarcode(statementId, MARGIN, 810, 14, 330)
+    drawQr(PAGE_WIDTH - MARGIN - 48, 776, 48)
+    metadata.forEach(command => page.push(command))
+    commands = priorCommands
+    page.push('0.45 0.50 0.46 rg BT /F1 6 Tf 1 0 0 1 ' + (PAGE_WIDTH - MARGIN - 120) + ' 20 Tm (Page ' + (index + 1) + ' of ' + pages.length + ') Tj ET')
   })
 
   const objects = new Map()
