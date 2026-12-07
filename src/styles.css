@@ -2223,6 +2223,14 @@ p{line-height:1.7}
 .order-tracking-result>header .eyebrow{font-size:9px}
 .order-tracking-result>header strong{font-size:17px;letter-spacing:.04em}
 .order-tracking-result .client-order-timeline{margin:0;background:#fff}
+.order-tracking-event-content{display:grid;gap:4px;min-width:0}
+.order-tracking-result .client-order-timeline li.timeline-in-progress .client-timeline-dot{border-color:#c28b21;background:#fff4d8}.order-tracking-result .client-order-timeline li.timeline-in-progress:not(:last-child):before{background:#e5d29b}
+.order-tracking-event-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.order-tracking-event-heading>b{min-width:0}
+.order-tracking-receipt-icon{display:inline-grid;place-items:center;flex:0 0 auto;width:27px;height:27px;padding:0;border:1px solid #d5e2d2;border-radius:50%;background:#f4f8f2;color:#315847;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .18s ease}
+.order-tracking-receipt-icon:hover{transform:translateY(-1px);border-color:#8fae8d;background:#eaf3e7}
+.order-tracking-receipt-icon:focus-visible{outline:3px solid #6d947433;outline-offset:2px}
+.order-tracking-receipt-error{margin:12px 0 0;padding:10px 12px;border:1px solid #f0c9c2;border-radius:8px;background:#fff4f1;color:#a64439;font-size:12px;line-height:1.5}
 @media(max-width:600px){.order-tracking-page{padding-top:32px}.order-tracking-card{padding:17px}.order-tracking-form>div{flex-direction:column}.order-tracking-form button{width:100%;min-height:46px}.order-tracking-result>header{align-items:flex-start}}
 
 @media(max-width:820px){

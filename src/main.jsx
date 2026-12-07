@@ -3286,11 +3286,12 @@ function ShopHours() {
   </>
 }
 
-function OrderTrackingPage() {
+function OrderTrackingPage({ token, role }) {
   const [orderId, setOrderId] = useState('')
   const [tracking, setTracking] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [receiptError, setReceiptError] = useState('')
 
   async function lookupOrder(event) {
     event.preventDefault()
@@ -3302,6 +3303,7 @@ function OrderTrackingPage() {
     }
     setLoading(true)
     setError('')
+    setReceiptError('')
     setTracking(null)
     try {
       const query = new URLSearchParams({ orderId: normalizedId })
@@ -3332,7 +3334,7 @@ function OrderTrackingPage() {
       {error && <p className="order-tracking-error" role="alert">{error}</p>}
       {tracking && <section className="order-tracking-result" aria-live="polite">
         <header><div><span className="eyebrow">ORDER</span><strong>{tracking.orderId}</strong></div><span className={`order-status-badge status-${String(tracking.status).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{tracking.status}</span></header>
-        <div className="client-order-timeline"><strong>Order progress</strong><ol>{tracking.events.map((event, index) => <li className={`timeline-${event.category}${index === tracking.events.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div><b>{event.title}</b><time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol></div>
+        <div className="client-order-timeline"><strong>Order progress</strong><ol>{tracking.events.map((event, index) => <li className={`timeline-${event.category}${index === tracking.events.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div className="order-tracking-event-content"><div className="order-tracking-event-heading"><b>{event.title}</b>{event.paymentId && <button type="button" className="order-tracking-receipt-icon" aria-label="Download payment receipt" title={token ? 'Download receipt' : 'Sign in to download receipt'} onClick={async () => { if (!token) { setReceiptError('Sign in to your client portal to download this payment receipt.'); return } setReceiptError(''); const base = role === 'admin' ? '/api/admin/orders/' : '/api/client/orders/'; const path = `${base}${encodeURIComponent(tracking.orderId)}/payments/${encodeURIComponent(event.paymentId)}/receipt`; try { await downloadProtectedPdf(path, token) } catch (cause) { setReceiptError(cause.message || 'Could not download the payment receipt.') } }}><ArrowDown size={13}/></button>}</div>{event.note && <small>{event.note}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol></div>{receiptError && <p className="order-tracking-receipt-error" role="status">{receiptError}</p>}
       </section>}
     </section>
   </main>
@@ -4374,7 +4376,7 @@ function App() {
       {page === 'home' && <HomeImageSlider/>}
       {page === 'holidays' && <main className="holiday-page"><PublicHolidayCalendar/></main>}
       {page === 'pay-online' && <PayOnlinePage/>}
-      {page === 'track-order' && <OrderTrackingPage/>}
+      {page === 'track-order' && <OrderTrackingPage token={user?.token} role={user?.role}/>}
       {page === 'home' && <main className="portal-home">
         <HomeNoticeBoard/>
         <section className="portal-welcome">

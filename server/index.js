@@ -3321,9 +3321,9 @@ const server = http.createServer(async (req, res) => {
     if (!order) return json(res, 404, { error: 'No order was found with that ID. Check the ID and try again.' })
 
     const events = []
-    const addPublicEvent = (id, title, at, category = 'order') => {
+    const addPublicEvent = (id, title, at, category = 'order', extra = {}) => {
       if (!at || !Number.isFinite(Date.parse(at))) return
-      events.push({ id, title, at, category })
+      events.push({ id, title, at, category, ...extra })
     }
     const history = Array.isArray(order.statusHistory) ? order.statusHistory : []
     const initialReview = history.find(entry => ['In progress', 'Pending approval'].includes(entry.status))
@@ -3331,6 +3331,7 @@ const server = http.createServer(async (req, res) => {
     const reviewAt = order.reviewQueuedAt || initialReview?.at || initialReview?.createdAt || createdAt
     addPublicEvent('order-created', 'Order created', createdAt, 'created')
     addPublicEvent('review-queued', 'Sent to admin', reviewAt, 'review')
+    addPublicEvent('order-in-progress', 'In progress', reviewAt, 'in-progress')
     for (const [index, entry] of history.entries()) {
       const at = entry.at || entry.createdAt
       if (entry === initialReview && Date.parse(at) === Date.parse(reviewAt)) continue
@@ -3338,6 +3339,16 @@ const server = http.createServer(async (req, res) => {
       if (!/^[A-Za-z0-9][A-Za-z0-9 &/-]{0,47}$/.test(title)) continue
       const category = ['Approved', 'Complete'].includes(title) ? 'approved' : title === 'Rejected' ? 'rejected' : title === 'Cancelled' ? 'cancelled' : 'order'
       addPublicEvent(`status-${index}`, title, at, category)
+    }
+    for (const [index, payment] of (order.payments || []).entries()) {
+      if (!['Paid', 'Verified'].includes(payment.status)) continue
+      const paymentId = String(payment.id || '').trim()
+      const paidAt = payment.paidAt || payment.reviewedAt || payment.submittedAt || payment.createdAt
+      const provider = String(payment.provider || payment.originalProvider || 'Payment').replace(/[^A-Za-z0-9 &-]/g, '').slice(0, 40)
+      addPublicEvent(`paid-${index}`, 'Paid', paidAt, 'paid', {
+        note: `Payment received${provider ? ` via ${provider}` : ''}.`,
+        ...(paymentId ? { paymentId } : {})
+      })
     }
     const safeStatus = String(order.status || 'In progress').trim().slice(0, 48)
     if (/^[A-Za-z0-9][A-Za-z0-9 &/-]{0,47}$/.test(safeStatus) && !events.some(event => event.title.toLowerCase() === safeStatus.toLowerCase()) && !['In progress', 'Pending approval'].includes(safeStatus)) {
