@@ -1368,15 +1368,24 @@ function BillAmountTrendChart({ orders, audience = 'admin' }) {
   const total = rows.reduce((sum, row) => sum + row.billed, 0)
   const points = rows.map((row, index) => ({ ...row, x: 24 + index * 110.4, y: 16 + (1 - row.billed / maxValue) * 104 }))
   const path = points.map((point, index) => (index ? 'L ' : 'M ') + point.x + ' ' + point.y).join(' ')
+  const areaPath = points.length ? `M ${points[0].x} 132 ${points.map(point => `L ${point.x} ${point.y}`).join(' ')} L ${points[points.length - 1].x} 132 Z` : ''
+  const lineGradientId = `bill-amount-line-${audience}`
+  const areaGradientId = `bill-amount-area-${audience}`
   const title = audience === 'client' ? 'Your bill amount trend' : 'Bill amount trend'
   const description = 'Monthly bill amount trend for the last six months: ' + points.map(point => point.label + ' ' + formatMoney(point.billed) + ' across ' + point.orders + ' orders').join('; ')
   return <article className="admin-overview-chart bill-amount-trend-chart">
     <div className="admin-overview-chart-heading"><div><span className="eyebrow">LAST 6 MONTHS</span><h3>{title}</h3></div><strong>{formatMoney(total)} billed</strong></div>
     <div className="bill-amount-trend-legend"><span><i aria-hidden="true"/>Bill amount</span><small>Each month uses the latest admin bill entry date. Older records use the order date.</small></div>
     <svg className="bill-amount-trend-svg" viewBox="0 0 600 142" role="img" aria-label={description} preserveAspectRatio="none">
+      <defs>
+        <linearGradient id={lineGradientId} x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#477c62"/><stop offset=".62" stopColor="#398578"/><stop offset="1" stopColor="#b88950"/></linearGradient>
+        <linearGradient id={areaGradientId} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#65a486" stopOpacity=".2"/><stop offset="1" stopColor="#65a486" stopOpacity="0"/></linearGradient>
+      </defs>
       {[16, 68, 120].map(y => <line key={y} x1="24" x2="576" y1={y} y2={y} className="bill-amount-trend-gridline"/>)}
-      <path d={path} className="bill-amount-trend-line"/>
-      {points.map(point => <g key={point.key}><title>{point.label + ': ' + formatMoney(point.billed) + ' across ' + point.orders + ' orders'}</title><circle cx={point.x} cy={point.y} r="4" className="bill-amount-trend-point"/></g>)}
+      <path d={areaPath} className="bill-amount-trend-area" fill={`url(#${areaGradientId})`}/>
+      <path d={path} className="bill-amount-trend-glow" pathLength="1"/>
+      <path d={path} className="bill-amount-trend-line" stroke={`url(#${lineGradientId})`} pathLength="1"/>
+      {points.map((point, index) => <g key={point.key}><title>{point.label + ': ' + formatMoney(point.billed) + ' across ' + point.orders + ' orders'}</title><circle cx={point.x} cy={point.y} r={index === points.length - 1 ? 4.5 : 4} className={`bill-amount-trend-point${index === points.length - 1 ? ' is-latest' : ''}`} style={{ '--point-index': index }}/></g>)}
     </svg>
     <div className="bill-amount-trend-months" aria-hidden="true">{points.map(point => <span key={point.key}><strong>{point.label}</strong><small>{point.orders} order{point.orders === 1 ? '' : 's'}</small></span>)}</div>
   </article>
@@ -1395,8 +1404,8 @@ function MonthlyFinanceChart({ orders, audience = 'admin' }) {
     <div className="admin-overview-chart-heading"><div><span className="eyebrow">LAST 6 MONTHS</span><h3>{chartTitle}</h3></div><strong>{formatMoney(collectedTotal)} {paidLabel.toLowerCase()}</strong></div>
     <div className="monthly-finance-legend"><span><i className="billed"/>Billed {formatMoney(billedTotal)}</span><span><i className="collected"/>{paidLabel} {formatMoney(collectedTotal)}</span><small>{totalsNote}</small></div>
     <div className="monthly-finance-bars" role="img" aria-label={`Six month billing and ${paidLabel.toLowerCase()} totals: ${rows.map(row => `${row.label}, billed ${formatMoney(row.billed)}, ${paidLabel.toLowerCase()} ${formatMoney(row.collected)}`).join('; ')}`}>
-      {rows.map(row => <div className="monthly-finance-column" key={row.key} title={`${row.label}: billed ${formatMoney(row.billed)}, ${paidLabel.toLowerCase()} ${formatMoney(row.collected)}, ${row.orders} orders`}>
-        <div className="monthly-finance-track"><i className="billed" style={{ height: `${row.billed ? Math.max(3, row.billed / maxValue * 100) : 0}%` }}/><i className="collected" style={{ height: `${row.collected ? Math.max(3, row.collected / maxValue * 100) : 0}%` }}/></div>
+      {rows.map((row, rowIndex) => <div className="monthly-finance-column" key={row.key} title={`${row.label}: billed ${formatMoney(row.billed)}, ${paidLabel.toLowerCase()} ${formatMoney(row.collected)}, ${row.orders} orders`}>
+        <div className="monthly-finance-track"><i className="billed" style={{ height: `${row.billed ? Math.max(3, row.billed / maxValue * 100) : 0}%`, '--finance-index': rowIndex }}/><i className="collected" style={{ height: `${row.collected ? Math.max(3, row.collected / maxValue * 100) : 0}%`, '--finance-index': rowIndex }}/></div>
         <strong>{row.label}</strong><span>{row.orders} order{row.orders === 1 ? '' : 's'}</span>
       </div>)}
     </div>

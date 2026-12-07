@@ -38,6 +38,8 @@
 .rova-speech-button{display:grid;place-items:center;width:25px;height:23px;margin:-2px -3px -2px 6px;border:0;border-radius:5px;background:transparent;color:#607a68;cursor:pointer}
 .rova-speech-button:hover,.rova-speech-button.is-speaking{background:#edf4ed;color:#244b37}
 .rova-file-chip{display:block;margin-top:7px;color:#8ca192;font-size:9px}
+.rova-statement-download{display:inline-flex;align-items:center;min-height:32px;margin-top:9px;padding:0 11px;border:1px solid #b9d0c0;border-radius:7px;background:linear-gradient(135deg,#f1f7f2,#e7f1eb);color:#285d45;font-size:10px;font-weight:700;text-decoration:none;transition:transform .18s ease,box-shadow .18s ease}
+.rova-statement-download:hover{transform:translateY(-1px);box-shadow:0 5px 14px #315c4518}
 .rova-action-card{margin-top:10px;padding:11px;border:1px solid #dce7dc;border-radius:9px;background:linear-gradient(145deg,#f7faf6,#f7f8fb);color:#293d32}
 .rova-action-card>strong{display:block;font-size:11px}
 .rova-action-card>p{margin:5px 0;color:#627367;font-size:10px;line-height:1.55;overflow-wrap:anywhere}

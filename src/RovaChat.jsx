@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Mic, Paperclip, Pencil, RotateCcw, Send, Sparkles, Square, Trash2, Volume2, VolumeX, X } from './icons.jsx'
 import { readMedicineOrderSheet, readPronunciationGlossary } from './orderSheet.js'
+import { createStatementPdf } from './statementPdf.js'
 import './rova.css'
 
 const API = '/api'
@@ -353,6 +354,12 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const recognitionRef = useRef(null)
   const recognitionBaseDraftRef = useRef('')
   const activeRequestRef = useRef(null)
+  const statementDownloadUrlsRef = useRef(new Set())
+
+  useEffect(() => () => {
+    for (const url of statementDownloadUrlsRef.current) URL.revokeObjectURL(url)
+    statementDownloadUrlsRef.current.clear()
+  }, [])
 
   useEffect(() => {
     const request = activeRequestRef.current
@@ -751,6 +758,9 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
       if (hasProfileChanges || hasAddressChange) {
         setMessages(previous => [...previous, { ...assistantMessage, action: null }])
         await handleAction(assistantMessage, action, data.successReply)
+      } else if (action.type === 'download_statement') {
+        setMessages(previous => [...previous, { ...assistantMessage, action: null }])
+        await handleAction(assistantMessage, action, data.successReply)
       } else if (hasOrderDraft) {
         setMessages(previous => [...previous, { ...assistantMessage, action: null }])
         onPlaceOrderDraft(action.items, assistantMessage.text)
@@ -828,6 +838,8 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
     }
     stopListening()
     stopSpeaking()
+    for (const url of statementDownloadUrlsRef.current) URL.revokeObjectURL(url)
+    statementDownloadUrlsRef.current.clear()
     const initialMessage = { id: 'welcome', role: 'assistant', text: welcomeText(name, language) }
     setMessages([initialMessage])
     setDraft('')
@@ -852,7 +864,28 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
     setActionBusy(actionKey)
     setError('')
     try {
-      if (action.type === 'place_order') {
+      if (action.type === 'download_statement') {
+        const fromDate = String(action.fromDate || '').trim()
+        const toDate = String(action.toDate || '').trim()
+        const isDateKey = value => { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const date = new Date(`${value}T00:00:00.000Z`); return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value }
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+        if (!isDateKey(fromDate) || !isDateKey(toDate) || fromDate > toDate || toDate > today) throw new Error('Please ask ROVA for a clear statement period using dates in India Standard Time.')
+        if (!user?.profile?.id) throw new Error('Sign in to your client profile before downloading a statement.')
+        const blob = createStatementPdf({ profile: user.profile, orders, fromDate, toDate })
+        const safeShopName = String(user.profile.shopName || 'Client').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'Client'
+        const fileName = `${safeShopName}-statement-${fromDate}-to-${toDate}.pdf`
+        const objectUrl = URL.createObjectURL(blob)
+        statementDownloadUrlsRef.current.add(objectUrl)
+        const link = document.createElement('a')
+        link.href = objectUrl
+        link.download = fileName
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        const confirmation = successReply || `Your account statement for ${fromDate} to ${toDate} is ready. The PDF download has started.`
+        setMessages(previous => previous.map(item => item.id === message.id ? { ...item, text: confirmation, statementDownload: { url: objectUrl, fileName } } : item))
+        if (autoSpeak) speakText(confirmation, message.id, false)
+      } else if (action.type === 'place_order') {
         const items = Array.isArray(action.items) ? action.items.filter(item => String(item?.name || '').trim() && String(item?.quantity || '').trim()).slice(0, 100).map(item => ({ name: String(item.name).trim(), quantity: String(item.quantity).trim() })) : []
         if (!items.length) throw new Error('I need a medicine name and quantity first. Add both in a message, then ask me to prepare the order.')
         onPlaceOrderDraft(items)
@@ -962,7 +995,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         {messages.map(message => <article className={'rova-message ' + message.role} key={message.id}>
           {message.role === 'assistant' && <RovaMark small/>}
           <div className={'rova-message-stack ' + (message.role === 'user' ? 'is-user' : '')}>
-            <div className="rova-message-content"><p>{message.text}</p>{(message.fileNames || (message.fileName ? [message.fileName] : [])).map((fileName, index) => <small className="rova-file-chip" key={`${fileName}-${index}`}><Paperclip size={11}/> {fileName}</small>)}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
+            <div className="rova-message-content"><p>{message.text}</p>{(message.fileNames || (message.fileName ? [message.fileName] : [])).map((fileName, index) => <small className="rova-file-chip" key={`${fileName}-${index}`}><Paperclip size={11}/> {fileName}</small>)}{message.statementDownload && <a className="rova-statement-download" href={message.statementDownload.url} download={message.statementDownload.fileName}>Download statement PDF</a>}{renderAction(message)}<div className="rova-message-meta"><time>{message.role === 'assistant' ? 'ROVA' : 'YOU'}</time>{message.role === 'assistant' && speechSupported && <button type="button" className={'rova-speech-button' + (speakingMessageId === message.id ? ' is-speaking' : '')} onClick={() => speakingMessageId === message.id ? stopSpeaking() : speakText(message.text, message.id)} aria-label={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud} title={speakingMessageId === message.id ? getRovaCopy(language).stopSpeaking : getRovaCopy(language).readAloud}>{speakingMessageId === message.id ? <Square size={13}/> : <Volume2 size={15}/>}</button>}</div></div>
             {message.role === 'user' && message.id !== 'welcome' && !busy && !actionBusy && <div className="rova-message-actions"><button type="button" onClick={() => editMessage(message)} aria-label="Edit message" title="Edit message"><Pencil size={12}/> Edit</button><button type="button" onClick={event => sendMessage(event, message.text, { messageId: message.id, attachments: message.attachments || [] })} aria-label="Retry message" title="Retry message"><RotateCcw size={12}/> Retry</button></div>}
           </div>
         </article>)}
