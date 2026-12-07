@@ -42,7 +42,7 @@ function pdfSafe(value) {
     .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/₹/g, 'INR ').replace(/[–—]/g, '-').replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"').replace(/·/g, '-').replace(/•/g, '-')
-    .replace(/[^\x20-\x7E]/g, '?')
+    .replace(/[^\x20-\x7E]/g, '-')
 }
 
 function escapePdf(value) {

@@ -1456,11 +1456,84 @@ function AdminOverviewCharts({ orders }) {
   </section>
 }
 
-function StatementDownload({ profile, orders, token, admin = false }) {
+function getStatementMedicineNames(order) {
+  return (order.items || []).map(item => {
+    const name = String(item.medicineName || item.name || item.productName || '').trim()
+    if (!name) return ''
+    const quantity = String(item.quantity ?? item.qty ?? '').trim()
+    const unit = String(item.unit || item.quantityType || '').trim()
+    return [name, quantity ? `${quantity}${unit ? ` ${unit}` : ''}` : ''].filter(Boolean).join(' - ')
+  }).filter(Boolean).join('; ')
+}
+
+function buildClientStatementEntries(orders = []) {
+  const entries = []
+  const addEntry = entry => {
+    const date = entry.date || ''
+    if (!Number.isFinite(Date.parse(date))) return
+    entries.push({ debit: 0, credit: 0, medicineItems: '', ...entry })
+  }
+  for (const order of orders) {
+    const due = Math.max(0, Number(order.amountDue || 0))
+    const medicineItems = getStatementMedicineNames(order)
+    if (due > 0 && order.status !== 'Rejected') {
+      addEntry({ key: 'bill:' + order.id, date: order.amountDueUpdatedAt || order.date || order.createdAt, orderId: order.id, description: 'Order bill', detail: '', medicineItems, debit: due, credit: 0, status: order.status || 'Order placed', reference: '' })
+      if (order.status === 'Cancelled' && order.cancelledAt) {
+        addEntry({ key: 'void:' + order.id, date: order.cancelledAt, orderId: order.id, description: 'Cancelled order bill reversed', detail: 'Order cancellation', medicineItems, debit: 0, credit: due, status: 'Cancelled', reference: '' })
+      }
+    }
+    for (const payment of order.payments || []) {
+      if (['Paid', 'Verified'].includes(payment.status)) {
+        const amount = Math.max(0, Number(payment.amountApplied ?? payment.amount ?? 0))
+        if (amount > 0) {
+          const provider = payment.provider === 'Account credit' ? 'Account credit' : (payment.provider || 'Payment')
+          const reference = payment.reference || payment.razorpayPaymentId || payment.cashfreePaymentId || payment.payuPaymentId || payment.payuTxnId || payment.easebuzzPaymentId || payment.easebuzzTxnId || ''
+          addEntry({ key: 'payment:' + order.id + ':' + payment.id, date: payment.paidAt || payment.reviewedAt || payment.submittedAt || payment.createdAt, orderId: order.id, description: provider + ' payment', detail: reference, medicineItems, debit: 0, credit: amount, status: payment.status, reference })
+        }
+      }
+      const refunds = payment.refunds?.length ? payment.refunds : payment.refundStatus ? [{ id: payment.refundId || 'refund', amount: payment.amountRefunded || payment.amount, status: payment.refundStatus, reason: payment.refundFailureReason || '', updatedAt: payment.refundUpdatedAt }] : []
+      for (const [index, refund] of refunds.entries()) {
+        if (refund.allocationOrderId && refund.allocationOrderId !== order.id) continue
+        const refundStatus = String(refund.status || payment.refundStatus || 'pending').toLowerCase()
+        const refundDate = refund.processedAt || refund.updatedAt || refund.createdAt || payment.refundUpdatedAt || payment.paidAt || payment.submittedAt
+        const refundAmount = Math.max(0, Number(refund.billCreditAmount ?? refund.amount ?? 0))
+        const statusLabel = ({ processed: 'Refunded', pending: 'Refund processing', initiating: 'Starting refund', failed: 'Refund failed', manual_review: 'Agency review' })[refundStatus] || refundStatus.replaceAll('_', ' ')
+        const reference = refund.id || refund.receipt || ''
+        addEntry({ key: 'refund:' + order.id + ':' + payment.id + ':' + (refund.id || index), date: refundDate, orderId: order.id, description: 'Refund from ' + (payment.originalProvider || payment.provider || 'payment provider'), detail: reference || refund.reason || '', medicineItems, debit: refundStatus === 'processed' ? refundAmount : 0, credit: 0, status: statusLabel, reference })
+      }
+    }
+  }
+  entries.sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || String(a.orderId).localeCompare(String(b.orderId)) || a.key.localeCompare(b.key))
+  let runningBalance = 0
+  for (const entry of entries) {
+    runningBalance = Math.round((runningBalance + Number(entry.debit || 0) - Number(entry.credit || 0) + Number.EPSILON) * 100) / 100
+    entry.balance = runningBalance
+  }
+  return entries
+}
+
+function statementCsvCell(value) {
+  let text = String(value ?? '').replace(/\r?\n/g, ' ').trim()
+  if (/^[\s]*[=+@]/.test(text) || /^[\s]*-[^\d.]/.test(text)) text = `'${text}`
+  return `"${text.replaceAll('"', '""')}"`
+}
+
+function statementCsvNumber(value) {
+  const number = Number(value || 0)
+  return Number.isFinite(number) ? number.toFixed(2) : '0.00'
+}
+
+function StatementDownload({ profile, orders, token, admin = false, rangeState = null }) {
   const initialRange = getStatementPeriodRange('7d')
-  const [period, setPeriod] = useState('7d')
-  const [fromDate, setFromDate] = useState(initialRange.start)
-  const [toDate, setToDate] = useState(initialRange.end)
+  const [localPeriod, setLocalPeriod] = useState('7d')
+  const [localFromDate, setLocalFromDate] = useState(initialRange.start)
+  const [localToDate, setLocalToDate] = useState(initialRange.end)
+  const period = rangeState?.period ?? localPeriod
+  const fromDate = rangeState?.fromDate ?? localFromDate
+  const toDate = rangeState?.toDate ?? localToDate
+  const setPeriod = rangeState?.setPeriod || setLocalPeriod
+  const setFromDate = rangeState?.setFromDate || setLocalFromDate
+  const setToDate = rangeState?.setToDate || setLocalToDate
   const [message, setMessage] = useState('')
   const [messageIsError, setMessageIsError] = useState(false)
   const [sendingEmail, setSendingEmail] = useState(false)
@@ -1480,6 +1553,44 @@ function StatementDownload({ profile, orders, token, admin = false }) {
       notifyActionSuccess('Account statement downloaded.')
     } catch (error) {
       setMessage(error.message || 'Could not create this account statement.')
+      setMessageIsError(true)
+    }
+  }
+  const downloadCsv = () => {
+    setMessage(''); setMessageIsError(false)
+    if (invalidRange) { setMessage('Choose a valid start and end date.'); setMessageIsError(true); return }
+    try {
+      const allEntries = buildClientStatementEntries(orders)
+      const periodEntries = allEntries.filter(entry => { const key = indiaDateKey(entry.date); return key && key >= range.start && key <= range.end })
+      const openingBalance = [...allEntries].reverse().find(entry => indiaDateKey(entry.date) < range.start)?.balance || 0
+      const closingBalance = [...allEntries].reverse().find(entry => indiaDateKey(entry.date) <= range.end)?.balance || openingBalance
+      const rows = [
+        [statementCsvCell('GOURI AGENCY | CLIENT ACCOUNT STATEMENT')],
+        [statementCsvCell('Shop name'), statementCsvCell(profile.shopName || 'Client account')],
+        [statementCsvCell('GSTIN'), statementCsvCell(profile.gstNumber || 'Not provided')],
+        [statementCsvCell('Statement period'), statementCsvCell(`${range.start} to ${range.end}`)],
+        [statementCsvCell('Generated at'), statementCsvCell(`${formatTimestamp(new Date())} IST`)],
+        [statementCsvCell('Opening balance'), statementCsvNumber(openingBalance)],
+        [],
+        ['Date & time (IST)', 'Particulars', 'Medicine / items', 'Order ID', 'Debit (INR)', 'Credit (INR)', 'Running balance (INR)', 'Status', 'Reference'].map(statementCsvCell),
+        ...periodEntries.map(entry => [
+          formatTimestamp(entry.date) + ' IST', entry.description, entry.medicineItems || 'No medicine items recorded', entry.orderId,
+          statementCsvNumber(entry.debit), statementCsvNumber(entry.credit), statementCsvNumber(entry.balance), entry.status, entry.reference || entry.detail || ''
+        ].map(statementCsvCell)),
+        [],
+        [statementCsvCell('Closing balance'), statementCsvNumber(closingBalance)],
+        [statementCsvCell('Note'), statementCsvCell('System-generated account statement. All dates and times are in India Standard Time.')]
+      ]
+      const csv = `\uFEFF${rows.map(row => row.join(',')).join('\r\n')}`
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${safeArchiveName(profile.shopName || 'Client')}-statement-${range.start}-to-${range.end}.csv`
+      document.body.appendChild(link); link.click(); link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      notifyActionSuccess('Account statement CSV downloaded.')
+    } catch (error) {
+      setMessage(error.message || 'Could not create the CSV account statement.')
       setMessageIsError(true)
     }
   }
@@ -1515,7 +1626,7 @@ function StatementDownload({ profile, orders, token, admin = false }) {
     }
   }
   return <section className="statement-download">
-    <div className="statement-download-heading"><div><span className="eyebrow">ACCOUNT STATEMENT</span><strong>{admin ? 'Download or email client statement' : 'Download or email your statement'}</strong></div><ArrowDown size={18}/></div>
+    <div className="statement-download-heading"><div><span className="eyebrow">ACCOUNT STATEMENT</span><strong>{admin ? 'Download or email client statement' : 'Download or email your statement'}</strong><small>Choose a period to view or export the matching ledger.</small></div><ArrowDown size={18}/></div>
     <div className="statement-controls">
       <label className="statement-period-field">Statement period<select value={period} onChange={event => { setPeriod(event.target.value); setMessage(''); setMessageIsError(false) }}>
         <option value="7d">Last 7 days</option>
@@ -1528,68 +1639,41 @@ function StatementDownload({ profile, orders, token, admin = false }) {
       </select></label>
       {period === 'custom' && <div className="statement-custom-range"><label>From<input type="date" value={fromDate} max={toDate || undefined} onChange={event => { setFromDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label><label>To<input type="date" value={toDate} min={fromDate || undefined} onChange={event => { setToDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label></div>}
       <button className="button dark statement-download-button" type="button" disabled={invalidRange} onClick={download}>Download PDF <ArrowDown size={15}/></button>
+      <button className="button outline statement-csv-button" type="button" disabled={invalidRange} onClick={downloadCsv}>Download CSV <ArrowDown size={15}/></button>
       <button className="button outline statement-email-button" type="button" disabled={invalidRange || sendingEmail} onClick={emailStatement}>{sendingEmail ? <LoadingAction loading label="Sending email…"/> : <>Email PDF <Mail size={14}/></>}</button>
     </div>
     {message && <small className={`statement-download-message ${messageIsError ? 'error' : 'success'}`} role={messageIsError ? 'alert' : 'status'}>{message}</small>}
   </section>
 }
 
-function ClientBankStatement({ orders = [] }) {
-  const entries = []
-  const addEntry = entry => {
-    const date = entry.date || ''
-    if (!Number.isFinite(Date.parse(date))) return
-    entries.push({ debit: 0, credit: 0, ...entry })
-  }
-  for (const order of orders) {
-    const due = Math.max(0, Number(order.amountDue || 0))
-    if (due > 0 && order.status !== 'Rejected') {
-      addEntry({ key: 'bill:' + order.id, date: order.date || order.createdAt, orderId: order.id, description: 'Order bill', detail: order.status || 'Order placed', debit: due, credit: 0, status: order.status || 'Recorded' })
-      if (order.status === 'Cancelled' && order.cancelledAt) {
-        addEntry({ key: 'void:' + order.id, date: order.cancelledAt, orderId: order.id, description: 'Cancelled order ? bill reversed', detail: 'Order cancellation', debit: 0, credit: due, status: 'Cancelled' })
-      }
-    }
-    for (const payment of order.payments || []) {
-      if (['Paid', 'Verified'].includes(payment.status)) {
-        const amount = Math.max(0, Number(payment.amountApplied ?? payment.amount ?? 0))
-        if (amount > 0) {
-          const provider = payment.provider === 'Account credit' ? 'Account credit' : (payment.provider || 'Payment')
-          const reference = payment.reference || payment.razorpayPaymentId || payment.cashfreePaymentId || payment.payuPaymentId || payment.payuTxnId || payment.easebuzzPaymentId || payment.easebuzzTxnId || ''
-          addEntry({ key: 'payment:' + order.id + ':' + payment.id, date: payment.paidAt || payment.reviewedAt || payment.submittedAt || payment.createdAt, orderId: order.id, description: provider + ' payment', detail: reference, debit: 0, credit: amount, status: payment.status })
-        }
-      }
-      const refunds = payment.refunds?.length ? payment.refunds : payment.refundStatus ? [{ id: payment.refundId || 'refund', amount: payment.amountRefunded || payment.amount, status: payment.refundStatus, reason: payment.refundFailureReason || '', updatedAt: payment.refundUpdatedAt }] : []
-      for (const [index, refund] of refunds.entries()) {
-        if (refund.allocationOrderId && refund.allocationOrderId !== order.id) continue
-        const refundStatus = String(refund.status || payment.refundStatus || 'pending').toLowerCase()
-        const refundDate = refund.processedAt || refund.updatedAt || refund.createdAt || payment.refundUpdatedAt || payment.paidAt || payment.submittedAt
-        const refundAmount = Math.max(0, Number(refund.billCreditAmount ?? refund.amount ?? 0))
-        const statusLabel = ({ processed: 'Refunded', pending: 'Refund processing', initiating: 'Starting refund', failed: 'Refund failed', manual_review: 'Agency review' })[refundStatus] || refundStatus.replaceAll('_', ' ')
-        addEntry({ key: 'refund:' + order.id + ':' + payment.id + ':' + (refund.id || index), date: refundDate, orderId: order.id, description: 'Refund ? ' + (payment.originalProvider || payment.provider || 'Payment'), detail: refund.id || refund.receipt || refund.reason || '', debit: refundStatus === 'processed' ? refundAmount : 0, credit: 0, status: statusLabel })
-      }
-    }
-  }
-  entries.sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || String(a.orderId).localeCompare(String(b.orderId)) || a.key.localeCompare(b.key))
-  let runningBalance = 0
-  for (const entry of entries) {
-    runningBalance = Math.round((runningBalance + Number(entry.debit || 0) - Number(entry.credit || 0) + Number.EPSILON) * 100) / 100
-    entry.balance = runningBalance
-  }
-  const liveOrders = orders.filter(order => !['Cancelled', 'Rejected'].includes(order.status))
-  const billed = liveOrders.reduce((sum, order) => sum + Math.max(0, Number(order.amountDue || 0)), 0)
-  const paid = liveOrders.reduce((sum, order) => sum + Math.max(0, Number(order.amountPaid || 0)), 0)
-  const outstanding = Math.max(0, billed - paid)
-  const accountCredit = Math.max(0, paid - billed)
+function ClientBankStatement({ orders = [], fromDate, toDate }) {
+  const entries = buildClientStatementEntries(orders)
+  const periodEntries = entries.filter(entry => { const key = indiaDateKey(entry.date); return key && key >= fromDate && key <= toDate })
+  const openingBalance = [...entries].reverse().find(entry => indiaDateKey(entry.date) < fromDate)?.balance || 0
+  const closingBalance = [...entries].reverse().find(entry => indiaDateKey(entry.date) <= toDate)?.balance || openingBalance
+  const periodDebits = periodEntries.reduce((sum, entry) => sum + Number(entry.debit || 0), 0)
+  const periodCredits = periodEntries.reduce((sum, entry) => sum + Number(entry.credit || 0), 0)
   return <section className="client-bank-statement" aria-label="Client account statement">
-    <div className="bank-statement-heading"><div><span className="eyebrow">ACCOUNT LEDGER ? IST</span><h3>Statement activity</h3><p>Orders, confirmed payments, cancellations, and refund updates in date order.</p></div><span className="bank-statement-count">{entries.length} entries</span></div>
+    <div className="bank-statement-heading"><div><span className="eyebrow">ACCOUNT LEDGER · IST</span><h3>Statement activity</h3><p>{fromDate} to {toDate} · orders, medicine items, payments, and refunds.</p></div><span className="bank-statement-count">{periodEntries.length} entries</span></div>
     <div className="bank-statement-summary">
-      <article><span>Total billed</span><strong>{formatMoney(billed)}</strong></article>
-      <article><span>Payments applied</span><strong>{formatMoney(paid)}</strong></article>
-      <article className="balance"><span>{accountCredit > 0 ? 'Account credit' : 'Current balance'}</span><strong>{formatMoney(accountCredit || outstanding)}</strong></article>
+      <article><span>Opening balance</span><strong>{formatMoney(openingBalance)}</strong></article>
+      <article><span>Debits in period</span><strong>{formatMoney(periodDebits)}</strong></article>
+      <article><span>Credits in period</span><strong>{formatMoney(periodCredits)}</strong></article>
+      <article className="balance"><span>Closing balance</span><strong>{formatMoney(closingBalance)}</strong></article>
     </div>
-    {entries.length ? <div className="bank-statement-table-wrap" role="region" aria-label="Scrollable account activity table" tabIndex={0}><table className="bank-statement-table"><thead><tr><th scope="col">Date &amp; time</th><th scope="col">Particulars</th><th scope="col">Order ID</th><th scope="col">Debit</th><th scope="col">Credit</th><th scope="col">Balance</th></tr></thead><tbody>{[...entries].reverse().map(entry => <tr key={entry.key}><td data-label="Date & time"><time dateTime={entry.date}>{formatTimestamp(entry.date)} IST</time></td><td data-label="Particulars"><strong>{entry.description}</strong>{entry.detail && <small>{entry.detail}</small>}<span className="bank-statement-status">{entry.status}</span></td><td data-label="Order ID" className="bank-statement-order-id">{entry.orderId}</td><td data-label="Debit" className={entry.debit ? 'debit' : ''}>{entry.debit ? formatMoney(entry.debit) : '?'}</td><td data-label="Credit" className={entry.credit ? 'credit' : ''}>{entry.credit ? formatMoney(entry.credit) : '?'}</td><td data-label="Balance" className="running-balance">{formatMoney(entry.balance)}</td></tr>)}</tbody></table></div> : <div className="bank-statement-empty"><Package size={19}/><strong>No account activity yet</strong><span>Order and payment entries will appear here once recorded.</span></div>}
-    <p className="bank-statement-footnote">Only successful payments affect the balance. Failed payment attempts are listed separately. All dates and times are shown in India Standard Time.</p>
+    {periodEntries.length ? <div className="bank-statement-table-wrap" role="region" aria-label="Scrollable account activity table" tabIndex={0}><table className="bank-statement-table"><thead><tr><th scope="col">Date &amp; time</th><th scope="col">Particulars</th><th scope="col">Medicine / items</th><th scope="col">Order ID</th><th scope="col">Debit</th><th scope="col">Credit</th><th scope="col">Balance</th></tr></thead><tbody>{[...periodEntries].reverse().map(entry => <tr key={entry.key}><td data-label="Date & time"><time dateTime={entry.date}>{formatTimestamp(entry.date)} IST</time></td><td data-label="Particulars"><strong>{entry.description}</strong>{entry.detail && <small>{entry.detail}</small>}<span className="bank-statement-status">{entry.status}</span></td><td data-label="Medicine / items" className="bank-statement-medicine">{entry.medicineItems || '—'}</td><td data-label="Order ID" className="bank-statement-order-id">{entry.orderId}</td><td data-label="Debit" className={entry.debit ? 'debit' : ''}>{entry.debit ? formatMoney(entry.debit) : '—'}</td><td data-label="Credit" className={entry.credit ? 'credit' : ''}>{entry.credit ? formatMoney(entry.credit) : '—'}</td><td data-label="Balance" className="running-balance">{formatMoney(entry.balance)}</td></tr>)}</tbody></table></div> : <div className="bank-statement-empty"><Package size={19}/><strong>No account activity in this period</strong><span>Choose another date range to view recorded entries.</span></div>}
+    <p className="bank-statement-footnote">Only confirmed payments affect credits. Failed attempts are excluded. Running balances include account activity before the selected period. Dates and times use India Standard Time.</p>
   </section>
+}
+
+function ClientStatements({ profile, orders, token }) {
+  const initialRange = getStatementPeriodRange('7d')
+  const [period, setPeriod] = useState('7d')
+  const [fromDate, setFromDate] = useState(initialRange.start)
+  const [toDate, setToDate] = useState(initialRange.end)
+  const rangeState = { period, setPeriod, fromDate, setFromDate, toDate, setToDate }
+  const range = period === 'custom' ? { start: fromDate, end: toDate } : getStatementPeriodRange(period)
+  return <><StatementDownload profile={profile} orders={orders} token={token} rangeState={rangeState}/><ClientBankStatement orders={orders} fromDate={range.start} toDate={range.end}/></>
 }
 
 function AdminPaymentControls({ order, token, onUpdated }) {
@@ -4756,7 +4840,7 @@ function App() {
         </section>}
         {clientTab === 'failed-transactions' && <ClientTransactionsTab orders={clientOrders} kind="failed"/>}
         {clientTab === 'refunds' && <ClientTransactionsTab orders={clientOrders} kind="refunds"/>}
-        {clientTab === 'statements' && <section className="dash-panel client-statement-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT RECORDS</span><h2>Statements</h2><p>Review your account activity like a bank statement, or download and email a PDF copy.</p></div><Package size={22}/></div>{user?.profile && <><ClientBankStatement orders={clientOrders}/><StatementDownload profile={user.profile} orders={clientOrders} token={user.token}/></>}</section>}
+        {clientTab === 'statements' && <section className="dash-panel client-statement-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT RECORDS</span><h2>Statements</h2><p>Review your account activity like a bank statement, or download and email a PDF copy.</p></div><Package size={22}/></div>{user?.profile && <ClientStatements profile={user.profile} orders={clientOrders} token={user.token}/>}</section>}
         {clientTab === 'documents' && user?.profile && <ClientDocumentsTab profile={user.profile} token={user.token} onViewDocument={setPreviewDocument}/>}
         {clientTab === 'messages' && <CommunicationsPanel token={user.token} role="client" profile={user?.profile}/>}
         {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline" onClick={() => setClientTab('documents')}>Open documents &amp; updates <ArrowUpRight size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
