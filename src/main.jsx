@@ -5,6 +5,8 @@ import { createStatementPdf, getStatementPeriodRange } from './statementPdf.js'
 import { getStatementDownloadContext } from './statementDownloadContext.js'
 import { getStatementLedgerSummary } from './statementLedger.js'
 import { addStatementPieChart } from './statementWorkbook.js'
+import StatementPasswordDialog from './StatementPasswordDialog.jsx'
+import { protectStatementExcel, protectStatementPdf, statementPasswordFor } from './statementProtection.js'
 import { createHolidayCalendarPdf } from './holidayPdf.js'
 import { createNoticePdf } from './noticePdf.js'
 import { indiaHolidayStates } from './indiaHolidayStates.js'
@@ -1562,31 +1564,31 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
   const [messageIsError, setMessageIsError] = useState(false)
   const [sendingEmail, setSendingEmail] = useState(false)
   const [preparingPdf, setPreparingPdf] = useState(false)
+  const [preparingExcel, setPreparingExcel] = useState(false)
+  const [passwordAction, setPasswordAction] = useState('')
   const range = period === 'custom' ? { start: fromDate, end: toDate } : getStatementPeriodRange(period)
   const invalidRange = !range.start || !range.end || range.start > range.end
-  const download = async () => {
-    setMessage(''); setMessageIsError(false)
-    if (invalidRange) { setMessage('Choose a valid start and end date.'); setMessageIsError(true); return }
-    setPreparingPdf(true)
+  const downloadPdf = async passwordType => {
+    setMessage(''); setMessageIsError(false); setPreparingPdf(true)
     try {
       const downloadContext = await getStatementDownloadContext({ token })
       const generatedAt = new Date()
-      const blob = createStatementPdf({ profile, orders, fromDate: range.start, toDate: range.end, generatedAt, downloadContext })
+      const plain = createStatementPdf({ profile, orders, fromDate: range.start, toDate: range.end, generatedAt, downloadContext })
+      const protectedBlob = await protectStatementPdf(plain, statementPasswordFor(profile, passwordType))
       const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
+      const url = URL.createObjectURL(protectedBlob)
       link.href = url
       link.download = safeArchiveName(profile.shopName || 'Client') + '-statement-' + range.start + '-to-' + range.end + '.pdf'
       document.body.appendChild(link); link.click(); link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      notifyActionSuccess('Statement PDF prepared with download details.')
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      notifyActionSuccess('Password-protected statement PDF downloaded.')
     } catch (error) {
-      setMessage(error.message || 'Could not create this account statement.')
+      setMessage(error.message || 'Could not create this protected account statement.')
       setMessageIsError(true)
     } finally { setPreparingPdf(false) }
   }
-  const downloadExcel = async () => {
-    setMessage(''); setMessageIsError(false)
-    if (invalidRange) { setMessage('Choose a valid start and end date.'); setMessageIsError(true); return }
+  const downloadExcel = async passwordType => {
+    setMessage(''); setMessageIsError(false); setPreparingExcel(true)
     try {
       const XLSX = await import('xlsx')
       const { periodEntries, openingBalance, closingBalance, totalDebits, totalCredits } = getStatementLedgerSummary(orders, range.start, range.end)
@@ -1615,94 +1617,80 @@ function StatementDownload({ profile, orders, token, admin = false, rangeState =
       summary['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }]
       for (const address of ['B6', 'B7', 'B8', 'B9', 'B15', 'B16']) if (summary[address]) summary[address].z = '"INR "#,##0.00;[Red]-"INR "#,##0.00'
       XLSX.utils.book_append_sheet(workbook, summary, 'Summary')
-
       const transactions = XLSX.utils.aoa_to_sheet([
         ['Date & time (IST)', 'Particulars', 'Medicine / items', 'Order ID', 'Debit (INR)', 'Credit (INR)', 'Running balance (INR)', 'Status', 'Reference'],
-        ...[...periodEntries].reverse().map(entry => [
-          formatTimestamp(entry.date) + ' IST', entry.description, entry.medicineItems || 'No medicine items recorded', entry.orderId,
-          Number(entry.debit || 0), Number(entry.credit || 0), Number(entry.balance || 0), entry.status, entry.reference || entry.detail || ''
-        ])
+        ...[...periodEntries].reverse().map(entry => [formatTimestamp(entry.date) + ' IST', entry.description, entry.medicineItems || 'No medicine items recorded', entry.orderId, Number(entry.debit || 0), Number(entry.credit || 0), Number(entry.balance || 0), entry.status, entry.reference || entry.detail || ''])
       ])
       transactions['!cols'] = [{ wch: 25 }, { wch: 32 }, { wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 24 }, { wch: 18 }, { wch: 30 }]
       transactions['!rows'] = [{ hpt: 30 }, ...Array.from({ length: periodEntries.length }, () => ({ hpt: 34 }))]
       transactions['!autofilter'] = { ref: 'A1:I' + Math.max(1, periodEntries.length + 1) }
       transactions['!freeze'] = { xSplit: 0, ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft', state: 'frozen' }
-      for (let row = 2; row <= periodEntries.length + 1; row++) {
-        for (const col of ['E', 'F', 'G']) {
-          const cell = transactions[col + row]
-          if (cell) cell.z = '"INR "#,##0.00;[Red]-"INR "#,##0.00'
-        }
+      for (let row = 2; row <= periodEntries.length + 1; row++) for (const col of ['E', 'F', 'G']) {
+        const cell = transactions[col + row]
+        if (cell) cell.z = '"INR "#,##0.00;[Red]-"INR "#,##0.00'
       }
       XLSX.utils.book_append_sheet(workbook, transactions, 'Transactions')
       const bytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array', compression: false })
       const charted = await addStatementPieChart(bytes, { debit: totalDebits, credit: totalCredits })
-      const blob = new Blob([charted], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const protectedBlob = await protectStatementExcel({ bytes: charted, token, admin, profileId: profile.id, passwordType })
       const link = document.createElement('a')
-      const url = URL.createObjectURL(blob)
+      const url = URL.createObjectURL(protectedBlob)
       link.href = url
       link.download = safeArchiveName(profile.shopName || 'Client') + '-statement-' + range.start + '-to-' + range.end + '.xlsx'
       document.body.appendChild(link); link.click(); link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      notifyActionSuccess('Excel account statement downloaded.')
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      notifyActionSuccess('Password-protected Excel statement downloaded.')
     } catch (error) {
-      setMessage(error.message || 'Could not create the Excel account statement.')
+      setMessage(error.message || 'Could not create the protected Excel account statement.')
       setMessageIsError(true)
-    }
+    } finally { setPreparingExcel(false) }
   }
-  const emailStatement = async () => {
-    setMessage(''); setMessageIsError(false)
-    if (invalidRange) { setMessage('Choose a valid start and end date.'); setMessageIsError(true); return }
-    setSendingEmail(true)
+  const emailStatement = async passwordType => {
+    setMessage(''); setMessageIsError(false); setSendingEmail(true)
     try {
-      const endpoint = admin
-        ? `${API}/admin/profiles/${encodeURIComponent(profile.id)}/statement/email`
-        : `${API}/client/statement/email`
+      const endpoint = admin ? `${API}/admin/profiles/${encodeURIComponent(profile.id)}/statement/email` : `${API}/client/statement/email`
       const downloadContext = await getStatementDownloadContext({ token })
       downloadContext.delivery = 'email'
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ fromDate: range.start, toDate: range.end, downloadContext })
+        body: JSON.stringify({ fromDate: range.start, toDate: range.end, downloadContext, passwordType })
       })
       const data = await readApiJson(response).catch(() => ({}))
       if (!response.ok) throw new Error(data.error || 'Could not email this account statement.')
       if (data.emailStatus === 'needs_configuration') {
-        setMessage(`Statement saved to the email outbox for ${data.to}, but Gmail is not configured on the server yet.`)
+        setMessage(`Protected statement saved to the email outbox for ${data.to}, but Gmail is not configured on the server yet.`)
         setMessageIsError(true)
-      } else if (data.emailStatus === 'sent') {
-        setMessage(`Statement PDF sent to ${data.to}.`)
-      } else {
-        setMessage(`Statement PDF queued for ${data.to}.`)
-      }
-      if (data.emailStatus !== 'needs_configuration') notifyActionSuccess('Statement email submitted successfully.')
+      } else if (data.emailStatus === 'sent') setMessage(`Protected statement PDF sent to ${data.to}. Use the selected registered detail to open it.`)
+      else setMessage(`Protected statement PDF queued for ${data.to}. Use the selected registered detail to open it.`)
+      if (data.emailStatus !== 'needs_configuration') notifyActionSuccess('Protected statement email submitted successfully.')
     } catch (error) {
-      setMessage(error.message || 'Could not email this account statement.')
+      setMessage(error.message || 'Could not email this protected account statement.')
       setMessageIsError(true)
-    } finally {
-      setSendingEmail(false)
-    }
+    } finally { setSendingEmail(false) }
+  }
+  const confirmPasswordChoice = async passwordType => {
+    const action = passwordAction
+    setPasswordAction('')
+    if (action === 'pdf') return downloadPdf(passwordType)
+    if (action === 'excel') return downloadExcel(passwordType)
+    if (action === 'email') return emailStatement(passwordType)
   }
   return <section className="statement-download">
-    <div className="statement-download-heading"><div><span className="eyebrow">ACCOUNT STATEMENT</span><strong>{admin ? 'Download or email client statement' : 'Download or email your statement'}</strong><small>Choose a period to view or export the matching ledger.</small></div><ArrowDown size={18}/></div>
+    <div className="statement-download-heading"><div><span className="eyebrow">ACCOUNT STATEMENT</span><strong>{admin ? 'Download or email client statement' : 'Download or email your statement'}</strong><small>Choose a period to view or export the matching ledger. Downloaded files are password-protected.</small></div><ArrowDown size={18}/></div>
     <div className="statement-controls">
       <label className="statement-period-field">Statement period<select value={period} onChange={event => { setPeriod(event.target.value); setMessage(''); setMessageIsError(false) }}>
-        <option value="7d">Last 7 days</option>
-        <option value="15d">Last 15 days</option>
-        <option value="1m">Last 1 month</option>
-        <option value="6m">Last 6 months</option>
-        <option value="current-fy">Current financial year</option>
-        <option value="last-fy">Last financial year</option>
-        <option value="custom">Custom date range</option>
+        <option value="7d">Last 7 days</option><option value="15d">Last 15 days</option><option value="1m">Last 1 month</option><option value="6m">Last 6 months</option><option value="current-fy">Current financial year</option><option value="last-fy">Last financial year</option><option value="custom">Custom date range</option>
       </select></label>
-      {period === 'custom' && <div className="statement-custom-range"><label>From<input type="date" value={fromDate} max={toDate || undefined} onChange={event => { setFromDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label><label>To<input type="date" value={toDate} min={fromDate || undefined} onChange={event => { setToDate(event.target.value); setMessage(''); setMessageIsError(false) }} /></label></div>}
-      <button className="button dark statement-download-button" type="button" disabled={preparingPdf || invalidRange} onClick={download}>{preparingPdf ? <LoadingAction loading label="Preparing PDF..."/> : <>Download PDF <ArrowDown size={15}/></>}</button>
-      <button className="button outline statement-excel-button" type="button" disabled={invalidRange} onClick={downloadExcel}>Download Excel (.xlsx) <ArrowDown size={15}/></button>
-      <button className="button outline statement-email-button" type="button" disabled={invalidRange || sendingEmail || preparingPdf} onClick={emailStatement}>{sendingEmail ? <LoadingAction loading label="Sending email…"/> : <>Email PDF <Mail size={14}/></>}</button>
+      {period === 'custom' && <div className="statement-custom-range"><label>From<input type="date" value={fromDate} max={toDate || undefined} onChange={event => { setFromDate(event.target.value); setMessage(''); setMessageIsError(false) }}/></label><label>To<input type="date" value={toDate} min={fromDate || undefined} onChange={event => { setToDate(event.target.value); setMessage(''); setMessageIsError(false) }}/></label></div>}
+      <button className="button dark statement-download-button" type="button" disabled={preparingPdf || invalidRange} onClick={() => { setMessage(''); setPasswordAction('pdf') }}>{preparingPdf ? <LoadingAction loading label="Preparing protected PDF..."/> : <>Download PDF <ArrowDown size={15}/></>}</button>
+      <button className="button outline statement-excel-button" type="button" disabled={preparingExcel || invalidRange} onClick={() => { setMessage(''); setPasswordAction('excel') }}>{preparingExcel ? <LoadingAction loading label="Preparing protected Excel..."/> : <>Download Excel (.xlsx) <ArrowDown size={15}/></>}</button>
+      <button className="button outline statement-email-button" type="button" disabled={invalidRange || sendingEmail || preparingPdf || preparingExcel} onClick={() => { setMessage(''); setPasswordAction('email') }}>{sendingEmail ? <LoadingAction loading label="Sending protected PDF…"/> : <>Email PDF <Mail size={14}/></>}</button>
     </div>
     {message && <small className={`statement-download-message ${messageIsError ? 'error' : 'success'}`} role={messageIsError ? 'alert' : 'status'}>{message}</small>}
+    {passwordAction && <StatementPasswordDialog profile={profile} action={passwordAction} onCancel={() => setPasswordAction('')} onConfirm={confirmPasswordChoice}/>}
   </section>
 }
-
 function StatementDebitCreditChart({ debit, credit }) {
   const total = Math.max(0, Number(debit || 0)) + Math.max(0, Number(credit || 0))
   const debitPercent = total > 0 ? Math.max(0, Number(debit || 0)) / total * 100 : 0

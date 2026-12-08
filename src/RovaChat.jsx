@@ -3,6 +3,8 @@ import { ArrowUpRight, Mic, Paperclip, Pencil, RotateCcw, Send, Sparkles, Square
 import { readMedicineOrderSheet, readPronunciationGlossary } from './orderSheet.js'
 import { createStatementPdf } from './statementPdf.js'
 import { getStatementDownloadContext } from './statementDownloadContext.js'
+import StatementPasswordDialog from './StatementPasswordDialog.jsx'
+import { protectStatementPdf, statementPasswordFor, statementPasswordTypeLabel } from './statementProtection.js'
 import './rova.css'
 
 const API = '/api'
@@ -447,6 +449,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
   const [generating, setGenerating] = useState(false)
   const [editingMessageId, setEditingMessageId] = useState('')
   const [actionBusy, setActionBusy] = useState('')
+  const [statementPasswordRequest, setStatementPasswordRequest] = useState(null)
   const [error, setError] = useState('')
   const [fileError, setFileError] = useState('')
   const listRef = useRef(null)
@@ -473,6 +476,7 @@ export default function RovaChat({ user, orders = [], onNavigate, onPlaceOrderDr
       request.controller.abort()
     }
     setMessages([{ id: 'welcome', role: 'assistant', text: welcomeText(name, language) }])
+    setStatementPasswordRequest(null)
     setDraft('')
     setAttachments([])
     setEditingMessageId('')
@@ -871,7 +875,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         await handleAction(assistantMessage, action, data.successReply)
       } else if (action.type === 'download_statement') {
         setMessages(previous => [...previous, { ...assistantMessage, action: null }])
-        await handleAction(assistantMessage, action, data.successReply)
+        setStatementPasswordRequest({ message: assistantMessage, action, successReply: data.successReply })
       } else if (hasOrderDraft) {
         setMessages(previous => [...previous, { ...assistantMessage, action: null }])
         onPlaceOrderDraft(action.items, assistantMessage.text)
@@ -984,7 +988,9 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         if (!user?.profile?.id) throw new Error('Sign in to your client profile before downloading a statement.')
         const downloadContext = await getStatementDownloadContext({ token: user.token })
         const generatedAt = new Date()
-        const blob = createStatementPdf({ profile: user.profile, orders, fromDate, toDate, generatedAt, downloadContext })
+        const plainPdf = createStatementPdf({ profile: user.profile, orders, fromDate, toDate, generatedAt, downloadContext })
+        const password = statementPasswordFor(user.profile, action.passwordType)
+        const blob = await protectStatementPdf(plainPdf, password)
         const safeShopName = String(user.profile.shopName || 'Client').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'Client'
         const fileName = `${safeShopName}-statement-${fromDate}-to-${toDate}.pdf`
         const objectUrl = URL.createObjectURL(blob)
@@ -995,7 +1001,8 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
         document.body.appendChild(link)
         link.click()
         link.remove()
-        const confirmation = successReply || `Your account statement for ${fromDate} to ${toDate} is ready. The PDF download has started.`
+        const passwordHint = `Open the encrypted PDF with your ${statementPasswordTypeLabel(action.passwordType)} (${action.passwordType === 'mobile' ? 'digits only' : action.passwordType === 'email' ? 'lowercase' : 'uppercase, no spaces'}).`
+        const confirmation = `${successReply ? successReply + ' ' : ''}Your account statement for ${fromDate} to ${toDate} is encrypted and downloading. ${passwordHint}`
         setMessages(previous => previous.map(item => item.id === message.id ? { ...item, text: confirmation, statementDownload: { url: objectUrl, fileName } } : item))
         if (autoSpeak) speakText(confirmation, message.id, false)
       } else if (action.type === 'place_order') {
@@ -1101,6 +1108,7 @@ headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + user.t
   }
 
   return <div className="rova-widget">
+    {statementPasswordRequest && <StatementPasswordDialog profile={user?.profile} action="pdf" language={getGreetingLanguage(language)} onCancel={() => { const request = statementPasswordRequest; setStatementPasswordRequest(null); setMessages(previous => previous.map(message => message.id === request.message.id ? { ...message, text: 'Statement download cancelled. No file was created.' } : message)) }} onConfirm={passwordType => { const request = statementPasswordRequest; setStatementPasswordRequest(null); if (request) void handleAction(request.message, { ...request.action, passwordType }, request.successReply) }}/> }
     {open && <section className="rova-panel" aria-label="ROVA client assistant" aria-live="polite">
       <header className="rova-header"><div className="rova-header-brand"><RovaMark small/><div><strong>ROVA</strong><span>Gouri Agency assistant</span></div></div><div className="rova-header-tools"><label className="rova-language-label"><span className="sr-only">ROVA response language</span><select className="rova-language-select" value={language} disabled={listening || busy} onChange={event => setLanguage(LANGUAGES.includes(event.target.value) ? event.target.value : 'auto')} aria-label="ROVA response language"><option value="auto">Auto</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="bn">বাংলা</option></select></label><button type="button" className={`rova-voice-toggle${autoSpeak ? ' is-active' : ''}`} onClick={toggleAutoSpeak} disabled={!speechSupported} aria-label={autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff} title={speechSupported ? (autoSpeak ? getRovaCopy(language).autoSpeakOn : getRovaCopy(language).autoSpeakOff) : getRovaCopy(language).speechUnsupported} aria-pressed={autoSpeak}>{autoSpeak ? <Volume2 size={16}/> : <VolumeX size={16}/>}</button><span className="rova-online"><i/>ONLINE</span><button type="button" className="rova-clear-chat" onClick={clearChat} disabled={Boolean(actionBusy)} aria-label="Delete chat" title="Delete chat"><Trash2 size={15}/></button><button type="button" className="rova-close" onClick={() => { stopListening(); stopSpeaking(); setOpen(false) }} aria-label="Close ROVA"><X size={18}/></button></div></header>
       <div className="rova-privacy-note"><Sparkles size={13}/> Your account summary, messages, and attached images or PDF content are sent to ROVA’s AI service for analysis. Its AI service provider may retain inference data for up to 30 days for reliability and abuse monitoring. Voice input uses your browser’s speech-recognition service; its provider may process audio. ROVA receives the resulting transcript.</div>

@@ -17,10 +17,12 @@
   "dependencies": {
     "@bitplane/rars": "^0.12.4",
     "@napi-rs/canvas": "^1.2.1",
+    "@pdfsmaller/pdf-encrypt": "^1.2.0",
     "@vitejs/plugin-react": "latest",
     "google-auth-library": "^11.3.4",
     "mongodb": "^7.9.0",
     "nodemailer": "^10.6.0",
+    "officecrypto-tool": "^0.0.19",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "react": "latest",
