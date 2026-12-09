@@ -1159,11 +1159,14 @@ function getClientOrderTimeline(order) {
     const provider = payment.provider || payment.originalProvider || 'Payment'
     const ref = payment.id || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuTxnId || payment.easebuzzTxnId || 'attempt'
     if (payment.status === 'Pending verification') add(`transfer-${ref}`, 'Transfer submitted', `${provider} transfer is waiting for confirmation.`, payment.submittedAt || payment.createdAt, 'payment')
-    else if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status)) add(`checkout-${ref}`, 'Payment started', `${provider} checkout was opened.`, payment.submittedAt || payment.createdAt, 'payment')
+    else if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status)) {
+      const expired = isPaymentCheckoutExpired(payment)
+      add(`checkout-${ref}`, expired ? 'Checkout expired - retry available' : 'Payment started', expired ? (payment.checkoutReason || `${provider} did not confirm payment within 15 minutes. The balance remains due and can be retried.`) : `${provider} checkout was opened.`, payment.submittedAt || payment.createdAt, expired ? 'failed' : 'payment')
+    }
     else if (clientProcessingPaymentStatuses.has(payment.status)) {
       const retryAvailable = !isPaymentReservationActive(payment)
-      const title = retryAvailable ? 'Payment unconfirmed · retry available' : 'Payment processing'
-      const note = retryAvailable ? provider + ' has not confirmed this attempt within 24 hours. If your account was debited, contact Gouri Agency before retrying.' : provider + ' is confirming the payment.'
+      const title = retryAvailable ? 'Payment unconfirmed - retry available' : 'Payment processing'
+      const note = retryAvailable ? (payment.checkoutReason || `${provider} has not confirmed this attempt within 15 minutes. The balance is available to retry; if the bank shows a debit, the gateway will be checked and a late confirmed debit will be refunded.`) : provider + ' is confirming the payment.'
       add('processing-' + ref, title, note, payment.updatedAt || payment.submittedAt, retryAvailable ? 'failed' : 'payment')
     }
     if (['Paid', 'Verified'].includes(payment.status)) add(`paid-${ref}`, 'Paid', `${formatMoney(payment.amount || payment.transactionAmount || 0)} received${provider ? ` via ${provider}` : ''}.`, payment.paidAt || payment.reviewedAt || payment.submittedAt, 'paid')
@@ -1251,17 +1254,16 @@ function submitPayuCheckout(paymentUrl, fields) {
 
 const clientProcessingPaymentStatuses = new Set(['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'])
 const clientAwaitingPaymentStatuses = new Set(['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'])
+const isPaymentCheckoutExpired = (payment, now = Date.now()) => {
+  const explicitExpiry = Date.parse(payment?.expiresAt || '')
+  if (Number.isFinite(explicitExpiry)) return explicitExpiry <= now
+  const startedAt = Date.parse(payment?.submittedAt || payment?.createdAt || payment?.updatedAt || '')
+  return Number.isFinite(startedAt) && startedAt + 15 * 60 * 1000 <= now
+}
 const isPaymentReservationActive = (payment, now = Date.now()) => {
   if (payment.status === 'Pending verification') return true
-  if (clientAwaitingPaymentStatuses.has(payment.status)) return Date.parse(payment.expiresAt || '') > now
-  if (!clientProcessingPaymentStatuses.has(payment.status)) return false
-  let releaseAt = Date.parse(payment.reconcileUntil || '')
-  if (!Number.isFinite(releaseAt)) {
-    const startedAt = Date.parse(payment.submittedAt || payment.createdAt || payment.updatedAt || '')
-    if (!Number.isFinite(startedAt)) return false
-    releaseAt = startedAt + 24 * 60 * 60 * 1000
-  }
-  return releaseAt > now
+  if (clientAwaitingPaymentStatuses.has(payment.status) || clientProcessingPaymentStatuses.has(payment.status)) return !isPaymentCheckoutExpired(payment, now)
+  return false
 }
 const paymentStatusLabel = payment => {
   if (payment.refundStatus === 'pending') return 'Refund processing'
@@ -1269,8 +1271,8 @@ const paymentStatusLabel = payment => {
   if (payment.refundStatus === 'partially_refunded') return 'Partially refunded'
   if (payment.refundStatus === 'failed') return 'Refund failed'
   if (payment.refundStatus === 'manual_review') return 'Agency review required'
-  if (clientAwaitingPaymentStatuses.has(payment.status) && Date.parse(payment.expiresAt || '') <= Date.now()) return 'Reconciling payment'
-  if (clientProcessingPaymentStatuses.has(payment.status)) return isPaymentReservationActive(payment) ? 'Payment processing' : 'Unconfirmed · retry available'
+  if ((clientAwaitingPaymentStatuses.has(payment.status) || clientProcessingPaymentStatuses.has(payment.status)) && isPaymentCheckoutExpired(payment)) return 'Payment unconfirmed - retry available'
+  if (clientProcessingPaymentStatuses.has(payment.status)) return 'Payment processing'
   return payment.status
 }
 const paymentAppliedAmount = payment => Number(payment?.amountApplied ?? payment?.amount ?? 0)
@@ -3146,9 +3148,9 @@ function ClientTransactionsTab({ orders, kind }) {
         .filter(refund => !refund.allocationOrderId || refund.allocationOrderId === order.id)
         .map(refund => ({ order, payment, refund }))
     }
-    return ['failed', 'rejected'].includes(String(payment.status || '').toLowerCase())
-      ? [{ order, payment }]
-      : []
+    const failedStatus = ['failed', 'rejected', 'cancelled'].includes(String(payment.status || '').toLowerCase())
+    const expiredAttempt = (clientAwaitingPaymentStatuses.has(payment.status) || clientProcessingPaymentStatuses.has(payment.status)) && isPaymentCheckoutExpired(payment)
+    return failedStatus || expiredAttempt ? [{ order, payment }] : []
   })).filter(({ order, payment, refund }) => {
     const key = isRefunds
       ? refund?.id || refund?.receipt || `${order.id}/${payment.id}/refund`
@@ -3176,7 +3178,7 @@ function ClientTransactionsTab({ orders, kind }) {
       const statusLabel = isRefunds
         ? ({ initiating: 'Starting refund', pending: 'Refund processing', processed: 'Refunded', partially_refunded: 'Partially refunded', failed: 'Refund failed', manual_review: 'Agency review required' }[status] || status)
         : paymentStatusLabel(payment)
-      const reason = isRefunds ? refund?.reason || refund?.failureReason || payment.refundFailureReason : payment.failureReason
+      const reason = isRefunds ? refund?.reason || refund?.failureReason || payment.refundFailureReason : payment.checkoutReason || payment.failureReason
       const progress = getClientTransactionProgress({ order, payment, refund, isRefunds })
       return <article className="client-transaction-row" key={`${order.id}-${payment.id}-${isRefunds ? reference : 'failed'}-${index}`}>
         <div className="client-transaction-main"><div className="client-transaction-title"><strong>{payment.batchId && payment.batchOrderIds?.length > 1 ? payment.batchOrderIds.join(', ') : order.id}</strong><span className={`client-transaction-status status-${status.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{statusLabel}</span></div>

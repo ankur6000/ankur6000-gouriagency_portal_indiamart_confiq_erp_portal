@@ -963,17 +963,21 @@ function createOrderId() {
 }
 const PAYMENT_PROCESSING_STATUSES = new Set(['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'])
 const PAYMENT_AWAITING_STATUSES = new Set(['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'])
+const PAYMENT_CHECKOUT_RETRY_WINDOW_MS = 15 * 60 * 1000
+function paymentCheckoutExpiresAt(payment) {
+  const explicitExpiry = Date.parse(payment?.expiresAt || '')
+  if (Number.isFinite(explicitExpiry)) return explicitExpiry
+  const startedAt = Date.parse(payment?.submittedAt || payment?.createdAt || payment?.updatedAt || '')
+  return Number.isFinite(startedAt) ? startedAt + PAYMENT_CHECKOUT_RETRY_WINDOW_MS : NaN
+}
+function isPaymentCheckoutExpired(payment, now = Date.now()) {
+  const expiresAt = paymentCheckoutExpiresAt(payment)
+  return Number.isFinite(expiresAt) && expiresAt <= now
+}
 function isPaymentReservationActive(payment, now = Date.now()) {
   if (payment.status === 'Pending verification') return true
-  if (PAYMENT_AWAITING_STATUSES.has(payment.status)) return Date.parse(payment.expiresAt || '') > now
-  if (!PAYMENT_PROCESSING_STATUSES.has(payment.status)) return false
-  let releaseAt = Date.parse(payment.reconcileUntil || '')
-  if (!Number.isFinite(releaseAt)) {
-    const startedAt = Date.parse(payment.submittedAt || payment.createdAt || payment.updatedAt || '')
-    if (!Number.isFinite(startedAt)) return false
-    releaseAt = startedAt + DAY_MS
-  }
-  return releaseAt > now
+  if (PAYMENT_AWAITING_STATUSES.has(payment.status) || PAYMENT_PROCESSING_STATUSES.has(payment.status)) return !isPaymentCheckoutExpired(payment, now)
+  return false
 }
 function reservedPaymentTotal(order) {
   const now = Date.now()
@@ -1536,7 +1540,7 @@ async function initiatePayuRefund(order, payment, { amount = null, reason = 'Cli
         var2: token,
         var3: refundAmount.toFixed(2),
         var5: `${PORTAL_PUBLIC_URL}/api/webhooks/payu/refund`,
-        var9: JSON.stringify({ refundDetails: { remarks: `Client requested refund for order ${order.id}`.slice(0, 180) } })
+        var9: JSON.stringify({ refundDetails: { remarks: String(reason || `Client requested refund for order ${order.id}`).slice(0, 180) } })
       })
       if (Number(result.status) !== 1 && String(result.error_code || '') !== '102') {
         throw new Error(result.msg || result.message || 'PayU did not accept the refund request. Confirm refund API access in the merchant account.')
@@ -1963,6 +1967,46 @@ const razorpayRefundsInProgress = new Set()
 const PAYMENT_RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
 const PAYMENT_RECONCILIATION_INTERVAL_MS = 5 * 60 * 1000
 const STALE_PAYMENT_RECONCILIATION_INTERVAL_MS = 30 * 60 * 1000
+function paymentAttemptSuperseded(order, payment) {
+  const checkoutExpiresAt = paymentCheckoutExpiresAt(payment)
+  if (!Number.isFinite(checkoutExpiresAt)) return false
+  return (order.payments || []).some(other => other !== payment &&
+    Date.parse(other.submittedAt || other.createdAt || '') >= checkoutExpiresAt)
+}
+function latePaymentRefundReason(order, payment, previousStatus, now = Date.now()) {
+  if (order.status === 'Cancelled') return `Late payment was received for cancelled order ${order.id}; an automatic refund was requested.`
+  if (['Failed', 'Cancelled'].includes(previousStatus) || payment.checkoutState === 'cancelled') {
+    return `Order ${order.id} payment was reported failed or cancelled, but the gateway later confirmed a debit; an automatic refund was requested.`
+  }
+  if (paymentAttemptSuperseded(order, payment) && isPaymentCheckoutExpired(payment, now)) {
+    return `Order ${order.id} payment was confirmed after its 15-minute checkout expired and a retry was started; an automatic refund was requested for this older attempt.`
+  }
+  return ''
+}
+async function requestLatePaymentRefund(order, payment, reason) {
+  if (!reason || !isGatewayPayment(payment) || payment.refundStatus === 'processed' || ['pending', 'initiating'].includes(payment.refundStatus)) return payment.refundStatus || ''
+  payment.checkoutState = 'cancelled'
+  payment.checkoutCancelledAt ||= new Date().toISOString()
+  payment.checkoutReason = reason
+  persistPortalState()
+  try {
+    const batchAllocation = payment.batchId ? { amount: payment.amount, billCreditAmount: payment.amountApplied ?? payment.amount, allocationOrderId: order.id } : {}
+    await initiateOnlineRefund(order, payment, { ...batchAllocation, reason, suffix: 'late-checkout' })
+  } catch (error) {
+    payment.checkoutRefundReason = reason
+    await markRazorpayRefundFailed(order, payment, error, { notify: false })
+    try {
+      await emailPaymentStateChange(order, 'Late payment refund needs review', [['Order number', order.id], ['Payment provider', gatewayDisplayName(payment)], ['Reason', reason], ['Refund status', 'Agency review required'], ['Refund issue', payment.refundFailureReason || 'The provider did not accept the refund request.']], 'The gateway confirmed funds for an expired or failed payment attempt on order ' + order.id + ', but the refund could not be started automatically. Gouri Agency has been asked to review it.')
+    } catch { /* A mail failure must not make the payment webhook appear unsuccessful. */ }
+    return 'failed'
+  }
+  payment.checkoutRefundReason = reason
+  persistPortalState()
+  try {
+    await emailPaymentStateChange(order, 'Late checkout payment refund requested', [['Order number', order.id], ['Payment provider', gatewayDisplayName(payment)], ['Payment attempt', 'Cancelled after late confirmation'], ['Reason', reason], ['Refund status', payment.refundStatus || 'Submitted'], ['Refunded amount', formatINR(payment.amountRefunded || 0)]], 'The gateway confirmed funds for an expired or failed payment attempt on order ' + order.id + '. A refund was requested; the unpaid balance remains available for retry if it is still due.')
+  } catch { /* A mail failure must not undo a gateway refund request. */ }
+  return payment.refundStatus || 'pending'
+}
 function paymentReconciliationDelay(payment, now = Date.now()) {
   let releaseAt = Date.parse(payment.reconcileUntil || '')
   if (!Number.isFinite(releaseAt)) {
@@ -2117,7 +2161,7 @@ async function performOrderCancellation(order, cancelledBy) {
   } catch (error) {
     return { statusCode: 502, error: `The latest online payment is still being checked. Please retry cancellation shortly. ${error.message || ''}`.trim() }
   }
-  if ((order.payments || []).some(payment => ['Awaiting Razorpay payment', 'Razorpay payment processing', 'Awaiting Cashfree payment', 'Cashfree payment processing', 'Awaiting PayU payment', 'PayU payment processing', 'Awaiting Easebuzz payment', 'Easebuzz payment processing'].includes(payment.status))) {
+  if ((order.payments || []).some(payment => isPaymentReservationActive(payment))) {
     return { statusCode: 409, error: 'An online payment is still being confirmed. Your order has not been cancelled; wait a moment and try again.' }
   }
   // Recheck after network calls so an approval or expired 24-hour window cannot race a refund request.
@@ -2263,6 +2307,9 @@ async function initiateRazorpayRefund(order, payment, { amount = null, reason = 
 async function markRazorpayPaymentFailed(order, payment, providerPayment, reason = '') {
   const changed = payment.status !== 'Failed'
   payment.status = 'Failed'
+  payment.checkoutState = 'cancelled'
+  payment.checkoutCancelledAt ||= new Date().toISOString()
+  payment.checkoutReason = String(reason || 'The payment provider did not confirm this checkout.').slice(0, 300)
   payment.razorpayPaymentId = providerPayment?.id || payment.razorpayPaymentId || ''
   payment.failureReason = String(reason || providerPayment?.error_description || 'Razorpay did not capture this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
@@ -2387,6 +2434,9 @@ async function reconcilePendingRazorpayRefunds() {
 async function markCashfreePaymentFailed(order, payment, providerPayment, reason = '') {
   const changed = payment.status !== 'Failed'
   payment.status = 'Failed'
+  payment.checkoutState = 'cancelled'
+  payment.checkoutCancelledAt ||= new Date().toISOString()
+  payment.checkoutReason = String(reason || 'The payment provider did not confirm this checkout.').slice(0, 300)
   payment.cashfreePaymentId = String(providerPayment?.cf_payment_id || payment.cashfreePaymentId || '')
   payment.failureReason = String(reason || providerPayment?.payment_message || 'Cashfree did not confirm this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
@@ -2668,6 +2718,9 @@ async function reconcilePendingCashfreeRefunds() {
 async function markPayuPaymentFailed(order, payment, providerPayment, reason = '') {
   const changed = payment.status !== 'Failed'
   payment.status = 'Failed'
+  payment.checkoutState = 'cancelled'
+  payment.checkoutCancelledAt ||= new Date().toISOString()
+  payment.checkoutReason = String(reason || 'The payment provider did not confirm this checkout.').slice(0, 300)
   payment.payuPaymentId = String(providerPayment?.mihpayid || providerPayment?.mihpayupid || payment.payuPaymentId || '')
   payment.failureReason = String(reason || providerPayment?.field9 || providerPayment?.error_Message || 'PayU did not confirm this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
@@ -2679,6 +2732,9 @@ async function markPayuPaymentFailed(order, payment, providerPayment, reason = '
 async function markEasebuzzPaymentFailed(order, payment, providerPayment, reason = '') {
   const changed = payment.status !== 'Failed'
   payment.status = 'Failed'
+  payment.checkoutState = 'cancelled'
+  payment.checkoutCancelledAt ||= new Date().toISOString()
+  payment.checkoutReason = String(reason || 'The payment provider did not confirm this checkout.').slice(0, 300)
   payment.easebuzzPaymentId = String(providerPayment?.easebuzz_id || providerPayment?.id || payment.easebuzzPaymentId || '')
   payment.failureReason = String(reason || providerPayment?.error_Message || providerPayment?.error_desc || 'Easebuzz did not confirm this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
@@ -3089,6 +3145,13 @@ function migrateQueuedEmailSerials() {
 migrateQueuedEmailSerials()
 function formatINR(value) { return `INR ${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
 async function finalizeConfirmedPayment(order, payment, { status, reference, razorpayPaymentId = '', cashfreePaymentId = '', payuPaymentId = '', payuTxnId = '', easebuzzPaymentId = '', easebuzzTxnId = '' }) {
+  const previousPaymentStatus = payment.status
+  const autoRefundReason = latePaymentRefundReason(order, payment, previousPaymentStatus)
+  if (autoRefundReason) {
+    payment.checkoutState = 'cancelled'
+    payment.checkoutCancelledAt ||= new Date().toISOString()
+    payment.checkoutReason = autoRefundReason
+  }
   const previouslyPaid = Number(order.amountPaid || 0)
   if (!Number.isFinite(Number(order.paidBalanceAdjustment))) {
     const previouslyRecordedPayments = (order.payments || []).filter(row => ['Paid', 'Verified'].includes(row.status))
@@ -3128,6 +3191,7 @@ async function finalizeConfirmedPayment(order, payment, { status, reference, raz
     payment.emailStatus = job.status
     persistPortalState()
   }
+  if (autoRefundReason) await requestLatePaymentRefund(order, payment, autoRefundReason)
   return { order, payment, profile, ledger, receipt, affectedOrders: orders.filter(item => item.profileId === order.profileId) }
 }
 async function sendPaymentReceipt(res, order, payment) {
