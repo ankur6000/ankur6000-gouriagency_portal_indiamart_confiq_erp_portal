@@ -1961,6 +1961,18 @@ function queueOrderUpdateEmail(profile, order, changedFields, ledger, options = 
 }
 const razorpayRefundsInProgress = new Set()
 const PAYMENT_RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
+const PAYMENT_RECONCILIATION_INTERVAL_MS = 5 * 60 * 1000
+const STALE_PAYMENT_RECONCILIATION_INTERVAL_MS = 30 * 60 * 1000
+function paymentReconciliationDelay(payment, now = Date.now()) {
+  let releaseAt = Date.parse(payment.reconcileUntil || '')
+  if (!Number.isFinite(releaseAt)) {
+    const startedAt = Date.parse(payment.submittedAt || payment.createdAt || payment.updatedAt || '')
+    if (Number.isFinite(startedAt)) releaseAt = startedAt + PAYMENT_RECONCILIATION_WINDOW_MS
+  }
+  return Number.isFinite(releaseAt) && releaseAt <= now
+    ? STALE_PAYMENT_RECONCILIATION_INTERVAL_MS
+    : PAYMENT_RECONCILIATION_INTERVAL_MS
+}
 async function emailPaymentStateChange(order, title, fields, introduction) {
   const profile = [...profilesByGst.values()].find(item => item.id === order.profileId)
   order.updatedAt = new Date().toISOString()
@@ -2095,7 +2107,7 @@ async function performOrderCancellation(order, cancelledBy) {
           payment.status = 'Cancelled'
           payment.cancelledAt = new Date().toISOString()
           payment.reconcileUntil = new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-          payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+          payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
           persistPortalState()
           continue
         }
@@ -2255,7 +2267,7 @@ async function markRazorpayPaymentFailed(order, payment, providerPayment, reason
   payment.failureReason = String(reason || providerPayment?.error_description || 'Razorpay did not capture this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
   payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
   if (changed) {
     await emailPaymentStateChange(order, 'Payment failed', [['Payment status', 'Failed'], ['Reason', payment.failureReason], ['Order balance', formatINR(Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))]], `Razorpay did not confirm payment for order ${order.id}. The unpaid balance remains due; you can retry from your client portal.`)
   }
@@ -2311,14 +2323,14 @@ async function reconcileRazorpayPayment(order, payment) {
   }
   if (!providerPayments.length && payment.status === 'Cancelled') {
     payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-    payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
     persistPortalState()
     return { status: 'Cancelled', payment }
   }
   if (unresolved) {
     payment.status = 'Razorpay payment processing'
     payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-    payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
     persistPortalState()
     return { status: payment.status, payment }
   }
@@ -2330,7 +2342,7 @@ async function reconcilePendingRazorpayPayments() {
   const candidates = orders.flatMap(order => (order.payments || []).filter(payment =>
     payment.provider === 'Razorpay' && payment.razorpayOrderId && (
       (payment.status === 'Awaiting Razorpay payment' && Date.parse(payment.expiresAt || '') <= now) ||
-      (['Failed', 'Cancelled', 'Razorpay payment processing'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now)
+      ((payment.status === 'Razorpay payment processing' && (!payment.nextReconcileAt || Date.parse(payment.nextReconcileAt) <= now)) || (['Failed', 'Cancelled'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now))
     )
   ).map(payment => ({ order, payment }))).slice(0, 10)
   const reconciledBatches = new Set()
@@ -2338,7 +2350,7 @@ async function reconcilePendingRazorpayPayments() {
     if (payment.batchId && reconciledBatches.has(payment.batchId)) continue
     if (payment.batchId) reconciledBatches.add(payment.batchId)
     try { await reconcileRazorpayPayment(order, payment) }
-    catch (error) { payment.reconcileError = String(error.message || 'Razorpay reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString(); persistPortalState() }
+    catch (error) { payment.reconcileError = String(error.message || 'Razorpay reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString(); persistPortalState() }
   }
 }
 async function reconcilePendingRazorpayRefunds() {
@@ -2379,7 +2391,7 @@ async function markCashfreePaymentFailed(order, payment, providerPayment, reason
   payment.failureReason = String(reason || providerPayment?.payment_message || 'Cashfree did not confirm this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
   payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
   if (changed) await emailPaymentStateChange(order, 'Payment failed', [['Payment provider', 'Cashfree'], ['Payment status', 'Failed'], ['Reason', payment.failureReason], ['Order balance', formatINR(Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))]], `Cashfree did not confirm payment for order ${order.id}. The unpaid balance remains due; you can retry from your client portal.`)
   persistPortalState()
 }
@@ -2396,7 +2408,7 @@ async function reconcileCashfreePayment(order, payment) {
     payment.status = 'Cashfree payment processing'
     payment.reconciliationError = 'Cashfree reported a successful payment whose amount or currency does not match this checkout. Agency review is required.'
     payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-    payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
     persistPortalState()
     return { status: 'mismatch', payment }
   }
@@ -2433,14 +2445,14 @@ async function reconcileCashfreePayment(order, payment) {
   }
   if (!hasPaymentAttempt && payment.status === 'Cancelled') {
     payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-    payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
     persistPortalState()
     return { status: 'Cancelled', payment }
   }
   if (unresolved || (hasPaymentAttempt && !failed && !successful)) {
     payment.status = 'Cashfree payment processing'
     payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-    payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
     persistPortalState()
     return { status: payment.status, payment }
   }
@@ -2456,7 +2468,7 @@ function setPaymentBatchState(entries, status, providerName, reason = '') {
   for (const { payment } of entries) {
     payment.status = status
     payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-    payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
     if (reason) payment.reconciliationError = reason
     else delete payment.reconciliationError
   }
@@ -2613,7 +2625,7 @@ async function reconcilePendingCashfreePayments() {
   const candidates = orders.flatMap(order => (order.payments || []).filter(payment =>
     payment.provider === 'Cashfree' && payment.cashfreeOrderId && (
       (payment.status === 'Awaiting Cashfree payment' && Date.parse(payment.expiresAt || '') <= now) ||
-      (['Failed', 'Cancelled', 'Cashfree payment processing'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now)
+      ((payment.status === 'Cashfree payment processing' && (!payment.nextReconcileAt || Date.parse(payment.nextReconcileAt) <= now)) || (['Failed', 'Cancelled'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now))
     )
   ).map(payment => ({ order, payment }))).slice(0, 10)
   const reconciledBatches = new Set()
@@ -2621,7 +2633,7 @@ async function reconcilePendingCashfreePayments() {
     if (payment.batchId && reconciledBatches.has(payment.batchId)) continue
     if (payment.batchId) reconciledBatches.add(payment.batchId)
     try { await reconcileCashfreePayment(order, payment) }
-    catch (error) { payment.reconcileError = String(error.message || 'Cashfree reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString(); persistPortalState() }
+    catch (error) { payment.reconcileError = String(error.message || 'Cashfree reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString(); persistPortalState() }
   }
 }
 async function reconcilePendingCashfreeRefunds() {
@@ -2660,7 +2672,7 @@ async function markPayuPaymentFailed(order, payment, providerPayment, reason = '
   payment.failureReason = String(reason || providerPayment?.field9 || providerPayment?.error_Message || 'PayU did not confirm this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
   payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
   if (changed) await emailPaymentStateChange(order, 'Payment failed', [['Payment provider', 'PayU'], ['Payment status', 'Failed'], ['Reason', payment.failureReason], ['Order balance', formatINR(Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))]], `PayU did not confirm payment for order ${order.id}. The unpaid balance remains due; you can retry from your client portal.`)
   persistPortalState()
 }
@@ -2671,7 +2683,7 @@ async function markEasebuzzPaymentFailed(order, payment, providerPayment, reason
   payment.failureReason = String(reason || providerPayment?.error_Message || providerPayment?.error_desc || 'Easebuzz did not confirm this payment.').slice(0, 300)
   payment.failedAt ||= new Date().toISOString()
   payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
   if (changed) await emailPaymentStateChange(order, 'Payment failed', [['Payment provider', 'Easebuzz'], ['Payment status', 'Failed'], ['Reason', payment.failureReason], ['Order balance', formatINR(Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))]], `Easebuzz did not confirm payment for order ${order.id}. The unpaid balance remains due; you can retry from your client portal.`)
   persistPortalState()
 }
@@ -2687,7 +2699,7 @@ async function reconcileEasebuzzPayment(order, payment) {
       payment.status = 'Easebuzz payment processing'
       payment.reconciliationError = 'Easebuzz reported a successful payment whose transaction ID, amount, or currency does not match the portal checkout. Agency review is required.'
       payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-      payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
       persistPortalState()
       return { status: 'mismatch', payment }
     }
@@ -2720,7 +2732,7 @@ async function reconcileEasebuzzPayment(order, payment) {
   }
   payment.status = notFound && payment.status === 'Cancelled' ? 'Cancelled' : 'Easebuzz payment processing'
   payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
   persistPortalState()
   return { status: payment.status, payment }
 }
@@ -2737,13 +2749,13 @@ async function reconcilePayuPayment(order, payment) {
       payment.status = 'PayU payment processing'
       payment.reconciliationError = 'PayU reported a successful payment whose merchant transaction ID or amount does not match the portal checkout. Agency review is required.'
       payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-      payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
       persistPortalState()
       return { status: 'mismatch', payment }
     }
     if (unmappedStatus && !['captured', 'settled', 'success'].includes(unmappedStatus)) {
       payment.status = 'PayU payment processing'
-      payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+      payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
       payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
       persistPortalState()
       return { status: payment.status, payment }
@@ -2777,7 +2789,7 @@ async function reconcilePayuPayment(order, payment) {
   }
   payment.status = notFound && payment.status === 'Cancelled' ? 'Cancelled' : 'PayU payment processing'
   payment.reconcileUntil ||= new Date(Date.now() + PAYMENT_RECONCILIATION_WINDOW_MS).toISOString()
-  payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString()
+  payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString()
   persistPortalState()
   return { status: payment.status, payment }
 }
@@ -2786,14 +2798,14 @@ async function reconcilePendingPayuPayments() {
   const now = Date.now()
   const candidates = orders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'PayU' && payment.payuTxnId && (
     (payment.status === 'Awaiting PayU payment' && Date.parse(payment.expiresAt || '') <= now) ||
-    (['Failed', 'Cancelled', 'PayU payment processing'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now)
+    ((payment.status === 'PayU payment processing' && (!payment.nextReconcileAt || Date.parse(payment.nextReconcileAt) <= now)) || (['Failed', 'Cancelled'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now))
   )).map(payment => ({ order, payment }))).slice(0, 10)
   const reconciledBatches = new Set()
   for (const { order, payment } of candidates) {
     if (payment.batchId && reconciledBatches.has(payment.batchId)) continue
     if (payment.batchId) reconciledBatches.add(payment.batchId)
     try { await reconcilePayuPayment(order, payment) }
-    catch (error) { payment.reconcileError = String(error.message || 'PayU reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString(); persistPortalState() }
+    catch (error) { payment.reconcileError = String(error.message || 'PayU reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString(); persistPortalState() }
   }
 }
 async function reconcilePendingPayuRefunds() {
@@ -2825,14 +2837,14 @@ async function reconcilePendingEasebuzzPayments() {
   const now = Date.now()
   const candidates = orders.flatMap(order => (order.payments || []).filter(payment => payment.provider === 'Easebuzz' && payment.easebuzzTxnId && (
     (payment.status === 'Awaiting Easebuzz payment' && Date.parse(payment.expiresAt || '') <= now) ||
-    (['Failed', 'Cancelled', 'Easebuzz payment processing'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now)
+    ((payment.status === 'Easebuzz payment processing' && (!payment.nextReconcileAt || Date.parse(payment.nextReconcileAt) <= now)) || (['Failed', 'Cancelled'].includes(payment.status) && Date.parse(payment.reconcileUntil || '') > now && Date.parse(payment.nextReconcileAt || '') <= now))
   )).map(payment => ({ order, payment }))).slice(0, 10)
   const reconciledBatches = new Set()
   for (const { order, payment } of candidates) {
     if (payment.batchId && reconciledBatches.has(payment.batchId)) continue
     if (payment.batchId) reconciledBatches.add(payment.batchId)
     try { await reconcileEasebuzzPayment(order, payment) }
-    catch (error) { payment.reconcileError = String(error.message || 'Easebuzz reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + 5 * 60_000).toISOString(); persistPortalState() }
+    catch (error) { payment.reconcileError = String(error.message || 'Easebuzz reconciliation is unavailable.').slice(0, 300); payment.nextReconcileAt = new Date(Date.now() + paymentReconciliationDelay(payment)).toISOString(); persistPortalState() }
   }
 }
 async function reconcilePendingEasebuzzRefunds() {
