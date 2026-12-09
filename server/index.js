@@ -961,9 +961,23 @@ function createOrderId() {
   }
   throw new Error('No unused order IDs remain.')
 }
+const PAYMENT_PROCESSING_STATUSES = new Set(['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'])
+const PAYMENT_AWAITING_STATUSES = new Set(['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'])
+function isPaymentReservationActive(payment, now = Date.now()) {
+  if (payment.status === 'Pending verification') return true
+  if (PAYMENT_AWAITING_STATUSES.has(payment.status)) return Date.parse(payment.expiresAt || '') > now
+  if (!PAYMENT_PROCESSING_STATUSES.has(payment.status)) return false
+  let releaseAt = Date.parse(payment.reconcileUntil || '')
+  if (!Number.isFinite(releaseAt)) {
+    const startedAt = Date.parse(payment.submittedAt || payment.createdAt || payment.updatedAt || '')
+    if (!Number.isFinite(startedAt)) return false
+    releaseAt = startedAt + DAY_MS
+  }
+  return releaseAt > now
+}
 function reservedPaymentTotal(order) {
   const now = Date.now()
-  return (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) > now)).reduce((sum, payment) => sum + payment.amount, 0)
+  return (order.payments || []).filter(payment => isPaymentReservationActive(payment, now)).reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
 }
 function paymentRefundedForOrder(payment, orderId) {
   if (payment?.provider === 'Account credit') return Number(payment.amountRefunded || 0)

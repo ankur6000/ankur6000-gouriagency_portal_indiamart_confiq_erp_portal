@@ -1160,7 +1160,12 @@ function getClientOrderTimeline(order) {
     const ref = payment.id || payment.razorpayOrderId || payment.cashfreeOrderId || payment.payuTxnId || payment.easebuzzTxnId || 'attempt'
     if (payment.status === 'Pending verification') add(`transfer-${ref}`, 'Transfer submitted', `${provider} transfer is waiting for confirmation.`, payment.submittedAt || payment.createdAt, 'payment')
     else if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status)) add(`checkout-${ref}`, 'Payment started', `${provider} checkout was opened.`, payment.submittedAt || payment.createdAt, 'payment')
-    else if (['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status)) add(`processing-${ref}`, 'Payment processing', `${provider} is confirming the payment.`, payment.updatedAt || payment.submittedAt, 'payment')
+    else if (clientProcessingPaymentStatuses.has(payment.status)) {
+      const retryAvailable = !isPaymentReservationActive(payment)
+      const title = retryAvailable ? 'Payment unconfirmed · retry available' : 'Payment processing'
+      const note = retryAvailable ? provider + ' has not confirmed this attempt within 24 hours. If your account was debited, contact Gouri Agency before retrying.' : provider + ' is confirming the payment.'
+      add('processing-' + ref, title, note, payment.updatedAt || payment.submittedAt, retryAvailable ? 'failed' : 'payment')
+    }
     if (['Paid', 'Verified'].includes(payment.status)) add(`paid-${ref}`, 'Paid', `${formatMoney(payment.amount || payment.transactionAmount || 0)} received${provider ? ` via ${provider}` : ''}.`, payment.paidAt || payment.reviewedAt || payment.submittedAt, 'paid')
     if (payment.status === 'Failed') add(`failed-${ref}`, 'Payment failed', payment.failureReason || `${provider} did not confirm this payment.`, payment.failedAt || payment.updatedAt, 'failed')
     if (payment.status === 'Cancelled') add(`checkout-cancel-${ref}`, 'Payment attempt cancelled', `${provider} checkout was cancelled or expired.`, payment.updatedAt || payment.expiresAt, 'cancelled')
@@ -1244,14 +1249,29 @@ function submitPayuCheckout(paymentUrl, fields) {
   form.submit()
 }
 
+const clientProcessingPaymentStatuses = new Set(['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'])
+const clientAwaitingPaymentStatuses = new Set(['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'])
+const isPaymentReservationActive = (payment, now = Date.now()) => {
+  if (payment.status === 'Pending verification') return true
+  if (clientAwaitingPaymentStatuses.has(payment.status)) return Date.parse(payment.expiresAt || '') > now
+  if (!clientProcessingPaymentStatuses.has(payment.status)) return false
+  let releaseAt = Date.parse(payment.reconcileUntil || '')
+  if (!Number.isFinite(releaseAt)) {
+    const startedAt = Date.parse(payment.submittedAt || payment.createdAt || payment.updatedAt || '')
+    if (!Number.isFinite(startedAt)) return false
+    releaseAt = startedAt + 24 * 60 * 60 * 1000
+  }
+  return releaseAt > now
+}
 const paymentStatusLabel = payment => {
   if (payment.refundStatus === 'pending') return 'Refund processing'
   if (payment.refundStatus === 'processed') return 'Refunded'
   if (payment.refundStatus === 'partially_refunded') return 'Partially refunded'
   if (payment.refundStatus === 'failed') return 'Refund failed'
   if (payment.refundStatus === 'manual_review') return 'Agency review required'
-  if (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) <= Date.now()) return 'Reconciling payment'
-  return ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) ? 'Payment processing' : payment.status
+  if (clientAwaitingPaymentStatuses.has(payment.status) && Date.parse(payment.expiresAt || '') <= Date.now()) return 'Reconciling payment'
+  if (clientProcessingPaymentStatuses.has(payment.status)) return isPaymentReservationActive(payment) ? 'Payment processing' : 'Unconfirmed · retry available'
+  return payment.status
 }
 const paymentAppliedAmount = payment => Number(payment?.amountApplied ?? payment?.amount ?? 0)
 const paymentAllocationNote = payment => {
@@ -1309,8 +1329,8 @@ function PaymentSummary({ orders, title, className = '' }) {
   </section>
 }
 
-function getOrderAvailableBalance(order) {
-  const pending = (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
+function getOrderAvailableBalance(order, now = Date.now()) {
+  const pending = (order.payments || []).filter(payment => isPaymentReservationActive(payment, now)).reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
   const balance = order.status === 'Cancelled' ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0) - pending)
   return Math.round(balance * 100) / 100
 }
@@ -2660,14 +2680,16 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
   const cancelDisabledReason = getOrderCancellationDisabledReason(order, currentTime)
   const balance = cancelled ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0))
   const paymentHistory = (order.payments || []).filter(payment => ['Paid', 'Verified'].includes(payment.status) && !payment.refundStatus && !(payment.refunds || []).length)
-  const pending = (order.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((sum, payment) => sum + payment.amount, 0)
+  const paymentClock = Number.isFinite(currentTime) ? currentTime : Date.now()
+  const pending = (order.payments || []).filter(payment => isPaymentReservationActive(payment, paymentClock)).reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
+  const stalePaymentAttempt = (order.payments || []).some(payment => clientProcessingPaymentStatuses.has(payment.status) && !isPaymentReservationActive(payment, paymentClock))
   const payable = Math.max(0, balance - pending)
   const selectedGatewayName = ({ razorpay: 'Razorpay', cashfree: 'Cashfree', payu: 'PayU', easebuzz: 'Easebuzz' })[paymentMethod]
   const chargeBreakdown = [...calculateClientCharges(Number(amount) || 0, paymentCharges), ...calculateClientCharges(Number(amount) || 0, selectedGatewayName ? gatewayCharges[selectedGatewayName] || [] : [])]
   const chargeTotal = sumClientCharges(chargeBreakdown)
   const transactionTotal = Math.round(((Number(amount) || 0) + chargeTotal) * 100) / 100
   const profilePayable = profileOrders.filter(item => !['Cancelled', 'Rejected'].includes(item.status)).reduce((sum, item) => {
-    const reserved = (item.payments || []).filter(payment => payment.status === 'Pending verification' || ['Razorpay payment processing', 'Cashfree payment processing', 'PayU payment processing', 'Easebuzz payment processing'].includes(payment.status) || (['Awaiting Razorpay payment', 'Awaiting Cashfree payment', 'Awaiting PayU payment', 'Awaiting Easebuzz payment'].includes(payment.status) && Date.parse(payment.expiresAt) > Date.now())).reduce((total, payment) => total + Number(payment.amount || 0), 0)
+    const reserved = (item.payments || []).filter(payment => isPaymentReservationActive(payment, paymentClock)).reduce((total, payment) => total + Number(payment.amount || 0), 0)
     return sum + Math.max(0, Number(item.amountDue || 0) - Number(item.amountPaid || 0) - reserved)
   }, 0)
   useEffect(() => { if (paymentMode === 'full') setAmount(payable ? payable.toFixed(2) : '') }, [order.id, payable, paymentMode])
@@ -2879,6 +2901,7 @@ function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfree
     {activityOpen && <section className="client-order-timeline" aria-label={`Order progress for ${order.id}`}><strong>Order progress</strong>{orderTimeline.length ? <ol>{orderTimeline.map((event, index) => <li className={`timeline-${event.category}${index === orderTimeline.length - 1 ? ' is-latest' : ''}`} key={event.id}><span className="client-timeline-dot"/><div><b>{event.title}</b>{event.note && <small>{event.note}</small>}<time dateTime={event.at}>{formatTimestamp(event.at)} IST</time></div></li>)}</ol> : <p>There are no status updates yet.</p>}</section>}
     {order.promoApplied && <div className="order-promo-breakdown"><span>Order total before promo <strong>{formatMoney(order.amountDueBeforePromo)}</strong></span><span>{order.promoApplied.emoji || '🎉'} Promo code {order.promoApplied.code} <strong className="promo-discount-value">−{formatMoney(order.promoApplied.discount)}</strong></span><span>Amount due after discount <strong>{formatMoney(order.amountDue)}</strong></span>{!cancelled && <button type="button" className="text-button promo-remove-button" onClick={removePromo} disabled={promoBusy || busy || pending > 0} title={pending > 0 ? 'Wait for pending payments to finish before removing this promo code.' : undefined}>{promoBusy ? <LoadingAction loading label="Removing…"/> : 'Remove code'}</button>}</div>}
     <div className="client-payment-summary"><span>{order.promoApplied ? 'Total after discount' : 'Total'}: {formatMoney(order.amountDue)}</span><span>Paid: {formatMoney(order.amountPaid)}</span>{pending > 0 && <span>Awaiting confirmation: {formatMoney(pending)}</span>}{order.lastPaymentAt && <span>Last payment: {formatTimestamp(order.lastPaymentAt)}</span>}</div>
+    {stalePaymentAttempt && <p className="payment-setup-note payment-retry-notice" role="status">An earlier payment is still unconfirmed, but it no longer blocks another checkout. If your bank shows a debit for that attempt, contact Gouri Agency before paying again.</p>}
     {!cancelled && payable > 0 && <div className="client-pay-area payment-choice-area">
       {order.promoApplied ? <div className="promo-applied-notice"><span>{order.promoApplied.emoji || '🎉'}</span><div><strong>Discount applied</strong><small>{order.promoApplied.code} reduced this order by {formatMoney(order.promoApplied.discount)}.</small></div></div> : promoCode?.enabled && promoCode.code && pending <= 0 && <form className="client-promo-apply" onSubmit={applyPromo}><div className="client-promo-offer"><span>{promoCode.emoji || '🎉'}</span><div><strong>{promoCode.discountType === 'percent' ? `${promoCode.discountValue}% off` : `${formatMoney(promoCode.discountValue)} off`}</strong><small>Use {promoCode.code} on this order</small></div></div><div className="client-promo-entry"><input aria-label="Promo code" autoCapitalize="characters" value={promoInput} onChange={event => setPromoInput(event.target.value.toUpperCase())} placeholder="Enter promo code" maxLength="24"/><button type="submit" className="button outline" disabled={promoBusy || busy || !promoInput.trim()}>{promoBusy ? <LoadingAction loading label="Applying…"/> : 'Apply code'}</button></div></form>}
       <div className="pay-now-bar"><div><strong>Payment due now: {formatMoney(payable)}</strong><small>You can pay the full balance or make a partial payment.</small></div><button type="button" className="button dark" disabled={busy} onClick={() => setPaymentOptionsOpen(open => !open)}>{paymentOptionsOpen ? 'Close payment options' : 'Pay now'} <ArrowUpRight size={15}/></button></div>
