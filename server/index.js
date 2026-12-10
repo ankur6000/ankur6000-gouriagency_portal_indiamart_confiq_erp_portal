@@ -46,6 +46,7 @@ const publicSiteStatsCollection = mongoDb.collection('public_site_stats')
 const clientSessionRecords = mongoDb.collection('client_sessions')
 const portalStateBucket = new GridFSBucket(mongoDb, { bucketName: 'portal_state_snapshots' })
 const homeSliderAssetBucket = new GridFSBucket(mongoDb, { bucketName: 'home_slider_assets' })
+const founderPhotoBucket = new GridFSBucket(mongoDb, { bucketName: 'founder_photos' })
 const profileUpdateAuthorizationBucket = new GridFSBucket(mongoDb, { bucketName: 'profile_update_authorization_letters' })
 async function readGridFsBuffer(bucket, fileId) {
   const chunks = []
@@ -554,6 +555,21 @@ function loadLegacyNextOrderId() {
     throw new Error(`Could not load the legacy order sequence: ${error.message}`)
   }
 }
+const DEFAULT_FOUNDERS = [
+  { id: 'jagneswar-upadhyay', name: 'Mr. Jagneswar Upadhyay', email: 'upadhyayjagneswar@gmail.com' },
+  { id: 'subrata-kumar-das', name: 'Mr. Subrata Kumar Das', email: 'dbachchu@gmail.com' }
+]
+function normalizeFounderSettings(value) {
+  const supplied = Array.isArray(value) ? value : []
+  return DEFAULT_FOUNDERS.map(defaultFounder => {
+    const item = supplied.find(founder => founder?.id === defaultFounder.id) || {}
+    const email = normalizeEmailAddress(item.email)
+    const photoId = typeof item.photoId === 'string' && /^[a-f0-9-]{36}$/i.test(item.photoId) ? item.photoId : ''
+    const photoType = ['image/jpeg', 'image/png'].includes(item.photoType) ? item.photoType : ''
+    const photoName = typeof item.photoName === 'string' ? item.photoName.replace(/[<>:"|?*\\/\x00-\x1f]/g, '_').slice(0, 100) : ''
+    return { ...defaultFounder, email: emailAddressPattern.test(email) ? email : defaultFounder.email, photoId, photoType, photoName }
+  })
+}
 function normalizePortalState(state = {}) {
   return {
     orders: Array.isArray(state.orders) ? state.orders : [],
@@ -568,6 +584,7 @@ function normalizePortalState(state = {}) {
     adminCredentials: normalizeAdminCredentialRecord(state.adminCredentials),
     adminLastLoginAt: typeof state.adminLastLoginAt === 'string' && Number.isFinite(Date.parse(state.adminLastLoginAt)) ? state.adminLastLoginAt : '',
     homeSlider: normalizeHomeSlider(state.homeSlider),
+    founders: normalizeFounderSettings(state.founders),
     notices: normalizeHomeNotices(state.notices),
     nextEmailSerial: Number.isSafeInteger(state.nextEmailSerial) && state.nextEmailSerial >= 100000000000000 && state.nextEmailSerial <= 999999999999999 ? state.nextEmailSerial : null,
     nextProfileId: Number.isInteger(state.nextProfileId) && state.nextProfileId >= 1001 ? state.nextProfileId : 1001,
@@ -619,6 +636,7 @@ let adminLastLoginAt = savedState.adminLastLoginAt
 const adminCredentialsMigrated = adminCredentials.email === normalizeEmailAddress('admin@gouri.agency') && verifyAdminPassword('gouri123', adminCredentials)
 if (adminCredentialsMigrated) adminCredentials = createAdminCredentialRecord(DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD)
 let homeSlider = normalizeHomeSlider(savedState.homeSlider)
+let founders = normalizeFounderSettings(savedState.founders)
 const latestExistingSerial = emailOutbox.reduce((latest, job) => Math.max(latest, /^\d{15}$/.test(job.serial || '') ? Number(job.serial) : 0), 0)
 let nextEmailSerial = Math.max(savedState.nextEmailSerial || createEmailSerialSeed(), latestExistingSerial + 1)
 function reserveEmailSerial() {
@@ -742,6 +760,7 @@ function installPortalState(state) {
   adminCredentials = normalized.adminCredentials
   adminLastLoginAt = normalized.adminLastLoginAt
   homeSlider = normalized.homeSlider
+  founders = normalized.founders
   notices.splice(0, notices.length, ...normalized.notices)
   const latestSerial = emailOutbox.reduce((latest, job) => Math.max(latest, /^\d{15}$/.test(job.serial || '') ? Number(job.serial) : 0), 0)
   nextEmailSerial = Math.max(normalized.nextEmailSerial || createEmailSerialSeed(), latestSerial + 1)
@@ -785,7 +804,7 @@ async function writePortalStateSnapshot() {
   const state = {
     version: 1, orders, profiles: [...profilesByGst.values()], trash, emailOutbox, communicationMessages,
     processedRazorpayEvents: [...processedRazorpayEvents], processedCashfreeEvents: [...processedCashfreeEvents],
-    paymentSettings, emailSettings, adminCredentials, adminLastLoginAt, homeSlider, notices,
+    paymentSettings, emailSettings, adminCredentials, adminLastLoginAt, homeSlider, founders, notices,
     nextEmailSerial, nextProfileId, nextOrderId: nextId
   }
   const snapshot = await gzipAsync(Buffer.from(JSON.stringify(state)))
@@ -3413,6 +3432,12 @@ const json = async (res, status, data) => {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify(data))
 }
+function founderPayload() {
+  return founders.map(({ id, name, email, photoId, photoType }) => ({
+    id, name, email,
+    photoUrl: photoId ? '/api/founders/images/' + photoId + '.' + (photoType === 'image/jpeg' ? 'jpg' : 'png') : ''
+  }))
+}
 function homeSliderPayload() {
   return {
     enabled: homeSlider.enabled,
@@ -4162,6 +4187,21 @@ const server = http.createServer(async (req, res) => {
       return holidayJson(res, 503, { error: `The ${year} holiday list is not published by the data source yet. ${error.message}` }, 'no-store')
     }
   }
+  const founderImageMatch = /^\/api\/founders\/images\/([a-f0-9-]{36}\.(?:jpg|png))$/i.exec(url.pathname)
+  if (req.method === 'GET' && founderImageMatch) {
+    const [assetId, extension] = founderImageMatch[1].split('.')
+    try {
+      const file = await mongoDb.collection('founder_photos.files').findOne({ 'metadata.assetId': assetId, 'metadata.kind': 'founder-photo' })
+      if (!file || (extension === 'jpg' ? file.contentType !== 'image/jpeg' : file.contentType !== 'image/png')) return json(res, 404, { error: 'Founder photo not found.' })
+      res.writeHead(200, { 'Content-Type': file.contentType, 'Content-Length': file.length, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' })
+      const stream = founderPhotoBucket.openDownloadStream(file._id)
+      stream.once('error', () => { if (!res.headersSent) json(res, 404, { error: 'Founder photo not found.' }); else res.destroy() })
+      return stream.pipe(res)
+    } catch {
+      return json(res, 404, { error: 'Founder photo not found.' })
+    }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/founders') return json(res, 200, { founders: founderPayload() })
   const sliderImageMatch = /^\/api\/home-slider\/images\/([a-f0-9-]{36}\.(?:jpg|png))$/.exec(url.pathname)
   if (req.method === 'GET' && sliderImageMatch) {
     const fileName = sliderImageMatch[1]
@@ -5625,6 +5665,70 @@ const server = http.createServer(async (req, res) => {
     for (const otherToken of adminSessions) if (otherToken !== token) adminSessions.delete(otherToken)
     persistPortalState()
     return json(res, 200, { adminLoginId: adminCredentials.email, otherSessionsSignedOut: true })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/founders') {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
+    return json(res, 200, { founders: founderPayload() })
+  }
+  if (req.method === 'PUT' && url.pathname === '/api/admin/founders') {
+    const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+    if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
+    const body = await readJson(req, res)
+    if (!body) return
+    if (!Array.isArray(body.founders) || body.founders.length !== DEFAULT_FOUNDERS.length) return json(res, 400, { error: 'Both founder contact records are required.' })
+    const previousFounders = founders
+    const stagedAssetIds = []
+    const nextFounders = []
+    for (const defaultFounder of DEFAULT_FOUNDERS) {
+      const supplied = body.founders.find(item => item?.id === defaultFounder.id)
+      if (!supplied) return json(res, 400, { error: 'A founder contact record is missing.' })
+      const email = normalizeEmailAddress(supplied.email)
+      if (!emailAddressPattern.test(email)) return json(res, 400, { error: 'Enter a valid email address for ' + defaultFounder.name + '.' })
+      const previous = previousFounders.find(item => item.id === defaultFounder.id)
+      let photoId = previous?.photoId || ''
+      let photoType = previous?.photoType || ''
+      let photoName = previous?.photoName || ''
+      if (supplied.clearPhoto === true) { photoId = ''; photoType = ''; photoName = '' }
+      if (supplied.photoUpload) {
+        if (!validUpload(supplied.photoUpload, ['image/jpeg', 'image/png'])) return json(res, 400, { error: 'Upload a valid JPG or PNG photo for ' + defaultFounder.name + '.' })
+        const bytes = Buffer.from(supplied.photoUpload.data.slice(supplied.photoUpload.data.indexOf(',') + 1), 'base64')
+        if (bytes.length > 2 * 1024 * 1024) return json(res, 400, { error: 'Each founder photo must be 2 MB or smaller.' })
+        const extension = supplied.photoUpload.type === 'image/jpeg' ? 'jpg' : 'png'
+        photoId = randomUUID()
+        photoType = supplied.photoUpload.type
+        photoName = supplied.photoUpload.name.split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_').slice(0, 100) || (defaultFounder.id + '.' + extension)
+        try {
+          await uploadGridFsBuffer(founderPhotoBucket, 'founder-' + photoId + '.' + extension, bytes, { kind: 'founder-photo', assetId: photoId, name: photoName }, photoType)
+          stagedAssetIds.push(photoId)
+        } catch {
+          for (const id of stagedAssetIds) {
+            const file = await mongoDb.collection('founder_photos.files').findOne({ 'metadata.assetId': id }).catch(() => null)
+            if (file) await deleteGridFsFile(founderPhotoBucket, file._id).catch(() => {})
+          }
+          return json(res, 503, { error: 'MongoDB Atlas could not store the founder photo. Please try again.' })
+        }
+      }
+      nextFounders.push({ ...defaultFounder, email, photoId, photoType, photoName })
+    }
+    founders = normalizeFounderSettings(nextFounders)
+    try {
+      await persistPortalState()
+    } catch {
+      founders = previousFounders
+      for (const id of stagedAssetIds) {
+        const file = await mongoDb.collection('founder_photos.files').findOne({ 'metadata.assetId': id }).catch(() => null)
+        if (file) await deleteGridFsFile(founderPhotoBucket, file._id).catch(() => {})
+      }
+      return json(res, 503, { error: 'MongoDB Atlas could not save the founder contacts. Please try again.' })
+    }
+    const activePhotoIds = new Set(founders.map(item => item.photoId).filter(Boolean))
+    for (const oldFounder of previousFounders) {
+      if (!oldFounder.photoId || activePhotoIds.has(oldFounder.photoId)) continue
+      const file = await mongoDb.collection('founder_photos.files').findOne({ 'metadata.assetId': oldFounder.photoId })
+      if (file) await deleteGridFsFile(founderPhotoBucket, file._id).catch(error => console.error('Could not remove an old founder photo:', error.message))
+    }
+    return json(res, 200, { founders: founderPayload() })
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/home-slider') {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')

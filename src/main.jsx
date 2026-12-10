@@ -2665,6 +2665,103 @@ function HomeSliderSettings({ token }) {
   </section>
 }
 
+const DEFAULT_CONTACT_FOUNDERS = [
+  { id: 'jagneswar-upadhyay', name: 'Mr. Jagneswar Upadhyay', email: 'upadhyayjagneswar@gmail.com', photoUrl: '' },
+  { id: 'subrata-kumar-das', name: 'Mr. Subrata Kumar Das', email: 'dbachchu@gmail.com', photoUrl: '' }
+]
+function FounderFlipCard({ founder, initials }) {
+  const [flipped, setFlipped] = useState(false)
+  return <article className="founder-card-scene">
+    <div className={'founder-card-inner' + (flipped ? ' is-flipped' : '')}>
+      <button type="button" className="founder-card-face founder-card-front" aria-label={'Show email address for ' + founder.name} aria-hidden={flipped} tabIndex={flipped ? -1 : 0} onClick={() => setFlipped(true)}>
+        <span className="founder-card-photo">{founder.photoUrl ? <img src={founder.photoUrl} alt={founder.name}/> : <span aria-hidden="true">{initials}</span>}</span>
+        <span className="founder-card-copy"><small>FOUNDER</small><strong>{founder.name}</strong><em>Click to view email</em></span>
+        <ArrowUpRight className="founder-card-hint" size={16}/>
+      </button>
+      <div className="founder-card-face founder-card-back" aria-hidden={!flipped}>
+        <div className="founder-card-back-heading"><span>CONTACT FOUNDER</span><button type="button" aria-label="Show founder profile" tabIndex={flipped ? 0 : -1} onClick={() => setFlipped(false)}>Back</button></div>
+        <a href={'mailto:' + founder.email} tabIndex={flipped ? 0 : -1}><Mail size={19}/><span><small>EMAIL US</small><strong>{founder.email}</strong></span><ArrowUpRight size={15}/></a>
+      </div>
+    </div>
+  </article>
+}
+function ContactFounders() {
+  const [founders, setFounders] = useState(DEFAULT_CONTACT_FOUNDERS)
+  useEffect(() => {
+    let cancelled = false
+    fetch(API + '/founders', { cache: 'no-store' })
+      .then(async response => {
+        const data = await readApiJson(response, 'Could not load founder contacts.')
+        if (!response.ok) throw new Error(data.error || 'Could not load founder contacts.')
+        if (!cancelled && Array.isArray(data.founders)) setFounders(DEFAULT_CONTACT_FOUNDERS.map(defaultFounder => data.founders.find(item => item.id === defaultFounder.id) || defaultFounder))
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+  return <section className="contact-card contact-card-wide founders-card">
+    <span className="contact-kicker">MEET OUR FOUNDERS</span>
+    <h2>Gouri Agency leadership</h2>
+    <div className="founder-grid">{founders.map((founder, index) => <FounderFlipCard key={founder.id} founder={founder} initials={index === 0 ? 'JU' : 'SD'}/>)}</div>
+  </section>
+}
+function FounderSettings({ token }) {
+  const [founders, setFounders] = useState(DEFAULT_CONTACT_FOUNDERS.map(item => ({ ...item, photoUpload: null, clearPhoto: false })))
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const [isError, setIsError] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    fetch(API + '/admin/founders', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })
+      .then(async response => {
+        const data = await readApiJson(response, 'Could not load founder settings.')
+        if (!response.ok) throw new Error(data.error || 'Could not load founder settings.')
+        if (!cancelled && Array.isArray(data.founders)) setFounders(data.founders.map(item => ({ ...item, photoUpload: null, clearPhoto: false })))
+      })
+      .catch(error => { if (!cancelled) { setMessage(error.message || 'Could not load founder settings.'); setIsError(true) } })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [token])
+  const updateFounder = (id, changes) => setFounders(current => current.map(item => item.id === id ? { ...item, ...changes } : item))
+  const selectPhoto = async (id, file) => {
+    if (!file) return
+    setMessage(''); setIsError(false)
+    try {
+      const photoUpload = await encodeUpload(file, 'Founder photo', ['image/jpeg', 'image/png'], 2 * 1024 * 1024)
+      updateFounder(id, { photoUpload, clearPhoto: false })
+    } catch (error) { setMessage(error.message || 'Could not load this photo.'); setIsError(true) }
+  }
+  const save = async event => {
+    event.preventDefault()
+    setSaving(true); setMessage(''); setIsError(false)
+    try {
+      const response = await fetch(API + '/admin/founders', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ founders: founders.map(({ id, email, photoUpload, clearPhoto }) => ({ id, email, photoUpload, clearPhoto })) })
+      })
+      const data = await readApiJson(response, 'Could not save founder settings.')
+      if (!response.ok) throw new Error(data.error || 'Could not save founder settings.')
+      setFounders(data.founders.map(item => ({ ...item, photoUpload: null, clearPhoto: false })))
+      setMessage('Founder photos and contact emails are saved and now appear on the Contact Us page.')
+      notifyActionSuccess('Founder contact details updated.')
+    } catch (error) { setMessage(error.message || 'Could not save founder settings.'); setIsError(true) }
+    finally { setSaving(false) }
+  }
+  return <section className="dash-panel founder-settings-panel">
+    <div className="panel-heading"><div><span className="eyebrow">CONTACT PAGE</span><h2>Founder profiles</h2><p>Upload founder portraits and update the email links shown on the Contact Us page.</p></div><Mail size={22}/></div>
+    <form className="founder-settings-form" onSubmit={save}>
+      {founders.map(founder => <article className="founder-settings-row" key={founder.id}>
+        <div className="founder-settings-preview">{founder.photoUpload?.data || founder.photoUrl ? <img src={founder.photoUpload?.data || founder.photoUrl} alt={founder.name + ' preview'}/> : <span>{founder.id === 'jagneswar-upadhyay' ? 'JU' : 'SD'}</span>}</div>
+        <div className="founder-settings-fields"><strong>{founder.name}</strong>
+          <label>Email address<input type="email" required maxLength={254} value={founder.email} disabled={loading || saving} onChange={event => updateFounder(founder.id, { email: event.target.value })}/></label>
+          <div className="founder-settings-photo-actions"><label className="button outline">{founder.photoUrl || founder.photoUpload ? 'Replace photo' : 'Upload photo'}<input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" disabled={loading || saving} onChange={event => selectPhoto(founder.id, event.target.files?.[0])}/></label>{(founder.photoUrl || founder.photoUpload) && <button type="button" className="button outline compact" disabled={loading || saving} onClick={() => updateFounder(founder.id, { photoUrl: '', photoUpload: null, clearPhoto: true })}>Remove photo</button>}<small>JPG or PNG, maximum 2 MB.</small></div>
+        </div>
+      </article>)}
+      <div className="founder-settings-footer"><button className="button dark" type="submit" disabled={loading || saving}>{saving ? <LoadingAction label="Saving founder profiles…"/> : <>Save founder profiles <Check size={15}/></>}</button>{message && <small className={'payment-message' + (isError ? ' error' : '')} role={isError ? 'alert' : 'status'}>{message}</small>}</div>
+    </form>
+  </section>
+}
 function ClientPaymentOrder({ order, profileOrders = [], razorpayKeyId, cashfreeEnabled, cashfreeEnvironment, payuEnabled, easebuzzEnabled, bankTransferDetails, promoCode, paymentCharges = [], gatewayCharges = {}, token, onUpdated, onPaymentSuccess, currentTime, showActivityByDefault = false, showApprovalDate = false }) {
   const [activityOpen, setActivityOpen] = useState(showActivityByDefault)
   const [amount, setAmount] = useState('')
@@ -4703,20 +4800,7 @@ function App() {
               ['8250558137', '918250558137']
             ].map(([phone, whatsappNumber]) => <a key={phone} href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent('*Hi, I am an IndiaMART customer.*')}`} target="_blank" rel="noopener noreferrer"><span className="contact-method-value"><WhatsApp size={15}/>{phone}</span><ArrowUpRight size={14}/></a>)}</div>
           </section>
-          <section className="contact-card contact-card-wide founders-card">
-            <span className="contact-kicker">MEET OUR FOUNDERS</span>
-            <h2>Gouri Agency leadership</h2>
-            <div className="founder-grid">
-              <article className="founder-profile">
-                <span className="founder-monogram" aria-hidden="true">JU</span>
-                <div><span className="founder-role">FOUNDER</span><h3>Mr. Jagneswar Upadhyay</h3></div>
-              </article>
-              <article className="founder-profile">
-                <span className="founder-monogram" aria-hidden="true">SD</span>
-                <div><span className="founder-role">FOUNDER</span><h3>Mr. Subrata Kumar Das</h3></div>
-              </article>
-            </div>
-          </section>
+          <ContactFounders/>
           <section className="contact-card contact-card-wide">
             <span className="contact-kicker">VISIT THE SHOP</span>
             <h2>Our address</h2>
@@ -4985,7 +5069,7 @@ function App() {
         {adminTab === 'communications' && <CommunicationsPanel token={user.token} role="admin" profiles={profiles}/>}
         {adminTab === 'email' && <EmailDeliverySettings token={user.token}/>}
         {adminTab === 'access' && <AdminAccessSettings token={user.token}/>}
-        {adminTab === 'settings' && <><HomeSliderSettings token={user.token}/><OrderIntakeSettings token={user.token} onUpdated={setOrderIntakeSettings}/><DueReminderSettings token={user.token}/></>}
+        {adminTab === 'settings' && <><HomeSliderSettings token={user.token}/><FounderSettings token={user.token}/><OrderIntakeSettings token={user.token} onUpdated={setOrderIntakeSettings}/><DueReminderSettings token={user.token}/></>}
         {adminTab === 'courier' && <AdminExternalPortalPanel portalKey="courier" onOpen={() => setExternalPortal('courier')}/>}
         {adminTab === 'eway' && <AdminExternalPortalPanel portalKey="eway" onOpen={() => setExternalPortal('eway')}/>}
         {adminTab === 'profiles' && <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">GST-MATCHED PROFILES</span><h2>Customers and orders</h2></div><div className="admin-profile-header-actions"><button className="button outline archive-button" disabled={!profiles.some(hasProfileDocuments) || downloadingArchive === 'all'} onClick={() => downloadProfileDocuments()}>{downloadingArchive === 'all' ? <LoadingAction loading label="Preparing archive…"/> : <>Download all documents (.RAR) <ArrowDown size={15}/></>}</button><span className="count-pill">{orders.length} orders</span></div></div>
