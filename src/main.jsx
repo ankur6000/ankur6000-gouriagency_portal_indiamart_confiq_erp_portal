@@ -4703,6 +4703,20 @@ function App() {
               ['8250558137', '918250558137']
             ].map(([phone, whatsappNumber]) => <a key={phone} href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent('*Hi, I am an IndiaMART customer.*')}`} target="_blank" rel="noopener noreferrer"><span className="contact-method-value"><WhatsApp size={15}/>{phone}</span><ArrowUpRight size={14}/></a>)}</div>
           </section>
+          <section className="contact-card contact-card-wide founders-card">
+            <span className="contact-kicker">MEET OUR FOUNDERS</span>
+            <h2>Gouri Agency leadership</h2>
+            <div className="founder-grid">
+              <article className="founder-profile">
+                <span className="founder-monogram" aria-hidden="true">JU</span>
+                <div><span className="founder-role">FOUNDER</span><h3>Mr. Jagneswar Upadhyay</h3></div>
+              </article>
+              <article className="founder-profile">
+                <span className="founder-monogram" aria-hidden="true">SD</span>
+                <div><span className="founder-role">FOUNDER</span><h3>Mr. Subrata Kumar Das</h3></div>
+              </article>
+            </div>
+          </section>
           <section className="contact-card contact-card-wide">
             <span className="contact-kicker">VISIT THE SHOP</span>
             <h2>Our address</h2>

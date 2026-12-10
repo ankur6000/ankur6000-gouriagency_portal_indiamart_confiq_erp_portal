@@ -2799,3 +2799,12 @@ p{line-height:1.7}
 @keyframes login-orb-drift{from{transform:translate3d(0,0,0) scale(.96)}to{transform:translate3d(18px,-14px,0) scale(1.06)}}
 @keyframes login-gloss-breathe{from{opacity:.72}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.login-card .role-tabs button,.login-card .button.dark.full{transition:none}.login-showcase:after,.login-card:before{animation:none}}
+
+/* Founder cards on the public contact page */
+.founders-card{background:linear-gradient(135deg,#fbfcfa 0%,#f1f6f0 100%)}
+.founder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.founder-profile{display:flex;align-items:center;gap:14px;min-width:0;padding:17px;border:1px solid #dfe7dd;border-radius:8px;background:#ffffffc9;box-shadow:inset 0 1px 0 #fff,0 8px 20px #26352a08}
+.founder-monogram{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border:1px solid #d2e0d2;border-radius:50%;background:linear-gradient(145deg,#fff,#e7f0e6);color:#315b47;font:700 12px 'Manrope';letter-spacing:.4px;box-shadow:0 4px 12px #315b4715}
+.founder-role{color:#849086;font-size:8px;font-weight:700;letter-spacing:1.25px}
+.founder-profile h3{margin:5px 0 0;color:#26352d;font:600 15px 'Manrope';letter-spacing:-.25px}
+@media(max-width:600px){.founder-grid{grid-template-columns:1fr;gap:9px}.founder-profile{padding:14px}.founder-profile h3{font-size:14px}}
