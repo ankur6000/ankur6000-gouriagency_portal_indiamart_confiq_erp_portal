@@ -5149,6 +5149,7 @@ function App() {
 
       {page === 'login' && <main className={`login-page login-page-${role}`}>
         <aside className="login-showcase" aria-label={role === 'admin' ? 'Gouri Agency administration portal' : 'Gouri Agency client portal'}>
+          <span className="login-showcase-motion" aria-hidden="true"/><span className="login-showcase-border-glow" aria-hidden="true"/>
           <div className="login-showcase-brand"><Mark/><span><strong>GOURI AGENCY</strong><small>WHOLESALE PHARMACEUTICAL DISTRIBUTION</small></span></div>
           <div className="login-showcase-copy">
             <span className="login-showcase-kicker"><LockKeyhole size={13}/> {role === 'admin' ? 'ADMINISTRATOR ACCESS' : 'SECURE CLIENT PORTAL'}</span>

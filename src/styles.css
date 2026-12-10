@@ -2778,6 +2778,12 @@ p{line-height:1.7}
 .login-page-admin .login-showcase{background:radial-gradient(ellipse at 18% 0%,#ffffff36,transparent 42%),radial-gradient(ellipse at 105% 92%,#b7a9ff45,transparent 44%),linear-gradient(145deg,#252e59 0%,#3d4785 56%,#665a9b 100%);box-shadow:inset 0 1px 0 #ffffff61,inset 0 -22px 46px #20204426,0 24px 55px #33345c25}
 .login-page-admin .login-showcase:after{background:radial-gradient(circle,#d7beff55 0%,#a994ed28 36%,transparent 72%)}
 .login-page-admin .login-showcase-points svg{color:#e3d6ff}
+@property --login-border-angle{syntax:'<angle>';inherits:false;initial-value:0deg}
+.login-showcase{background-size:155% 155%,155% 155%,180% 180%;animation:login-panel-atmosphere 22s ease-in-out infinite alternate,login-showcase-glow 8s ease-in-out infinite}
+.login-showcase>*:not(.login-showcase-motion):not(.login-showcase-border-glow){position:relative;z-index:1}
+.login-showcase-motion{position:absolute;z-index:0;inset:-30%;pointer-events:none;opacity:.48;background:linear-gradient(118deg,transparent 39%,#b9f5d41a 47%,#ffffff24 50%,#c5cbff18 53%,transparent 62%);transform:translate3d(-42%,0,0) rotate(-7deg);animation:login-light-sweep 16s ease-in-out infinite}
+.login-showcase-border-glow{position:absolute;z-index:2;inset:0;padding:1.5px;border-radius:inherit;pointer-events:none;background:conic-gradient(from var(--login-border-angle),#73d7b0,#b8b4ff,#f2dc9a,#70cdb8,#73d7b0);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:drop-shadow(0 0 5px #85e2c24d);opacity:.76;animation:login-border-rotate 11s linear infinite}
+.login-page-admin .login-showcase-border-glow{background:conic-gradient(from var(--login-border-angle),#a6ddcf,#a7b1ff,#e7c9fd,#f0d98d,#a6ddcf);filter:drop-shadow(0 0 6px #b5a6ff55)}
 .login-page-admin .login-card>.eyebrow{border-color:#e7e3f4;background:#f5f3fb;color:#625a86}
 .login-page-admin .login-card .role-tabs button.selected{border-color:#ece9f7;color:#3b3b68}
 .login-card form{gap:17px}
@@ -2798,7 +2804,13 @@ p{line-height:1.7}
 @media(max-width:600px){.login-page{width:calc(100% - 24px);gap:11px;padding:16px 0 30px}.login-page:before{inset:9px -7px 15px;border-radius:20px}.login-showcase{gap:13px;padding:19px 18px;border-radius:16px}.login-showcase-brand .brand-mark{width:39px;height:39px;flex-basis:39px;font-size:16px}.login-showcase-brand strong{font-size:10px}.login-showcase-brand small{font-size:7px;letter-spacing:.8px}.login-showcase-copy{margin:1px 0}.login-showcase-copy h2{margin:11px 0 8px;font-size:35px;letter-spacing:-1.9px}.login-showcase-copy p{font-size:11px;line-height:1.65}.login-showcase-points{gap:9px}.login-showcase-points>div{align-items:flex-start;font-size:9px;line-height:1.45}.login-showcase-points>div svg{width:24px;height:24px;flex:0 0 24px}.login-showcase-caption{font-size:7px}.login-card{padding:24px 19px;border-radius:16px}.login-card h1{margin-top:15px;font-size:38px}.login-card>p{margin-bottom:18px;font-size:12px}.login-card form{gap:14px}.login-card .google-login-panel{padding:12px}.login-card .login-method-divider{white-space:normal;text-align:center;line-height:1.5}.login-card .login-terms-row{align-items:flex-start}}
 @keyframes login-orb-drift{from{transform:translate3d(0,0,0) scale(.96)}to{transform:translate3d(18px,-14px,0) scale(1.06)}}
 @keyframes login-gloss-breathe{from{opacity:.72}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){.login-card .role-tabs button,.login-card .button.dark.full{transition:none}.login-showcase:after,.login-card:before{animation:none}}
+@keyframes login-panel-atmosphere{0%{background-position:0% 0%,100% 100%,0% 0%}100%{background-position:100% 20%,0% 70%,100% 100%}}
+@keyframes login-showcase-glow{0%,100%{box-shadow:inset 0 1px 0 #ffffff55,inset 0 -22px 46px #102a2022,0 24px 55px #1b50371f,0 0 14px #69d8af18}50%{box-shadow:inset 0 1px 0 #ffffff66,inset 0 -22px 46px #102a2022,0 24px 55px #1b50371f,0 0 19px #b9a8ff24}}
+.login-page-admin .login-showcase{animation:login-panel-atmosphere 22s ease-in-out infinite alternate,login-admin-showcase-glow 8s ease-in-out infinite}
+@keyframes login-admin-showcase-glow{0%,100%{box-shadow:inset 0 1px 0 #ffffff61,inset 0 -22px 46px #20204426,0 24px 55px #33345c25,0 0 15px #9e9dff1f}50%{box-shadow:inset 0 1px 0 #ffffff70,inset 0 -22px 46px #20204426,0 24px 55px #33345c25,0 0 20px #efcaf324}}
+@keyframes login-light-sweep{0%,18%{transform:translate3d(-42%,0,0) rotate(-7deg);opacity:.12}65%,100%{transform:translate3d(42%,0,0) rotate(-7deg);opacity:.48}}
+@keyframes login-border-rotate{to{--login-border-angle:360deg}}
+@media(prefers-reduced-motion:reduce){.login-card .role-tabs button,.login-card .button.dark.full{transition:none}.login-showcase:after,.login-card:before,.login-showcase,.login-showcase-motion,.login-showcase-border-glow{animation:none}.login-showcase-border-glow{background:linear-gradient(120deg,#7bd8b2,#b9b4ff,#efd98f)}}
 
 /* Founder cards on the public contact page */
 .founders-card{background:linear-gradient(135deg,#fbfcfa 0%,#f1f6f0 100%)}
