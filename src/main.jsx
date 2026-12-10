@@ -2195,6 +2195,7 @@ function EmailDeliverySettings({ token }) {
   const [settings, setSettings] = useState({ fromName: 'Gouri Agency', fromAddress: 'donotreplygouriagencymailbox@gmail.com' })
   const [allowedFromAddresses, setAllowedFromAddresses] = useState([])
   const [deliveryStatus, setDeliveryStatus] = useState({ provider: 'Brevo', configured: false })
+  const [ccText, setCcText] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -2209,6 +2210,7 @@ function EmailDeliverySettings({ token }) {
           setSettings(data.emailSettings)
           setAllowedFromAddresses(data.allowedFromAddresses || [])
           setDeliveryStatus({ provider: data.emailProvider || 'Brevo', configured: data.emailConfigured === true })
+          setCcText((data.emailSettings?.ccEmails || []).join('\n'))
         }
       })
       .catch(error => { if (!cancelled) { setMessage(error.message || 'Could not load email settings.'); setIsError(true) } })
@@ -2217,19 +2219,26 @@ function EmailDeliverySettings({ token }) {
   }, [token])
   const save = async event => {
     event.preventDefault()
+    const ccEmails = ccText.split(/[\n,;]+/).map(address => address.trim()).filter(Boolean)
+    if (ccEmails.length > 20 || ccEmails.some(address => !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(address))) {
+      setMessage('Enter up to 20 valid CC email addresses, or leave the field empty.')
+      setIsError(true)
+      return
+    }
     setSaving(true); setMessage(''); setIsError(false)
     try {
       const response = await fetch(`${API}/admin/email-settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(settings)
+        body: JSON.stringify({ ...settings, ccEmails })
       })
       const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Could not save email settings.')
       setSettings(data.emailSettings)
       setAllowedFromAddresses(data.allowedFromAddresses || [])
       setDeliveryStatus({ provider: data.emailProvider || 'Brevo', configured: data.emailConfigured === true })
-      setMessage('Email sender settings saved. Automated emails go only to their intended recipient.')
+      setCcText((data.emailSettings.ccEmails || []).join('\n'))
+      setMessage('Email sender and optional CC settings saved.')
       notifyActionSuccess('Email sender settings saved.')
     } catch (error) {
       setMessage(error.message || 'Could not save email settings.')
@@ -2237,12 +2246,13 @@ function EmailDeliverySettings({ token }) {
     } finally { setSaving(false) }
   }
   return <section className="dash-panel email-delivery-settings">
-    <div className="panel-heading"><div><span className="eyebrow">EMAIL DELIVERY</span><h2>Sender settings</h2><p>Automated emails are sent only to their intended recipient.</p></div><Mail size={22}/></div>
+    <div className="panel-heading"><div><span className="eyebrow">EMAIL DELIVERY</span><h2>Sender settings</h2><p>Optional CC recipients are empty by default and can be added here.</p></div><Mail size={22}/></div>
     <p className={`email-delivery-help${deliveryStatus.configured ? '' : ' error'}`} role="status">Delivery service: <strong>{deliveryStatus.provider}</strong>{deliveryStatus.configured ? ' · ready' : ' · add the Brevo API key in Render to enable delivery'}</p>
     <form className="email-delivery-form" onSubmit={save}>
       <div className="email-delivery-grid">
         <label>Sender display name<input type="text" maxLength="80" value={settings.fromName} disabled={loading || saving} onChange={event => { setSettings(current => ({ ...current, fromName: event.target.value })); setMessage(''); setIsError(false) }} required /></label>
         <label>From email address<input type="email" list="gouri-authorized-senders" value={settings.fromAddress} disabled={loading || saving} onChange={event => { setSettings(current => ({ ...current, fromAddress: event.target.value })); setMessage(''); setIsError(false) }} required /><datalist id="gouri-authorized-senders">{allowedFromAddresses.map(address => <option key={address} value={address}/>)}</datalist></label>
+        <label className="email-cc-field">Optional CC email addresses<textarea rows="3" value={ccText} disabled={loading || saving} onChange={event => { setCcText(event.target.value); setMessage(''); setIsError(false) }} placeholder="Leave empty to send no CC"/><small>Separate addresses with commas or new lines. Up to 20 addresses. These are copied on automated emails.</small></label>
       </div>
       <p className="email-delivery-help">Brevo sends automated notifications and PDF attachments. The From address must be a verified Brevo sender. Add the API key as <code>BREVO_API_KEY</code> in Render; add any sender choices to <code>BREVO_ALLOWED_FROM_ADDRESSES</code>.</p>
       <button className="button dark" type="submit" disabled={loading || saving}>{loading || saving ? <LoadingAction loading label={loading ? 'Loading email settings…' : 'Saving email settings…'}/> : <>Save email settings <Check size={15}/></>}</button>

@@ -281,8 +281,10 @@ const EMAIL_REPLY_TO = normalizeEmailAddress(process.env.EMAIL_REPLY_TO || confi
 function normalizeEmailSettings(settings) {
   const requestedFrom = normalizeEmailAddress(settings?.fromAddress)
   const fromAddress = EMAIL_ALLOWED_FROM_ADDRESSES.has(requestedFrom) ? requestedFrom : configuredFromAddress
+  const rawCc = settings?.ccConfigured === true && Array.isArray(settings?.ccEmails) ? settings.ccEmails : []
+  const ccEmails = [...new Set(rawCc.map(normalizeEmailAddress).filter(address => emailAddressPattern.test(address)))].slice(0, 20)
   const fromName = typeof settings?.fromName === 'string' ? settings.fromName.replace(/[<>\r\n\x00-\x1f]/g, '').trim().slice(0, 80) : ''
-  return { fromName: fromName || defaultEmailFromName, fromAddress }
+  return { fromName: fromName || defaultEmailFromName, fromAddress, ccEmails, ccConfigured: true }
 }
 const GMAIL_FALLBACK_CONFIGURED = Boolean(GMAIL_SMTP_HOST && GMAIL_SMTP_PORT > 0 && GMAIL_USER && GMAIL_APP_PASSWORD && EMAIL_FROM)
 const EMAIL_CONFIGURED = Boolean(BREVO_API_KEY || GMAIL_FALLBACK_CONFIGURED)
@@ -1785,12 +1787,14 @@ async function processEmailOutbox() {
         }
       }
       try {
+        const ccEmails = [...new Set(emailSettings.ccEmails.map(normalizeEmailAddress).filter(address => address && address !== normalizeEmailAddress(job.to)))].slice(0, 20)
         let providerId = ''
         if (BREVO_API_KEY) {
           const recipientProfile = [...profilesByGst.values()].find(profile => profile.id === job.profileId)
           const payload = {
             sender: { name: emailSettings.fromName, email: emailSettings.fromAddress },
             to: [{ email: job.to, ...(recipientProfile?.ownerName || recipientProfile?.shopName ? { name: recipientProfile.ownerName || recipientProfile.shopName } : {}) }],
+            ...(ccEmails.length ? { cc: ccEmails.map(email => ({ email })) } : {}),
             replyTo: { name: emailSettings.fromName, email: EMAIL_REPLY_TO || emailSettings.fromAddress },
             subject: job.subject,
             htmlContent: job.html,
@@ -1818,6 +1822,7 @@ async function processEmailOutbox() {
           const result = await mailTransport.sendMail({
             from: { name: emailSettings.fromName, address: emailSettings.fromAddress },
             to: job.to,
+            ...(ccEmails.length ? { cc: ccEmails } : {}),
             replyTo: { name: emailSettings.fromName, address: EMAIL_REPLY_TO || emailSettings.fromAddress },
             subject: job.subject,
             html: job.html,
@@ -5576,7 +5581,11 @@ const server = http.createServer(async (req, res) => {
     if (!fromName || fromName.length > 80 || /[<>\r\n\x00-\x1f]/.test(fromName)) return json(res, 400, { error: 'Enter a sender name up to 80 characters without line breaks or angle brackets.' })
     if (!emailAddressPattern.test(fromAddress)) return json(res, 400, { error: 'Enter a valid sender email address.' })
     if (!EMAIL_ALLOWED_FROM_ADDRESSES.has(fromAddress)) return json(res, 400, { error: 'This sender is not authorized. Verify it in Brevo and add it to BREVO_ALLOWED_FROM_ADDRESSES in the server environment.' })
-    emailSettings = normalizeEmailSettings({ fromName, fromAddress })
+    const ccEmails = Array.isArray(body.ccEmails) ? body.ccEmails : []
+    if (ccEmails.length > 20 || ccEmails.some(address => typeof address !== 'string' || !emailAddressPattern.test(normalizeEmailAddress(address)))) {
+      return json(res, 400, { error: 'Enter up to 20 valid CC email addresses, or leave the field empty.' })
+    }
+    emailSettings = normalizeEmailSettings({ fromName, fromAddress, ccEmails, ccConfigured: true })
     persistPortalState()
     return json(res, 200, { emailSettings, allowedFromAddresses: [...EMAIL_ALLOWED_FROM_ADDRESSES].sort(), emailProvider: EMAIL_PROVIDER, emailConfigured: EMAIL_CONFIGURED })
   }
