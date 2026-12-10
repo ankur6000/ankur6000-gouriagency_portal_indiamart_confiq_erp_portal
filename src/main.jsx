@@ -111,6 +111,22 @@ async function readApiJson(response, fallbackMessage = API_RESPONSE_FALLBACK) {
   }
 }
 
+async function clientDeviceHintHeaders() {
+  if (typeof navigator === 'undefined' || !navigator.userAgentData) return {}
+  try {
+    const hints = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion', 'fullVersionList'])
+    const brands = Array.isArray(hints.fullVersionList) ? hints.fullVersionList : navigator.userAgentData.brands || []
+    const browser = brands.find(item => /Microsoft Edge|Opera|Google Chrome|Firefox/i.test(item.brand)) || brands.find(item => !/not.?a.?brand|chromium/i.test(item.brand))
+    const headers = {}
+    if (hints.model) headers['X-Client-Device-Model'] = String(hints.model).slice(0, 80)
+    if (hints.platform || navigator.userAgentData.platform) headers['X-Client-Device-Platform'] = String(hints.platform || navigator.userAgentData.platform).slice(0, 50)
+    if (hints.platformVersion) headers['X-Client-Device-Platform-Version'] = String(hints.platformVersion).slice(0, 40)
+    if (browser?.brand) headers['X-Client-Device-Browser-Name'] = String(browser.brand).slice(0, 60)
+    if (browser?.version) headers['X-Client-Device-Browser-Version'] = String(browser.version).slice(0, 30)
+    return headers
+  } catch { return {} }
+}
+
 function parseCsvRows(source) {
   const text = String(source || '').replace(/^\uFEFF/, '')
   const firstLine = text.split(/\r?\n/, 1)[0] || ''
@@ -3170,7 +3186,6 @@ function ClientDuesTab({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnviron
 
 const clientDashboardTabs = [
   { id: 'overview', label: 'Overview' },
-  { id: 'sessions', label: 'Devices & sessions' },
   { id: 'pay-dues', label: 'Pay dues' },
   { id: 'orders', label: 'Orders & payments' },
   { id: 'in-progress-orders', label: 'In progress' },
@@ -3381,6 +3396,7 @@ function AdminClientLoginHistory({ token }) {
   const [search, setSearch] = useState('')
   const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(true)
+  const [reportLoading, setReportLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -3454,7 +3470,7 @@ function AdminClientLoginHistory({ token }) {
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('client-login-flags-updated', refresh) }
   }, [token, refreshKey])
 
-  const visibleRecords = records.filter(record => !search.trim() || [record.shopName, record.ownerName, record.email, record.mobile, record.ipAddress, record.deviceName].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())))
+  const visibleRecords = records.filter(record => !search.trim() || [record.shopName, record.ownerName, record.email, record.mobile, record.ipAddress, record.deviceName, record.deviceModel, record.browserName, record.platform].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())))
   const saveRetention = async event => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     try {
@@ -3467,11 +3483,30 @@ function AdminClientLoginHistory({ token }) {
     finally { setSaving(false) }
   }
   const downloadHistoryCsv = () => {
-    const columns = ['Shop name', 'Client name', 'Registered email', 'Mobile', 'Device', 'IP address', scope === 'trash' ? 'Moved to trash (IST)' : 'Signed in (IST)', ...(scope === 'trash' ? ['Permanent deletion (IST)'] : [])]
+    const columns = ['Shop name', 'Client name', 'Registered email', 'Mobile', 'Device / model', 'Browser', 'Platform', 'Platform version', 'IP address', scope === 'trash' ? 'Moved to trash (IST)' : 'Signed in (IST)', ...(scope === 'trash' ? ['Permanent deletion (IST)'] : [])]
     const cell = value => { let text = String(value ?? '').replace(/[\r\n]+/g, ' ').trim(); if (/^[=+@-]/.test(text)) text = "'" + text; return '"' + text.replace(/"/g, '""') + '"' }
-    const rows = visibleRecords.map(record => [record.shopName, record.ownerName, record.email, record.mobile, record.deviceName, record.ipAddress, formatTimestamp(scope === 'trash' ? record.movedToTrashAt : record.createdAt), ...(scope === 'trash' ? [formatTimestamp(record.purgeAt)] : [])])
+    const rows = visibleRecords.map(record => [record.shopName, record.ownerName, record.email, record.mobile, record.deviceName || record.deviceModel || 'Model not provided', [record.browserName, record.browserVersion].filter(Boolean).join(' '), record.platform, record.platformVersion, record.ipAddress, formatTimestamp(scope === 'trash' ? record.movedToTrashAt : record.createdAt), ...(scope === 'trash' ? [formatTimestamp(record.purgeAt)] : [])])
     const href = URL.createObjectURL(new Blob(['\ufeff' + [columns, ...rows].map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
     const anchor = document.createElement('a'); anchor.href = href; anchor.download = 'gouri-agency-client-login-' + scope + '-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(href)
+  }
+  const downloadPastAndActiveSessions = async () => {
+    setReportLoading(true); setError('')
+    try {
+      const response = await fetch(API + '/admin/client-sessions', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })
+      const data = await readApiJson(response, 'Could not load active client sessions for the report.')
+      if (!response.ok) throw new Error(data.error || 'Could not load active client sessions for the report.')
+      const needle = search.trim().toLowerCase()
+      const activeSessions = (Array.isArray(data.sessions) ? data.sessions : []).filter(session => !needle || [session.shopName, session.ownerName, session.email, session.mobile, session.ipAddress, session.deviceName, session.deviceModel, session.browserName, session.platform].some(value => String(value || '').toLowerCase().includes(needle)))
+      const columns = ['Record type', 'Shop name', 'Client name', 'Profile ID', 'Registered email', 'Mobile', 'Device / model', 'Browser', 'Platform', 'Platform version', 'IP address', 'Signed in (IST)', 'Last active (IST)', 'Status', 'Admin remark', 'Moved to trash (IST)', 'Auto-delete (IST)']
+      const cell = value => { let text = String(value ?? '').replace(/[\r\n]+/g, ' ').trim(); if (/^[=+@-]/.test(text)) text = "'" + text; return '"' + text.replace(/"/g, '""') + '"' }
+      const historyRows = visibleRecords.map(record => [scope === 'trash' ? 'Past login · trash' : 'Past login', record.shopName, record.ownerName, record.profileId, record.email, record.mobile, record.deviceName || record.deviceModel || 'Model not provided', [record.browserName, record.browserVersion].filter(Boolean).join(' '), record.platform, record.platformVersion, record.ipAddress, formatTimestamp(record.createdAt), '', scope === 'trash' ? 'In trash' : 'Retained', '', formatTimestamp(record.movedToTrashAt), formatTimestamp(record.purgeAt)])
+      const activeRows = activeSessions.map(session => ['Active device session', session.shopName, session.ownerName, session.profileId, session.email, session.mobile, session.deviceName || session.deviceModel || 'Model not provided', [session.browserName, session.browserVersion].filter(Boolean).join(' '), session.platform, session.platformVersion, session.ipAddress, formatTimestamp(session.createdAt), formatTimestamp(session.lastSeenAt), session.flagged ? 'Flagged' : 'Active', session.flagReason, '', ''])
+      const content = '\ufeff' + [columns, ...historyRows, ...activeRows].map(row => row.map(cell).join(',')).join('\r\n')
+      const href = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
+      const anchor = document.createElement('a'); anchor.href = href; anchor.download = `gouri-agency-client-login-and-device-history-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(href)
+      setNotice(`Downloaded ${historyRows.length} past login record(s) and ${activeRows.length} active device session(s).`)
+    } catch (cause) { setError(cause.message || 'Could not download the past and active session report.') }
+    finally { setReportLoading(false) }
   }
   const clearClientFlag = async profile => {
     if (!window.confirm(`Clear the account flag for ${profile.shopName}? This removes the notice from the client portal.`)) return
@@ -3490,11 +3525,56 @@ function AdminClientLoginHistory({ token }) {
     <div className="login-history-heading"><div><span className="eyebrow">CLIENT ACCESS AUDIT</span><h2 id="login-history-title">Client login history</h2><p>Review sign-ins by client, device, IP address, and exact India Standard Time.</p></div><ShieldCheck size={21}/></div>
     <div className="login-history-retention-wrap"><form className="login-history-retention" onSubmit={saveRetention}><div><strong>History retention</strong><small>Move sign-ins to trash after the selected number of days.</small></div><label>Keep history for (days)<input type="number" min="1" max="3650" step="1" value={historyDaysDraft} onChange={event => setHistoryDaysDraft(event.target.value)} required/></label><label>Keep trash for (days)<input type="number" min="1" max="3650" step="1" value={trashDaysDraft} onChange={event => setTrashDaysDraft(event.target.value)} required/></label><button className="button dark compact" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save settings'}</button></form><p>Defaults: 7 days in history, then 7 days in trash before automatic permanent deletion. Existing active sessions are unaffected.</p></div>
     <section className="login-flagged-accounts" aria-labelledby="flagged-client-accounts-title"><div className="login-flagged-accounts-heading"><div><strong id="flagged-client-accounts-title">Flagged client accounts</strong><small>Flagging signs out every active device. The client sees your remark after their next sign-in until you clear the flag.</small></div><span>{flaggedProfiles.length} flagged</span></div>{flagsLoading ? <p className="login-flagged-empty">Loading flagged accounts...</p> : flaggedProfiles.length ? <div className="login-flagged-list">{flaggedProfiles.map(profile => <article className="login-flagged-card" key={profile.profileId}><div><strong>{profile.shopName}</strong><span>{profile.ownerName || 'Client'}{profile.email ? ` · ${profile.email}` : ''}{profile.mobile ? ` · ${profile.mobile}` : ''}</span><p>{profile.reason || 'No administrator remark was recorded.'}</p><small>Flagged {profile.flaggedAt ? formatTimestamp(profile.flaggedAt) + ' IST' : 'date unavailable'}</small></div><button type="button" className="button outline compact" disabled={Boolean(clearingFlagId)} onClick={() => clearClientFlag(profile)}>{clearingFlagId === profile.profileId ? 'Clearing...' : 'Clear flag'}</button></article>)}</div> : <p className="login-flagged-empty">No client accounts are currently flagged.</p>}</section>
-    <div className="login-history-controls"><div className="login-history-scope" role="tablist" aria-label="Login history view"><button type="button" role="tab" aria-selected={scope === 'history'} className={scope === 'history' ? 'selected' : ''} onClick={() => setScope('history')}>Login history</button><button type="button" role="tab" aria-selected={scope === 'trash'} className={scope === 'trash' ? 'selected' : ''} onClick={() => setScope('trash')}>Trash</button></div><div className="login-history-filters">{scope === 'history' && <><label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="7d">Last 7 days</option><option value="15d">Last 15 days</option><option value="1m">Last 1 month</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="all">All retained history</option><option value="custom">Custom date and time</option></select></label>{period === 'custom' && <><label>From<input type="datetime-local" value={customFrom} onChange={event => setCustomFrom(event.target.value)}/></label><label>To<input type="datetime-local" value={customTo} onChange={event => setCustomTo(event.target.value)}/></label></>}</>}<input type="search" aria-label="Search login history" placeholder="Search client, email, mobile, device, or IP" value={search} onChange={event => setSearch(event.target.value)}/><button className="button outline compact" type="button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>Refresh</button><button className="button outline compact" type="button" onClick={downloadHistoryCsv} disabled={!visibleRecords.length}>Download CSV</button></div></div>
+    <div className="login-history-controls">
+      <div className="login-history-scope" role="tablist" aria-label="Login history view">
+        <button type="button" role="tab" aria-selected={scope === 'history'} className={scope === 'history' ? 'selected' : ''} onClick={() => setScope('history')}>Login history</button>
+        <button type="button" role="tab" aria-selected={scope === 'trash'} className={scope === 'trash' ? 'selected' : ''} onClick={() => setScope('trash')}>Trash</button>
+      </div>
+      <div className="login-history-filters">
+        {scope === 'history' && <>
+          <label>Period<select value={period} onChange={event => setPeriod(event.target.value)}>
+            <option value="7d">Last 7 days</option><option value="15d">Last 15 days</option><option value="1m">Last 1 month</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="all">All retained history</option><option value="custom">Custom date and time</option>
+          </select></label>
+          {period === 'custom' && <>
+            <label>From<input type="datetime-local" value={customFrom} onChange={event => setCustomFrom(event.target.value)}/></label>
+            <label>To<input type="datetime-local" value={customTo} onChange={event => setCustomTo(event.target.value)}/></label>
+          </>}
+        </>}
+        <input type="search" aria-label="Search login history" placeholder="Search client, email, mobile, device, or IP" value={search} onChange={event => setSearch(event.target.value)}/>
+        <button className="button outline compact" type="button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>Refresh</button>
+        <button className="button outline compact" type="button" onClick={downloadHistoryCsv} disabled={!visibleRecords.length}>Download CSV</button>
+        <button className="button dark compact login-history-full-export" type="button" onClick={downloadPastAndActiveSessions} disabled={reportLoading}>{reportLoading ? 'Preparing report?' : 'Download history + active sessions'}</button>
+      </div>
+    </div>
     {notice && <div className="session-message" role="status"><Check size={15}/>{notice}</div>}{error && <div className="session-error" role="alert">{error}</div>}
-    {loading ? <div className="session-empty">Loading login history...</div> : visibleRecords.length ? <div className="login-history-table-wrap"><table className="login-history-table"><thead><tr><th>{scope === 'trash' ? 'Moved to trash' : 'Signed in'}</th><th>Client / shop</th><th>Registered contact</th><th>Device</th><th>IP address</th>{scope === 'trash' && <th>Auto-delete date</th>}</tr></thead><tbody>{visibleRecords.map(record => <tr key={record.id}><td data-label={scope === 'trash' ? 'Moved to trash' : 'Signed in'}>{formatTimestamp(scope === 'trash' ? record.movedToTrashAt : record.createdAt)}</td><td data-label="Client / shop"><strong>{record.shopName}</strong><small>{record.ownerName || 'Client'} | {record.profileId}</small></td><td data-label="Registered contact"><span>{record.email || 'No email on record'}</span><small>{record.mobile || 'No mobile on record'}</small></td><td data-label="Device" title={record.userAgent}>{record.deviceName}</td><td data-label="IP address">{record.ipAddress}</td>{scope === 'trash' && <td data-label="Auto-delete date">{formatTimestamp(record.purgeAt)}</td>}</tr>)}</tbody></table><p className="login-history-cap-note">Showing up to 2,000 records for this view.</p></div> : <div className="session-empty">{search ? 'No login records match your search.' : scope === 'trash' ? 'The login-history trash is empty.' : 'No sign-ins were found for this date and time range.'}</div>}
+    {loading ? <div className="session-empty">Loading login history...</div> : visibleRecords.length ? <div className="login-history-table-wrap"><table className="login-history-table"><thead><tr><th>{scope === 'trash' ? 'Moved to trash' : 'Signed in'}</th><th>Client / shop</th><th>Registered contact</th><th>Device</th><th>IP address</th>{scope === 'trash' && <th>Auto-delete date</th>}</tr></thead><tbody>{visibleRecords.map(record => <tr key={record.id}><td data-label={scope === 'trash' ? 'Moved to trash' : 'Signed in'}>{formatTimestamp(scope === 'trash' ? record.movedToTrashAt : record.createdAt)}</td><td data-label="Client / shop"><strong>{record.shopName}</strong><small>{record.ownerName || 'Client'} | {record.profileId}</small></td><td data-label="Registered contact"><span>{record.email || 'No email on record'}</span><small>{record.mobile || 'No mobile on record'}</small></td><td data-label="Device" title={record.userAgent}><strong>{record.deviceName}</strong><small>{[record.browserName && `${record.browserName}${record.browserVersion ? ` ${record.browserVersion}` : ''}`, record.platform && `${record.platform}${record.platformVersion ? ` ${record.platformVersion}` : ''}`].filter(Boolean).join(' · ')}</small></td><td data-label="IP address">{record.ipAddress}</td>{scope === 'trash' && <td data-label="Auto-delete date">{formatTimestamp(record.purgeAt)}</td>}</tr>)}</tbody></table><p className="login-history-cap-note">Showing up to 2,000 records for this view.</p></div> : <div className="session-empty">{search ? 'No login records match your search.' : scope === 'trash' ? 'The login-history trash is empty.' : 'No sign-ins were found for this date and time range.'}</div>}
     <p className="login-history-footnote">Login history is recorded from deployment onward. Each entry stores sign-in time, device, and IP address; it does not store passwords or session tokens. Trash entries are permanently removed automatically when their retention expires.</p>
   </section>
+}
+
+function ClientLoginHistoryPanel({ token }) {
+  const [records, setRecords] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const loadHistory = async () => {
+    setLoading(true); setError('')
+    try {
+      const response = await fetch(`${API}/client/login-history`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      const data = await readApiJson(response, 'Could not load your sign-in history.')
+      if (!response.ok) throw new Error(data.error || 'Could not load your sign-in history.')
+      setRecords(Array.isArray(data.records) ? data.records : [])
+    } catch (cause) { setError(cause.message || 'Could not load your sign-in history.') }
+    finally { setLoading(false) }
+  }
+  useEffect(() => { loadHistory() }, [token])
+  const downloadHistory = () => {
+    const cell = value => { let text = String(value ?? '').replace(/[\r\n]+/g, ' ').trim(); if (/^[=+@-]/.test(text)) text = "'" + text; return '"' + text.replace(/"/g, '""') + '"' }
+    const columns = ['Signed in (IST)', 'Device / model', 'Browser', 'Platform', 'Platform version', 'IP address']
+    const rows = records.map(record => [formatTimestamp(record.createdAt), record.deviceName || record.deviceModel || 'Model not provided', [record.browserName, record.browserVersion].filter(Boolean).join(' '), record.platform, record.platformVersion, record.ipAddress])
+    const href = URL.createObjectURL(new Blob(['\ufeff' + [columns, ...rows].map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+    const anchor = document.createElement('a'); anchor.href = href; anchor.download = `gouri-agency-my-login-history-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(href)
+  }
+  return <section className="dash-panel client-login-history-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT SECURITY</span><h2>Your sign-in history</h2><p>Recent sign-ins show the device, browser, network address, and time recorded by the portal.</p></div><div className="panel-heading-actions"><button type="button" className="button outline compact" onClick={loadHistory} disabled={loading}>Refresh</button><button type="button" className="button outline compact" onClick={downloadHistory} disabled={!records.length}>Download CSV</button><ShieldCheck size={21}/></div></div>{error && <div className="session-error" role="alert">{error}</div>}{loading ? <div className="session-empty">Loading sign-in history…</div> : records.length ? <div className="client-login-history-list">{records.map(record => <article className="client-login-history-record" key={record.id}><div className="session-device-icon"><Package size={18}/></div><div><strong>{record.deviceName || 'Device model not provided by browser'}</strong><span>{[record.browserName && `${record.browserName}${record.browserVersion ? ` ${record.browserVersion}` : ''}`, record.platform && `${record.platform}${record.platformVersion ? ` ${record.platformVersion}` : ''}`].filter(Boolean).join(' · ') || 'Browser and platform details unavailable'}</span><small>{record.createdAt ? formatTimestamp(record.createdAt) + ' IST' : 'Sign-in time unavailable'} · IP {record.ipAddress || 'Not recorded'}</small></div></article>)}</div> : <div className="session-empty">No retained sign-ins are available. Older history may have moved to the agency retention archive.</div>}<p className="session-retention-note">Exact hardware model is shown when your browser shares it. Some browsers hide device models for privacy; those entries are labelled accordingly.</p></section>
 }
 
 function SessionManagerPanel({ token, role }) {
@@ -3536,19 +3616,19 @@ function SessionManagerPanel({ token, role }) {
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
   }, [token, role])
 
-  const visibleSessions = sessions.filter(session => !isAdmin || !search.trim() || [session.shopName, session.ownerName, session.email, session.mobile, session.deviceName, session.ipAddress].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())))
+  const visibleSessions = sessions.filter(session => !isAdmin || !search.trim() || [session.shopName, session.ownerName, session.email, session.mobile, session.deviceName, session.deviceModel, session.browserName, session.platform, session.ipAddress].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())))
   const downloadCsv = () => {
     const columns = isAdmin
-      ? ['Shop name', 'Client name', 'Registered email', 'Mobile', 'Device', 'IP address', 'Signed in (IST)', 'Last active (IST)', 'Flagged', 'Flag reason']
-      : ['Device', 'IP address', 'Signed in (IST)', 'Last active (IST)', 'This device', 'Flagged', 'Flag reason']
+      ? ['Shop name', 'Client name', 'Registered email', 'Mobile', 'Device / model', 'Browser', 'Platform', 'Platform version', 'IP address', 'Signed in (IST)', 'Last active (IST)', 'Flagged', 'Flag reason']
+      : ['Device / model', 'Browser', 'Platform', 'Platform version', 'IP address', 'Signed in (IST)', 'Last active (IST)', 'This device', 'Flagged', 'Flag reason']
     const csvCell = value => {
       let text = String(value ?? '').replace(/[\r\n]+/g, ' ').trim()
       if (/^[=+@\-]/.test(text)) text = `'${text}`
       return `"${text.replace(/"/g, '""')}"`
     }
     const rows = visibleSessions.map(session => isAdmin
-      ? [session.shopName, session.ownerName, session.email, session.mobile, session.deviceName, session.ipAddress, session.createdAt ? formatTimestamp(session.createdAt) : 'Unavailable', session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Unavailable', session.flagged ? 'Yes' : 'No', session.flagReason]
-      : [session.deviceName, session.ipAddress, session.createdAt ? formatTimestamp(session.createdAt) : 'Unavailable', session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Unavailable', session.current ? 'Yes' : 'No', session.flagged ? 'Yes' : 'No', session.flagReason])
+      ? [session.shopName, session.ownerName, session.email, session.mobile, session.deviceName || session.deviceModel || 'Model not provided', [session.browserName, session.browserVersion].filter(Boolean).join(' '), session.platform, session.platformVersion, session.ipAddress, session.createdAt ? formatTimestamp(session.createdAt) : 'Unavailable', session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Unavailable', session.flagged ? 'Yes' : 'No', session.flagReason]
+      : [session.deviceName || session.deviceModel || 'Model not provided', [session.browserName, session.browserVersion].filter(Boolean).join(' '), session.platform, session.platformVersion, session.ipAddress, session.createdAt ? formatTimestamp(session.createdAt) : 'Unavailable', session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Unavailable', session.current ? 'Yes' : 'No', session.flagged ? 'Yes' : 'No', session.flagReason])
     const contents = '\ufeff' + [columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')
     const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
     const anchor = document.createElement('a')
@@ -3605,7 +3685,7 @@ function SessionManagerPanel({ token, role }) {
     <div className="session-toolbar"><div className="session-count"><strong>{sessions.length}</strong><span>active session{sessions.length === 1 ? '' : 's'}</span></div><div className="session-toolbar-actions">{isAdmin && <input type="search" aria-label="Search client sessions" placeholder="Search client, device, or IP" value={search} onChange={event => setSearch(event.target.value)}/>}<button type="button" className="button outline compact" onClick={() => loadSessions(false)} disabled={loading}>Refresh</button><button type="button" className="button outline compact" onClick={downloadCsv} disabled={!visibleSessions.length}>Download CSV</button>{!isAdmin && sessions.length > 1 && <button type="button" className="button danger compact-danger" onClick={endOtherSessions} disabled={Boolean(busyId)}>{busyId === 'others' ? 'Signing out…' : 'Sign out other devices'}</button>}</div></div>
     {message && <div className="session-message" role="status"><Check size={15}/>{message}</div>}{error && <div className="session-error" role="alert">{error}</div>}
     {loading ? <div className="session-empty">Loading active sessions…</div> : visibleSessions.length ? <div className="session-list">{visibleSessions.map(session => <article className={`session-card${session.flagged ? ' is-flagged' : ''}`} key={session.id}>
-      <div className="session-card-main"><div className="session-device-icon"><Package size={19}/></div><div className="session-card-identity">{isAdmin && <strong>{session.shopName}</strong>}{isAdmin && <span>{session.ownerName || 'Client'}{session.email ? ` · ${session.email}` : ''}{session.mobile ? ` · ${session.mobile}` : ''}</span>}<strong className="session-device-name">{session.deviceName}</strong><span>{session.ipAddress}</span></div><div className="session-card-state">{session.current && !isAdmin && <span className="session-current-badge">This device</span>}{session.flagged && <span className="session-flag-badge">Flagged</span>}</div></div>
+      <div className="session-card-main"><div className="session-device-icon"><Package size={19}/></div><div className="session-card-identity">{isAdmin && <strong>{session.shopName}</strong>}{isAdmin && <span>{session.ownerName || 'Client'}{session.email ? ` · ${session.email}` : ''}{session.mobile ? ` · ${session.mobile}` : ''}</span>}<strong className="session-device-name">{session.deviceName || 'Device model not provided by browser'}</strong><span>{[session.browserName && `${session.browserName}${session.browserVersion ? ` ${session.browserVersion}` : ''}`, session.platform && `${session.platform}${session.platformVersion ? ` ${session.platformVersion}` : ''}`].filter(Boolean).join(' · ')}</span><span>IP {session.ipAddress}</span></div><div className="session-card-state">{session.current && !isAdmin && <span className="session-current-badge">This device</span>}{session.flagged && <span className="session-flag-badge">Flagged</span>}</div></div>
       <div className="session-times"><span><small>Signed in</small>{session.createdAt ? formatTimestamp(session.createdAt) : 'Older session · date unavailable'}</span><span><small>Last active</small>{session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Not recorded'}</span></div>
       {session.flagged && <div className="session-flag-reason"><strong>Security notice</strong><span>{session.flagReason || 'This session was flagged for review.'}</span>{session.flaggedAt && <small>{formatTimestamp(session.flaggedAt)} IST</small>}</div>}
       {!isAdmin && <div className="session-admin-actions client-session-actions"><div><button type="button" className="button danger compact-danger" disabled={Boolean(busyId)} onClick={() => endClientSession(session)}>{busyId === session.id ? 'Signing out...' : session.current ? 'Sign out this device' : 'Sign out device'}</button></div></div>}
@@ -4539,7 +4619,8 @@ function App() {
     if (!termsAccepted) { setNotice('Accept the Terms & Conditions before signing in.'); setNoticeIsError(true); return }
     setBusy(true); setNotice(''); setNoticeIsError(false)
     try {
-      const response = await fetch(`${API}/client/google-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential, termsAccepted: true }), signal: AbortSignal.timeout(15000) })
+      const deviceHeaders = await clientDeviceHintHeaders()
+      const response = await fetch(`${API}/client/google-login`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...deviceHeaders }, body: JSON.stringify({ credential, termsAccepted: true }), signal: AbortSignal.timeout(15000) })
       const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Google sign-in failed.')
       setUser(data.user); setClientSessionFlag(data.user?.profile?.loginFlagged ? { reason: data.user.profile.loginFlagReason || 'Your account has been flagged for review.', flaggedAt: data.user.profile.loginFlaggedAt || '' } : null); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); setPreviousSessionNotice(data.previousSessionClosed ? { seconds: 5 } : null); go('client'); notifyActionSuccess('You are signed in successfully with Google.')
@@ -4584,7 +4665,8 @@ function App() {
         body.captchaAnswer = loginCaptchaAnswer
       }
       const requestBody = JSON.stringify(body)
-      const response = await fetch(`${API}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: requestBody, signal: AbortSignal.timeout(9000) })
+      const deviceHeaders = role === 'client' ? await clientDeviceHintHeaders() : {}
+      const response = await fetch(`${API}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...deviceHeaders }, body: requestBody, signal: AbortSignal.timeout(9000) })
       const data = await readApiJson(response).catch(() => null)
       if (!data) {
         if (response.status === 502 || response.status === 503) throw new Error('The sign-in API is unavailable. It could not connect to MongoDB Atlas; check Atlas Network Access and restart the portal server.')
@@ -5308,7 +5390,7 @@ function App() {
 
       {page === 'client' && <main className="inner-page dashboard"><div className="dash-head"><div><div className="eyebrow"><span className="live-dot"/> CLIENT WORKSPACE</div><h1 className="inner-title">Hello, <em>{user?.name || 'there'}.</em></h1><p className="inner-lede">Manage your profile, place orders, and track each request here.</p>{user?.profile?.lastLoginAt && <p className="client-last-login">Last login <time dateTime={user.profile.lastLoginAt}>{formatTimestamp(user.profile.lastLoginAt)} IST</time></p>}</div><div className="dashboard-head-tools"><button type="button" className="button outline dashboard-back-button" onClick={() => clientTab === 'overview' ? go('home') : setClientTab('overview')}><ArrowLeft size={15}/>{clientTab === 'overview' ? 'Back to home' : 'Back to overview'}</button><DashboardClock/><div className="workspace-actions"><button className="button dark" disabled={Boolean(user?.profile?.profileFrozen)} onClick={() => go('orders')}>Place order <Plus size={16}/></button><button className="button outline" disabled={Boolean(user?.profile?.profileFrozen)} onClick={() => go('orders')}>Bulk upload <ArrowUpRight size={15}/></button><button className="button outline" onClick={logout}>Sign out</button></div></div></div>
         <DashboardTabBar tabs={clientDashboardTabs} active={clientTab} idPrefix="client-dashboard" label="Client dashboard sections" onChange={setClientTab}/>
-        {clientSessionFlag && <div className="client-session-security-notice" role="status"><ShieldCheck size={17}/><span><strong>Session security notice</strong>{clientSessionFlag.reason}{clientSessionFlag.flaggedAt ? <small>Flagged {formatTimestamp(clientSessionFlag.flaggedAt)} IST</small> : null}</span><button type="button" className="button outline compact" onClick={() => setClientTab('sessions')}>View devices</button></div>}
+        {clientSessionFlag && <div className="client-session-security-notice" role="status"><ShieldCheck size={17}/><span><strong>Session security notice</strong>{clientSessionFlag.reason}{clientSessionFlag.flaggedAt ? <small>Flagged {formatTimestamp(clientSessionFlag.flaggedAt)} IST</small> : null}</span><button type="button" className="button outline compact" onClick={() => setClientTab('profile')}>View profile security</button></div>}
         {clientPromoCode?.enabled && clientPromoCode.code && <aside className="client-promo-banner"><span aria-hidden="true">{clientPromoCode.emoji || '🎉'}</span><div><strong>{clientPromoCode.discountType === 'percent' ? `${clientPromoCode.discountValue}% off` : `${formatMoney(clientPromoCode.discountValue)} off`} with promo code {clientPromoCode.code}</strong><small>Enter this code in an eligible order’s payment section to deduct the discount from its outstanding balance.</small></div></aside>}
         <div className="dashboard-tab-panel" id="client-dashboard-panel" role="tabpanel" tabIndex={0} aria-labelledby={`client-dashboard-${clientTab}-tab`}>
         {clientTab === 'overview' && <section className="dash-panel client-overview-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT OVERVIEW</span><h2>Your balance at a glance</h2></div><Package size={22}/></div><PaymentSummary orders={clientOrders} title="Your overall balance" className="client-payment-overview"/><ClientOverviewCharts orders={clientOrders}/><div className="dashboard-overview-actions"><button type="button" className="button dark" onClick={() => setClientTab('orders')}>View orders and payments <ArrowRight size={14}/></button><button type="button" className="button outline" onClick={() => setClientTab('statements')}>Email a statement <ArrowRight size={14}/></button></div></section>}
@@ -5334,10 +5416,9 @@ function App() {
         {clientTab === 'failed-transactions' && <ClientTransactionsTab orders={clientOrders} kind="failed"/>}
         {clientTab === 'refunds' && <ClientTransactionsTab orders={clientOrders} kind="refunds"/>}
         {clientTab === 'statements' && <section className="dash-panel client-statement-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT RECORDS</span><h2>Statements</h2><p>Review your account activity like a bank statement, or download and email a PDF copy.</p></div><Package size={22}/></div>{user?.profile && <ClientStatements profile={user.profile} orders={clientOrders} token={user.token}/>}</section>}
-        {clientTab === 'sessions' && <SessionManagerPanel token={user.token} role="client"/>}
         {clientTab === 'documents' && user?.profile && <ClientDocumentsTab profile={user.profile} token={user.token} onViewDocument={setPreviewDocument}/>}
         {clientTab === 'messages' && <CommunicationsPanel token={user.token} role="client" profile={user?.profile}/>}
-        {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline" onClick={() => setClientTab('documents')}>Open documents &amp; updates <ArrowUpRight size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
+        {clientTab === 'profile' && (user?.profile ? <><div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline" onClick={() => setClientTab('documents')}>Open documents &amp; updates <ArrowUpRight size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div><SessionManagerPanel token={user.token} role="client"/><ClientLoginHistoryPanel token={user.token}/></> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
         </div>
         <RovaChat user={user} orders={clientOrders} selectedGraphType={clientGraphType} GraphComponent={ClientDashboardGraph} onNavigate={setClientTab} onPlaceOrderDraft={(draftItems, scanNote) => {
           go('orders')

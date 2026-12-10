@@ -833,17 +833,35 @@ const clientSessions = new Map()
 const rovaProfileUpdateAuthorizations = new Map()
 const CLIENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const clientSessionRecordId = token => createHash('sha256').update(String(token)).digest('hex')
-function clientDeviceName(userAgent = '') {
+function safeDeviceHint(value, maxLength = 100) {
+  return String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/^['"]|['"]$/g, '').slice(0, maxLength)
+}
+function clientDeviceDetails(userAgent = '', hints = {}) {
   const agent = String(userAgent).slice(0, 500)
-  const browser = /Edg\//i.test(agent) ? 'Microsoft Edge' : /OPR\//i.test(agent) ? 'Opera' : /Firefox\//i.test(agent) ? 'Firefox' : /Chrome\//i.test(agent) ? 'Chrome' : /Safari\//i.test(agent) ? 'Safari' : 'Unknown browser'
-  const platform = /Android/i.test(agent) ? 'Android' : /iPhone|iPad|iPod/i.test(agent) ? 'iOS' : /Windows/i.test(agent) ? 'Windows' : /Macintosh|Mac OS/i.test(agent) ? 'macOS' : /Linux/i.test(agent) ? 'Linux' : 'Unknown device'
-  return `${browser} on ${platform}`
+  const browserMatch = agent.match(/(?:Edg|OPR|Firefox|Chrome|CriOS|FxiOS|Version|Safari)\/([\d.]+)/i)
+  const inferredBrowser = /Edg\//i.test(agent) ? 'Microsoft Edge' : /OPR\//i.test(agent) ? 'Opera' : /Firefox\//i.test(agent) || /FxiOS\//i.test(agent) ? 'Firefox' : /Chrome\//i.test(agent) || /CriOS\//i.test(agent) ? 'Google Chrome' : /Safari\//i.test(agent) ? 'Safari' : 'Unknown browser'
+  const browserName = safeDeviceHint(hints.browserName, 60) || inferredBrowser
+  const browserVersion = safeDeviceHint(hints.browserVersion, 30) || safeDeviceHint(browserMatch?.[1], 30)
+  const inferredPlatform = /Android/i.test(agent) ? 'Android' : /iPhone|iPad|iPod/i.test(agent) ? 'iOS' : /Windows/i.test(agent) ? 'Windows' : /Macintosh|Mac OS/i.test(agent) ? 'macOS' : /Linux/i.test(agent) ? 'Linux' : 'Unknown platform'
+  const platform = safeDeviceHint(hints.platform, 50) || inferredPlatform
+  const platformVersion = safeDeviceHint(hints.platformVersion, 40)
+  const inferredModel = agent.match(/Android[^;)]*;\s*([^;)]+?)(?:\s+Build\/[^;)]+)?(?:[;)])/i)?.[1]
+  const model = safeDeviceHint(hints.deviceModel, 80) || (inferredModel && !/^\s*(?:wv|K|mobile)\s*$/i.test(inferredModel) ? safeDeviceHint(inferredModel, 80) : '') || (/iPad/i.test(agent) ? 'iPad' : /iPhone/i.test(agent) ? 'iPhone' : /iPod/i.test(agent) ? 'iPod' : '')
+  const deviceName = model ? `${model} (${platform})` : platform === 'Unknown platform' ? 'Device model not provided by browser' : `${platform} device (model not provided by browser)`
+  return { deviceName, deviceModel: model, browserName, browserVersion, platform, platformVersion }
 }
 function clientSessionRequestDetails(req) {
   const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
   const ipAddress = (forwarded || String(req.socket.remoteAddress || 'Unavailable')).slice(0, 80)
   const userAgent = String(req.headers['user-agent'] || '').slice(0, 500)
-  return { ipAddress, userAgent, deviceName: clientDeviceName(userAgent) }
+  const device = clientDeviceDetails(userAgent, {
+    deviceModel: req.headers['x-client-device-model'] || req.headers['sec-ch-ua-model'],
+    platform: req.headers['x-client-device-platform'] || req.headers['sec-ch-ua-platform'],
+    platformVersion: req.headers['x-client-device-platform-version'] || req.headers['sec-ch-ua-platform-version'],
+    browserName: req.headers['x-client-device-browser-name'],
+    browserVersion: req.headers['x-client-device-browser-version']
+  })
+  return { ipAddress, userAgent, ...device }
 }
 async function getClientLoginHistorySettings() {
   const saved = await clientLoginHistorySettings.findOne({ _id: 'retention' })
@@ -874,11 +892,12 @@ async function rescheduleClientLoginTrashPurge(trashDays) {
 }
 async function migrateExistingClientSessionsToLoginHistory() {
   const profilesById = new Map([...profilesByGst.values()].map(profile => [profile.id, profile]))
-  const cursor = clientSessionRecords.find({ createdAt: { $type: 'date' } }, { projection: { _id: 1, profileId: 1, createdAt: 1, deviceName: 1, ipAddress: 1, userAgent: 1 } })
+  const cursor = clientSessionRecords.find({ createdAt: { $type: 'date' } }, { projection: { _id: 1, profileId: 1, createdAt: 1, deviceName: 1, deviceModel: 1, browserName: 1, browserVersion: 1, platform: 1, platformVersion: 1, ipAddress: 1, userAgent: 1 } })
   let batch = []
   for await (const session of cursor) {
     const profile = profilesById.get(session.profileId)
-    batch.push({ updateOne: { filter: { _id: 'legacy-session-' + session._id }, update: { $setOnInsert: { profileId: session.profileId, shopName: String(profile?.shopName || 'Client profile').slice(0, 180), ownerName: String(profile?.ownerName || profile?.partnerOne || '').slice(0, 180), email: String(profile?.email || '').slice(0, 254), mobile: String(profile?.mobile || '').slice(0, 40), deviceName: session.deviceName || 'Device details unavailable', ipAddress: session.ipAddress || 'Not recorded', userAgent: session.userAgent || '', createdAt: session.createdAt } }, upsert: true } })
+    const device = clientDeviceDetails(session.userAgent || '', session)
+    batch.push({ updateOne: { filter: { _id: 'legacy-session-' + session._id }, update: { $setOnInsert: { profileId: session.profileId, shopName: String(profile?.shopName || 'Client profile').slice(0, 180), ownerName: String(profile?.ownerName || profile?.partnerOne || '').slice(0, 180), email: String(profile?.email || '').slice(0, 254), mobile: String(profile?.mobile || '').slice(0, 40), ...device, ipAddress: session.ipAddress || 'Not recorded', userAgent: session.userAgent || '', createdAt: session.createdAt } }, upsert: true } })
     if (batch.length >= 400) { await clientLoginHistoryRecords.bulkWrite(batch, { ordered: false }); batch = [] }
   }
   if (batch.length) await clientLoginHistoryRecords.bulkWrite(batch, { ordered: false })
@@ -4034,7 +4053,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 503, { error: 'Visitor count could not be updated right now.' })
     }
   }
-  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/client/session-status', '/api/admin/client-login-flags', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:client\/sessions(?:\/end-others|\/[a-f0-9]{64}\/end)?|admin\/client-sessions(?:\/[a-f0-9]{64})?|admin\/client-login-history(?:\/settings)?|admin\/profiles\/[^/]+\/login-flag)$/i.test(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
+  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/client/session-status', '/api/admin/client-login-flags', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:client\/(?:sessions(?:\/end-others|\/[a-f0-9]{64}\/end)?|login-history)|admin\/client-sessions(?:\/[a-f0-9]{64})?|admin\/client-login-history(?:\/settings)?|admin\/profiles\/[^/]+\/login-flag)$/i.test(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
   if (url.pathname.startsWith('/api/') && !doesNotNeedPortalRefresh) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (['/api/orders', '/api/client/orders'].includes(url.pathname)) {
@@ -4083,7 +4102,14 @@ const server = http.createServer(async (req, res) => {
     const now = new Date()
     const records = await clientSessionRecords.find({ profileId, expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } }).sort({ lastSeenAt: -1, createdAt: -1 }).toArray()
     const profile = [...profilesByGst.values()].find(item => item.id === profileId)
-    return json(res, 200, { sessions: records.map(record => ({ id: record._id, deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(profile?.loginFlagged || record.flagged), flagReason: String(profile?.loginFlagReason || record.flagReason || ''), flaggedAt: profile?.loginFlaggedAt || record.flaggedAt || null, current: record._id === clientSessionRecordId(requestToken) })) })
+    return json(res, 200, { sessions: records.map(record => ({ id: record._id, ...clientDeviceDetails(record.userAgent || '', record), ipAddress: record.ipAddress || 'Not recorded', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(profile?.loginFlagged || record.flagged), flagReason: String(profile?.loginFlagReason || record.flagReason || ''), flaggedAt: profile?.loginFlaggedAt || record.flaggedAt || null, current: record._id === clientSessionRecordId(requestToken) })) })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/client/login-history') {
+    const profileId = requestToken ? clientSessions.get(requestToken) : null
+    if (!profileId) return json(res, 401, { error: 'Client sign-in required.' })
+    await sweepClientLoginHistory()
+    const records = await clientLoginHistoryRecords.find({ profileId, movedToTrashAt: { $in: [null, ''] } }, { projection: { _id: 1, createdAt: 1, deviceName: 1, deviceModel: 1, browserName: 1, browserVersion: 1, platform: 1, platformVersion: 1, ipAddress: 1, userAgent: 1 } }).sort({ createdAt: -1 }).limit(500).toArray()
+    return json(res, 200, { records: records.map(record => ({ id: record._id, ...clientDeviceDetails(record.userAgent || '', record), ipAddress: record.ipAddress || 'Not recorded', createdAt: record.createdAt || null })) })
   }
   if (req.method === 'POST' && url.pathname === '/api/client/sessions/end-others') {
     const profileId = requestToken ? clientSessions.get(requestToken) : null
@@ -4145,8 +4171,8 @@ const server = http.createServer(async (req, res) => {
       if (from > to) return json(res, 400, { error: 'The start date and time must be before the end date and time.' })
       query.createdAt = { $gte: from, $lte: to }
     }
-    const records = await clientLoginHistoryRecords.find(query, { projection: { profileId: 1, shopName: 1, ownerName: 1, email: 1, mobile: 1, deviceName: 1, ipAddress: 1, userAgent: 1, createdAt: 1, movedToTrashAt: 1, purgeAt: 1 } }).sort({ [scope === 'trash' ? 'movedToTrashAt' : 'createdAt']: -1 }).limit(2000).toArray()
-    return json(res, 200, { scope, records: records.map(record => ({ id: record._id, profileId: record.profileId, shopName: record.shopName || 'Client profile', ownerName: record.ownerName || '', email: record.email || '', mobile: record.mobile || '', deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, movedToTrashAt: record.movedToTrashAt || null, purgeAt: record.purgeAt || null })) })
+    const records = await clientLoginHistoryRecords.find(query, { projection: { profileId: 1, shopName: 1, ownerName: 1, email: 1, mobile: 1, deviceName: 1, deviceModel: 1, browserName: 1, browserVersion: 1, platform: 1, platformVersion: 1, ipAddress: 1, userAgent: 1, createdAt: 1, movedToTrashAt: 1, purgeAt: 1 } }).sort({ [scope === 'trash' ? 'movedToTrashAt' : 'createdAt']: -1 }).limit(2000).toArray()
+    return json(res, 200, { scope, records: records.map(record => ({ id: record._id, profileId: record.profileId, shopName: record.shopName || 'Client profile', ownerName: record.ownerName || '', email: record.email || '', mobile: record.mobile || '', ...clientDeviceDetails(record.userAgent || '', record), ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, movedToTrashAt: record.movedToTrashAt || null, purgeAt: record.purgeAt || null })) })
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/client-sessions') {
     if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
@@ -4156,7 +4182,7 @@ const server = http.createServer(async (req, res) => {
     const sessions = records.map(record => {
       const profile = profileById.get(record.profileId)
       if (!profile) return null
-      return { id: record._id, profileId: record.profileId, shopName: profile.shopName || 'Client profile', ownerName: profile.ownerName || profile.partnerOne || '', email: profile.email || '', mobile: profile.mobile || '', deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(profile.loginFlagged || record.flagged), flagReason: String(profile.loginFlagReason || record.flagReason || ''), flaggedAt: profile.loginFlaggedAt || record.flaggedAt || null }
+      return { id: record._id, profileId: record.profileId, shopName: profile.shopName || 'Client profile', ownerName: profile.ownerName || profile.partnerOne || '', email: profile.email || '', mobile: profile.mobile || '', ...clientDeviceDetails(record.userAgent || '', record), ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(profile.loginFlagged || record.flagged), flagReason: String(profile.loginFlagReason || record.flagReason || ''), flaggedAt: profile.loginFlaggedAt || record.flaggedAt || null }
     }).filter(Boolean)
     return json(res, 200, { sessions })
   }
