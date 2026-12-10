@@ -4884,7 +4884,22 @@ function App() {
         </form>
       </main>}
 
-      {page === 'login' && <main className="login-page"><aside className="login-showcase" aria-label="Gouri Agency client portal"><div className="login-showcase-brand"><Mark/><span><strong>GOURI AGENCY</strong><small>WHOLESALE PHARMACEUTICAL DISTRIBUTION</small></span></div><div className="login-showcase-copy"><span className="login-showcase-kicker"><LockKeyhole size={13}/> SECURE CLIENT PORTAL</span><h2>Good business<br/><em>starts here.</em></h2><p>Manage your orders, payments, statements, and account in one secure workspace.</p></div><div className="login-showcase-points"><div><ShieldCheck size={17}/><span>Protected account access</span></div><div><Package size={17}/><span>Orders and records together</span></div></div><small className="login-showcase-caption">For registered clients and agency administrators.</small></aside><section className="login-card"><div className="eyebrow"><span className="live-dot"/> CLIENT OR ADMIN</div><h1>Sign in</h1><p>Choose your account type and enter your details.</p><div className="role-tabs" role="group" aria-label="Sign-in type"><button type="button" aria-pressed={role === 'client'} className={role === 'client' ? 'selected' : ''} onClick={() => changeLoginRole('client')}>Client</button><button type="button" aria-pressed={role === 'admin'} className={role === 'admin' ? 'selected' : ''} onClick={() => changeLoginRole('admin')}>Admin</button></div><form key={role} onSubmit={login}>
+      {page === 'login' && <main className={`login-page login-page-${role}`}>
+        <aside className="login-showcase" aria-label={role === 'admin' ? 'Gouri Agency administration portal' : 'Gouri Agency client portal'}>
+          <div className="login-showcase-brand"><Mark/><span><strong>GOURI AGENCY</strong><small>WHOLESALE PHARMACEUTICAL DISTRIBUTION</small></span></div>
+          <div className="login-showcase-copy">
+            <span className="login-showcase-kicker"><LockKeyhole size={13}/> {role === 'admin' ? 'ADMINISTRATOR ACCESS' : 'SECURE CLIENT PORTAL'}</span>
+            <h2>{role === 'admin' ? <>Your agency.<br/><em>In control.</em></> : <>Good business<br/><em>starts here.</em></>}</h2>
+            <p>{role === 'admin' ? 'Review customer accounts, manage orders, and oversee payments from one secure control room.' : 'Manage orders, payments, statements, and your account in one secure workspace.'}</p>
+          </div>
+          <div className="login-showcase-points"><div><ShieldCheck size={17}/><span>{role === 'admin' ? 'Role-protected administration' : 'Protected account access'}</span></div><div><Package size={17}/><span>{role === 'admin' ? 'Customer records in one place' : 'Orders and records together'}</span></div></div>
+          <small className="login-showcase-caption">{role === 'admin' ? 'Authorized Gouri Agency administrators only.' : 'For registered Gouri Agency clients.'}</small>
+        </aside>
+        <section className="login-card">
+          <div className="eyebrow"><span className="live-dot"/> {role === 'admin' ? 'ADMINISTRATOR ACCESS' : 'CLIENT WORKSPACE'}</div>
+          <h1>{role === 'admin' ? 'Admin sign in' : 'Welcome back'}</h1>
+          <p>{role === 'admin' ? 'Sign in to securely manage the Gouri Agency portal.' : 'Sign in to view your orders, payments, and account.'}</p>
+          <div className="role-tabs" role="group" aria-label="Sign-in type"><button type="button" aria-pressed={role === 'client'} className={role === 'client' ? 'selected' : ''} onClick={() => changeLoginRole('client')}>Client</button><button type="button" aria-pressed={role === 'admin'} className={role === 'admin' ? 'selected' : ''} onClick={() => changeLoginRole('admin')}>Admin</button></div><form key={role} onSubmit={login}>
         {role === 'admin' && <><label>Email address<input type="email" name="identifier" autoComplete="username" placeholder="Admin email address" required/></label><label>Password<input type="password" name="password" autoComplete="current-password" placeholder="Your password" required/></label></>}
         {role === 'client' && <>
           <div className="google-login-panel"><GoogleIdentityButton theme="filled_black" className="google-login-identity" disabled={busy} onCredential={credential => { setPendingGoogleCredential(credential); setTermsDialogChecked(false); setTermsDialogOpen(true); setNotice(''); setNoticeIsError(false) }}/></div>
