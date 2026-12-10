@@ -1,22 +1,20 @@
 import http from 'node:http'
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
-import { createCanvas } from '@napi-rs/canvas'
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { GridFSBucket, MongoClient } from 'mongodb'
 import { OAuth2Client } from 'google-auth-library'
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { gunzipSync, gzip } from 'node:zlib'
 import nodemailer from 'nodemailer'
-import officeCrypto from 'officecrypto-tool'
-import { encryptPDF } from '@pdfsmaller/pdf-encrypt'
 import { createOrderLedgerPdf, createPaymentReceiptPdf, createProfileUpdateAuthorizationPdf } from '../src/orderPdf.js'
 import { createStatementPdf } from '../src/statementPdf.js'
 import { createIndiaHolidayCalendar } from '../src/indiaHolidayEngine.js'
 import { indiaHolidayStates } from '../src/indiaHolidayStates.js'
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
 const PORT = Number(process.env.PORT || 3001)
+const gzipAsync = promisify(gzip)
 const DIST_DIRECTORY = resolve(fileURLToPath(new URL('../dist/', import.meta.url)))
 const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.ico': 'image/x-icon',
@@ -30,7 +28,7 @@ let mongoClient
 let mongoConnectError
 let atlasConnected = false
 for (let attempt = 0; attempt < 2 && !atlasConnected; attempt += 1) {
-  mongoClient = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 7000, connectTimeoutMS: 5000, maxPoolSize: 10 })
+  mongoClient = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 7000, connectTimeoutMS: 5000, maxPoolSize: 5 })
   try {
     await mongoClient.connect()
     atlasConnected = true
@@ -73,6 +71,15 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 const MAX_ROVA_ATTACHMENTS = 5
 const MAX_VISION_IMAGES_PER_REQUEST = 2
 const MAX_HOME_SLIDER_IMAGE_BYTES = 2 * 1024 * 1024
+function setBoundedMap(map, key, value, maximum = 2000) {
+  if (map.has(key)) map.delete(key)
+  map.set(key, value)
+  while (map.size > maximum) map.delete(map.keys().next().value)
+}
+function addBoundedSet(set, value, maximum = 10000) {
+  set.add(value)
+  while (set.size > maximum) set.delete(set.values().next().value)
+}
 const RAZORPAY_KEY_ID = String(process.env.RAZORPAY_KEY_ID || '').trim()
 const RAZORPAY_KEY_SECRET = String(process.env.RAZORPAY_KEY_SECRET || '').trim()
 const RAZORPAY_CONFIGURED = Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET)
@@ -549,8 +556,8 @@ function normalizePortalState(state = {}) {
     trash: Array.isArray(state.trash) ? state.trash : [],
     emailOutbox: Array.isArray(state.emailOutbox) ? state.emailOutbox : [],
     communicationMessages: Array.isArray(state.communicationMessages) ? state.communicationMessages : [],
-    processedRazorpayEvents: Array.isArray(state.processedRazorpayEvents) ? state.processedRazorpayEvents : [],
-    processedCashfreeEvents: Array.isArray(state.processedCashfreeEvents) ? state.processedCashfreeEvents : [],
+    processedRazorpayEvents: Array.isArray(state.processedRazorpayEvents) ? state.processedRazorpayEvents.slice(-10000) : [],
+    processedCashfreeEvents: Array.isArray(state.processedCashfreeEvents) ? state.processedCashfreeEvents.slice(-10000) : [],
     paymentSettings: normalizePaymentSettings(state.paymentSettings),
     emailSettings: normalizeEmailSettings(state.emailSettings),
     adminCredentials: normalizeAdminCredentialRecord(state.adminCredentials),
@@ -615,7 +622,7 @@ async function createClientSession(token, profileId) {
     { $set: { profileId, expiresAt } },
     { upsert: true }
   )
-  clientSessions.set(token, profileId)
+  setBoundedMap(clientSessions, token, profileId, 5000)
 }
 async function restoreClientSession(token) {
   if (!token.startsWith('c_')) return null
@@ -648,7 +655,7 @@ async function restoreClientSession(token) {
     }
     expiresAt = nextExpiry.getTime()
   }
-  clientSessions.set(token, profileId)
+  setBoundedMap(clientSessions, token, profileId, 5000)
   return profileId
 }
 const clientLoginCaptchaChallenges = new Map()
@@ -694,6 +701,8 @@ let nextId = savedState.nextOrderId
 let nextProfileId = savedState.nextProfileId
 let persistenceTail = Promise.resolve()
 let pendingPortalPersistenceWrites = 0
+let portalPersistenceScheduled = false
+const portalPersistenceWaiters = []
 let portalRefreshLastCheckedAt = Date.now()
 let portalRefreshInFlight = null
 let portalRefreshFailureCount = 0
@@ -709,9 +718,9 @@ function installPortalState(state) {
   emailOutbox.splice(0, emailOutbox.length, ...normalized.emailOutbox)
   communicationMessages.splice(0, communicationMessages.length, ...normalized.communicationMessages)
   processedRazorpayEvents.clear()
-  for (const eventId of normalized.processedRazorpayEvents) processedRazorpayEvents.add(eventId)
+  for (const eventId of normalized.processedRazorpayEvents) addBoundedSet(processedRazorpayEvents, eventId, 10000)
   processedCashfreeEvents.clear()
-  for (const eventId of normalized.processedCashfreeEvents) processedCashfreeEvents.add(eventId)
+  for (const eventId of normalized.processedCashfreeEvents) addBoundedSet(processedCashfreeEvents, eventId, 10000)
   paymentSettings = normalized.paymentSettings
   emailSettings = normalized.emailSettings
   adminCredentials = normalized.adminCredentials
@@ -756,25 +765,53 @@ async function refreshPortalStateFromAtlas({ force = false, required = false } =
     if (portalRefreshInFlight === task) portalRefreshInFlight = null
   }
 }
+async function writePortalStateSnapshot() {
+  const state = {
+    version: 1, orders, profiles: [...profilesByGst.values()], trash, emailOutbox, communicationMessages,
+    processedRazorpayEvents: [...processedRazorpayEvents], processedCashfreeEvents: [...processedCashfreeEvents],
+    paymentSettings, emailSettings, adminCredentials, adminLastLoginAt, homeSlider, notices,
+    nextEmailSerial, nextProfileId, nextOrderId: nextId
+  }
+  const snapshot = await gzipAsync(Buffer.from(JSON.stringify(state)))
+  const previousSnapshotId = currentPortalSnapshotId
+  const nextSnapshotId = await uploadGridFsBuffer(portalStateBucket, `portal-state-${Date.now()}.json.gz`, snapshot, { kind: 'portal-state', format: 'gzip-json-v1' }, 'application/gzip')
+  await portalStateCollection.updateOne({ _id: 'current' }, { $set: { snapshotId: nextSnapshotId, format: 'gzip-json-v1', revision: String(nextSnapshotId), updatedAt: new Date() } }, { upsert: true })
+  currentPortalSnapshotId = nextSnapshotId
+  if (previousSnapshotId && String(previousSnapshotId) !== String(nextSnapshotId)) {
+    await deleteGridFsFile(portalStateBucket, previousSnapshotId).catch(error => console.error('Could not remove the previous MongoDB state snapshot:', error.message))
+  }
+}
 function persistPortalState() {
-  const snapshot = gzipSync(Buffer.from(JSON.stringify({ version: 1, orders, profiles: [...profilesByGst.values()], trash, emailOutbox, communicationMessages, processedRazorpayEvents: [...processedRazorpayEvents], processedCashfreeEvents: [...processedCashfreeEvents], paymentSettings, emailSettings, adminCredentials, adminLastLoginAt, homeSlider, notices, nextEmailSerial, nextProfileId, nextOrderId: nextId })))
   pendingPortalPersistenceWrites += 1
-  const task = persistenceTail.catch(() => {}).then(async () => {
-    const previousSnapshotId = currentPortalSnapshotId
-    const nextSnapshotId = await uploadGridFsBuffer(portalStateBucket, `portal-state-${Date.now()}.json.gz`, snapshot, { kind: 'portal-state', format: 'gzip-json-v1' }, 'application/gzip')
-    await portalStateCollection.updateOne({ _id: 'current' }, { $set: { snapshotId: nextSnapshotId, format: 'gzip-json-v1', revision: String(nextSnapshotId), updatedAt: new Date() } }, { upsert: true })
-    currentPortalSnapshotId = nextSnapshotId
-    if (previousSnapshotId && String(previousSnapshotId) !== String(nextSnapshotId)) {
-      await deleteGridFsFile(portalStateBucket, previousSnapshotId).catch(error => console.error('Could not remove the previous MongoDB state snapshot:', error.message))
-    }
-  })
-  persistenceTail = task
-  task.then(
-    () => { pendingPortalPersistenceWrites = Math.max(0, pendingPortalPersistenceWrites - 1) },
-    () => { pendingPortalPersistenceWrites = Math.max(0, pendingPortalPersistenceWrites - 1) }
-  )
-  task.catch(error => console.error('Could not persist portal state to MongoDB Atlas:', error.message))
-  return task
+  const completion = new Promise((resolve, reject) => portalPersistenceWaiters.push({ resolve, reject }))
+  completion.catch(() => {})
+  if (!portalPersistenceScheduled) {
+    portalPersistenceScheduled = true
+    const task = persistenceTail.catch(() => {}).then(async () => {
+      // Combine changes from the same event-loop turn into one Atlas snapshot.
+      await new Promise(resolve => setImmediate(resolve))
+      let lastError = null
+      while (portalPersistenceWaiters.length) {
+        const batch = portalPersistenceWaiters.splice(0)
+        try {
+          await writePortalStateSnapshot()
+          lastError = null
+          for (const waiter of batch) waiter.resolve()
+        } catch (error) {
+          lastError = error
+          for (const waiter of batch) waiter.reject(error)
+          console.error('Could not persist portal state to MongoDB Atlas:', error.message)
+        } finally {
+          pendingPortalPersistenceWrites = Math.max(0, pendingPortalPersistenceWrites - batch.length)
+        }
+      }
+      portalPersistenceScheduled = false
+      if (lastError) throw lastError
+    })
+    persistenceTail = task
+    task.catch(() => {})
+  }
+  return completion
 }
 const trashMetadata = item => {
   const deletedProfile = item.type === 'profile' ? (item.payload?.profile || item.payload) : null
@@ -919,13 +956,13 @@ async function getPublicHolidayCalendar(year, state) {
   if (cached?.expiresAt > Date.now()) return cached.calendar
   if (publicHolidayRequests.has(key)) return publicHolidayRequests.get(key)
   const request = fetchPublishedHolidayList(year, state).then(calendar => {
-    publicHolidayCache.set(key, { calendar, expiresAt: Date.now() + 6 * 60 * 60_000 })
+    setBoundedMap(publicHolidayCache, key, { calendar, expiresAt: Date.now() + 6 * 60 * 60_000 }, 500)
     return calendar
   }).catch(error => {
     if (cached?.calendar) return { ...cached.calendar, stale: true, coverageNote: `${cached.calendar.coverageNote} Showing the last successfully retrieved copy because the holiday source is temporarily unavailable.` }
     throw error
   }).finally(() => publicHolidayRequests.delete(key))
-  publicHolidayRequests.set(key, request)
+  setBoundedMap(publicHolidayRequests, key, request, 500)
   return request
 }
 function issueGstVerificationProof(gstin, registeredName, address, location = {}, issuedAt = Date.now()) {
@@ -2948,6 +2985,7 @@ async function sendEncryptedStatementExcel(res, profile, body) {
     if (encoded.length < 16 || encoded.length > 28 * 1024 * 1024 || encoded.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) return json(res, 400, { error: 'The Excel statement file is missing or too large to protect.' })
     const plain = Buffer.from(encoded, 'base64')
     if (plain.length < 4 || plain.subarray(0, 2).toString('ascii') !== 'PK') return json(res, 400, { error: 'The uploaded statement is not a valid Excel workbook.' })
+    const officeCrypto = (await import('officecrypto-tool')).default
     const encrypted = Buffer.from(await officeCrypto.encrypt(plain, { password }))
     const filename = safeFileName(profile.shopName || 'Client') + '-statement-encrypted.xlsx'
     res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': encrypted.length, 'Content-Disposition': 'attachment; filename=' + filename, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Authorization' })
@@ -2961,6 +2999,7 @@ async function queueStatementEmail(profile, accountOrders, fromDate, toDate, dow
   const generatedAt = new Date()
   const password = statementPasswordFor(profile, passwordType)
   const pdf = createStatementPdf({ profile, orders: accountOrders, fromDate, toDate, generatedAt, downloadContext })
+  const { encryptPDF } = await import('@pdfsmaller/pdf-encrypt')
   const encryptedPdfBytes = await encryptPDF(new Uint8Array(await pdf.arrayBuffer()), password)
   const encryptedPdf = new Blob([encryptedPdfBytes], { type: 'application/pdf' })
   const attachment = {
@@ -3380,6 +3419,10 @@ function validUpload(upload, allowedTypes) {
   return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
 }
 async function extractRovaPdf(upload) {
+  const [{ getDocument }, { createCanvas }] = await Promise.all([
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('@napi-rs/canvas')
+  ])
   const bytes = Buffer.from(upload.data.slice(upload.data.indexOf(',') + 1), 'base64')
   const document = await getDocument({ data: new Uint8Array(bytes), useSystemFonts: true }).promise
   const pageCount = Math.min(document.numPages, 30)
@@ -3428,7 +3471,7 @@ const server = http.createServer(async (req, res) => {
     let attempts = publicReceiptVerificationAttempts.get(attemptKey)
     if (!attempts || now - attempts.startedAt >= 15 * 60_000) attempts = { startedAt: now, count: 0 }
     if (attempts.count >= 5) {
-      publicReceiptVerificationAttempts.set(attemptKey, attempts)
+      setBoundedMap(publicReceiptVerificationAttempts, attemptKey, attempts, 5000)
       return json(res, 429, { error: 'Too many attempts. Please wait 15 minutes before verifying again.' })
     }
     try { await refreshPortalStateFromAtlas({ force: true, required: true }) }
@@ -3449,7 +3492,7 @@ const server = http.createServer(async (req, res) => {
     const verified = expected.length === 4 && supplied.length === 4 && timingSafeEqual(expected, supplied)
     if (!verified) {
       attempts.count += 1
-      publicReceiptVerificationAttempts.set(attemptKey, attempts)
+      setBoundedMap(publicReceiptVerificationAttempts, attemptKey, attempts, 5000)
       if (publicReceiptVerificationAttempts.size > 5000) {
         for (const [key, value] of publicReceiptVerificationAttempts) if (now - value.startedAt >= 15 * 60_000) publicReceiptVerificationAttempts.delete(key)
       }
@@ -3482,7 +3525,7 @@ const server = http.createServer(async (req, res) => {
     if (!rateWindow || now - rateWindow.startedAt >= 60_000) rateWindow = { startedAt: now, count: 0 }
     if (rateWindow.count >= 30) return json(res, 429, { error: 'Too many tracking requests. Please wait a minute and try again.' })
     rateWindow.count += 1
-    publicOrderTrackingRateLimit.set(clientIp, rateWindow)
+    setBoundedMap(publicOrderTrackingRateLimit, clientIp, rateWindow, 5000)
     if (publicOrderTrackingRateLimit.size > 5000) {
       for (const [key, value] of publicOrderTrackingRateLimit) if (now - value.startedAt >= 60_000) publicOrderTrackingRateLimit.delete(key)
     }
@@ -3676,8 +3719,8 @@ const server = http.createServer(async (req, res) => {
         retryAfterSeconds
       })
     }
-    if (!limit || limit.until <= now) rovaRequestWindows.set(profile.id, { count: 1, until: now + 60_000 })
-    else rovaRequestWindows.set(profile.id, { count: limit.count + 1, until: limit.until })
+    if (!limit || limit.until <= now) setBoundedMap(rovaRequestWindows, profile.id, { count: 1, until: now + 60_000 }, 5000)
+    else setBoundedMap(rovaRequestWindows, profile.id, { count: limit.count + 1, until: limit.until }, 5000)
     if (rovaRequestWindows.size > 500) for (const [key, value] of rovaRequestWindows) if (value.until <= now) rovaRequestWindows.delete(key)
     const history = (Array.isArray(body.history) ? body.history : []).slice(-6).map(item => ({
       role: item?.role === 'assistant' ? 'assistant' : 'user',
@@ -3940,7 +3983,7 @@ const server = http.createServer(async (req, res) => {
           const now = Date.now()
           for (const [ticket, record] of rovaProfileUpdateAuthorizations) if (record.expiresAt <= now) rovaProfileUpdateAuthorizations.delete(ticket)
           const ticket = randomBytes(24).toString('base64url')
-          rovaProfileUpdateAuthorizations.set(ticket, { profileId, updates: authorizedUpdates, expiresAt: now + 120_000 })
+          setBoundedMap(rovaProfileUpdateAuthorizations, ticket, { profileId, updates: authorizedUpdates, expiresAt: now + 120_000 }, 2000)
           action.profileUpdateAuthorization = ticket
         }
       }
@@ -4074,11 +4117,11 @@ const server = http.createServer(async (req, res) => {
       const branch = String(result?.BRANCH || '').trim()
       if (!response.ok || !bankName || !branch || String(result?.IFSC || '').toUpperCase() !== ifscCode) {
         const payload = { error: 'IFSC branch details could not be found. Enter the bank and branch manually.' }
-        ifscLookupCache.set(ifscCode, { status: 404, payload, expiresAt: Date.now() + 5 * 60_000 })
+        setBoundedMap(ifscLookupCache, ifscCode, { status: 404, payload, expiresAt: Date.now() + 5 * 60_000 }, 2000)
         return json(res, 404, payload)
       }
       const payload = { ifscCode, bankName, branch }
-      ifscLookupCache.set(ifscCode, { status: 200, payload, expiresAt: Date.now() + 24 * 60 * 60_000 })
+      setBoundedMap(ifscLookupCache, ifscCode, { status: 200, payload, expiresAt: Date.now() + 24 * 60 * 60_000 }, 2000)
       if (ifscLookupCache.size > 2000) for (const [key, value] of ifscLookupCache) if (value.expiresAt <= Date.now()) ifscLookupCache.delete(key)
       return json(res, 200, payload)
     } catch {
@@ -4097,13 +4140,13 @@ const server = http.createServer(async (req, res) => {
       const office = offices.find(item => String(item.Pincode || '') === pincode && item.District && item.State) || offices[0]
       if (!response.ok || !office) {
         const payload = { error: 'We could not find this PIN code. Enter the city, state, and country manually.' }
-        pincodeLookupCache.set(pincode, { status: 404, payload, expiresAt: Date.now() + 5 * 60_000 })
+        setBoundedMap(pincodeLookupCache, pincode, { status: 404, payload, expiresAt: Date.now() + 5 * 60_000 }, 2000)
         return json(res, 404, payload)
       }
       const citySource = String(office.Taluk || office.Block || office.District || '').trim()
       const city = citySource.replace(/\s+mc$/i, '').trim()
       const payload = { pincode, city: city || String(office.District || '').trim(), state: String(office.State || '').trim(), country: String(office.Country || 'India').trim() }
-      pincodeLookupCache.set(pincode, { status: 200, payload, expiresAt: Date.now() + 24 * 60 * 60_000 })
+      setBoundedMap(pincodeLookupCache, pincode, { status: 200, payload, expiresAt: Date.now() + 24 * 60 * 60_000 }, 2000)
       if (pincodeLookupCache.size > 2000) for (const [key, value] of pincodeLookupCache) if (value.expiresAt <= Date.now()) pincodeLookupCache.delete(key)
       return json(res, 200, payload)
     } catch {
@@ -4269,7 +4312,7 @@ const server = http.createServer(async (req, res) => {
       persistPortalState()
       if (previousRefundStatus !== payment.refundStatus) await emailPaymentStateChange(order, 'Refund status updated', [['Payment reference', payment.razorpayPaymentId], ['Razorpay refund ID', entity.id], ['Refund status', payment.refundStatus], ['Refunded amount', formatINR(payment.amountRefunded)], ['Order balance', formatINR(order.status === 'Cancelled' ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)))]], `Razorpay updated the refund status for order ${order.id}. The current refund details are listed below.`)
     }
-    processedRazorpayEvents.add(eventKey)
+    addBoundedSet(processedRazorpayEvents, eventKey, 10000)
     persistPortalState()
     return json(res, 200, { ok: true })
   }
@@ -4309,7 +4352,7 @@ const server = http.createServer(async (req, res) => {
         if (previousStatus !== payment.refundStatus) await emailPaymentStateChange(refundOrder, 'Refund status updated', [['Payment provider', 'Cashfree'], ['Payment reference', payment.cashfreePaymentId || webhookRefund.cf_payment_id || ''], ['Cashfree refund ID', refund.id], ['Refund status', payment.refundStatus], ['Refunded amount', formatINR(payment.amountRefunded)], ['Order balance', formatINR(refundOrder.status === 'Cancelled' ? 0 : Math.max(0, Number(refundOrder.amountDue || 0) - Number(refundOrder.amountPaid || 0)))]], `Cashfree updated the refund status for order ${refundOrder.id}. The current refund details are listed below.`)
       }
     }
-    processedCashfreeEvents.add(eventKey)
+    addBoundedSet(processedCashfreeEvents, eventKey, 10000)
     persistPortalState()
     return json(res, 200, { ok: true, ignored: !order })
   }
@@ -4408,7 +4451,7 @@ const server = http.createServer(async (req, res) => {
     if (role === 'client' && profile?.accessBlocked) return json(res, 403, blockedClientAccessError())
     const token = isAdmin ? randomUUID() : `c_${randomUUID()}`
     if (isAdmin) {
-      adminSessions.add(token)
+      addBoundedSet(adminSessions, token, 1000)
       adminLastLoginAt = new Date().toISOString()
       await persistPortalState().catch(error => console.error('Could not save the admin last-login timestamp:', error.message))
     }
@@ -6287,7 +6330,7 @@ const server = http.createServer(async (req, res) => {
       }
       profilesByGst.set(gstKey, profile)
     }
-    if (clientToken && !clientProfileId) clientSessions.set(clientToken, profile.id)
+    if (clientToken && !clientProfileId) setBoundedMap(clientSessions, clientToken, profile.id, 5000)
     if (typeof profile.indiaMartCustomer !== 'boolean') profile.indiaMartCustomer = true
     Object.assign(profile, {
       shopName: data.shopName.trim(),
