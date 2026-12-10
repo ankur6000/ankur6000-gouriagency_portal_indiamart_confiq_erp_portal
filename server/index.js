@@ -2,11 +2,13 @@ import http from 'node:http'
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { StringDecoder } from 'node:string_decoder'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { GridFSBucket, MongoClient } from 'mongodb'
 import { OAuth2Client } from 'google-auth-library'
-import { gunzipSync, gzip } from 'node:zlib'
+import { createGunzip, createGzip, constants as zlibConstants } from 'node:zlib'
 import nodemailer from 'nodemailer'
 import { createOrderLedgerPdf, createPaymentReceiptPdf, createProfileUpdateAuthorizationPdf } from '../src/orderPdf.js'
 import { createStatementPdf } from '../src/statementPdf.js'
@@ -14,7 +16,6 @@ import { createIndiaHolidayCalendar } from '../src/indiaHolidayEngine.js'
 import { indiaHolidayStates } from '../src/indiaHolidayStates.js'
 
 const PORT = Number(process.env.PORT || 3001)
-const gzipAsync = promisify(gzip)
 const DIST_DIRECTORY = resolve(fileURLToPath(new URL('../dist/', import.meta.url)))
 const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.ico': 'image/x-icon',
@@ -52,6 +53,184 @@ async function readGridFsBuffer(bucket, fileId) {
   const chunks = []
   for await (const chunk of bucket.openDownloadStream(fileId)) chunks.push(Buffer.from(chunk))
   return Buffer.concat(chunks)
+}
+class JsonStreamReader {
+  constructor(stream) {
+    this.iterator = stream[Symbol.asyncIterator]()
+    this.decoder = new StringDecoder('utf8')
+    this.buffer = ''
+    this.offset = 0
+    this.ended = false
+  }
+
+  async ensure(index = 0) {
+    while (this.buffer.length <= this.offset + index && !this.ended) {
+      const next = await this.iterator.next()
+      if (next.done) {
+        this.buffer += this.decoder.end()
+        this.ended = true
+      } else {
+        this.buffer += this.decoder.write(next.value)
+      }
+    }
+    return this.buffer.length > this.offset + index
+  }
+
+  character(index = 0) { return this.buffer[this.offset + index] }
+
+  consume(length) {
+    this.offset += length
+    if (this.offset > 32 * 1024 && this.offset > this.buffer.length / 2) {
+      this.buffer = this.buffer.slice(this.offset)
+      this.offset = 0
+    }
+  }
+
+  async skipWhitespace() {
+    while (await this.ensure() && /\s/.test(this.character())) this.consume(1)
+  }
+
+  async expect(character) {
+    await this.skipWhitespace()
+    if (!await this.ensure() || this.character() !== character) throw new Error('Invalid portal snapshot JSON: expected "' + character + '".')
+    this.consume(1)
+  }
+
+  async readValue() {
+    await this.skipWhitespace()
+    if (!await this.ensure()) throw new Error('Invalid portal snapshot JSON: unexpected end of file.')
+    const first = this.character()
+    let index = first === '"' ? 1 : 0
+    const stack = []
+    let inString = first === '"'
+    let escaped = false
+
+    while (true) {
+      if (!await this.ensure(index)) {
+        if (stack.length || inString || index === 0) throw new Error('Invalid portal snapshot JSON: incomplete value.')
+        break
+      }
+      const character = this.character(index)
+      if (inString) {
+        if (escaped) escaped = false
+        else if (character === '\\') escaped = true
+        else if (character === '"') {
+          inString = false
+          index += 1
+          if (first === '"') break
+          continue
+        }
+        index += 1
+        continue
+      }
+      if (character === '"') inString = true
+      else if (character === '{' || character === '[') stack.push(character === '{' ? '}' : ']')
+      else if (character === '}' || character === ']') {
+        if (!stack.length) break
+        if (stack.pop() !== character) throw new Error('Invalid portal snapshot JSON: mismatched closing bracket.')
+        index += 1
+        if (!stack.length) break
+        continue
+      } else if (!stack.length && (character === ',' || /\s/.test(character))) break
+      index += 1
+    }
+
+    if (index === 0) throw new Error('Invalid portal snapshot JSON: empty value.')
+    const parsed = JSON.parse(this.buffer.slice(this.offset, this.offset + index))
+    this.consume(index)
+    return parsed
+  }
+
+  async readArray() {
+    await this.expect('[')
+    await this.skipWhitespace()
+    const values = []
+    if (await this.ensure() && this.character() === ']') { this.consume(1); return values }
+    while (true) {
+      const item = await this.readValue()
+      values.push(item === undefined ? null : item)
+      await this.skipWhitespace()
+      if (!await this.ensure()) throw new Error('Invalid portal snapshot JSON: incomplete array.')
+      if (this.character() === ']') { this.consume(1); return values }
+      if (this.character() !== ',') throw new Error('Invalid portal snapshot JSON: expected an array separator.')
+      this.consume(1)
+    }
+  }
+
+  async readObject() {
+    await this.expect('{')
+    await this.skipWhitespace()
+    const value = {}
+    if (await this.ensure() && this.character() === '}') { this.consume(1); return value }
+    while (true) {
+      const key = await this.readValue()
+      if (typeof key !== 'string') throw new Error('Invalid portal snapshot JSON: object key is not a string.')
+      await this.expect(':')
+      await this.skipWhitespace()
+      value[key] = await this.ensure() && this.character() === '[' ? await this.readArray() : await this.readValue()
+      await this.skipWhitespace()
+      if (!await this.ensure()) throw new Error('Invalid portal snapshot JSON: incomplete object.')
+      if (this.character() === '}') { this.consume(1); break }
+      if (this.character() !== ',') throw new Error('Invalid portal snapshot JSON: expected an object separator.')
+      this.consume(1)
+    }
+    await this.skipWhitespace()
+    if (await this.ensure()) throw new Error('Invalid portal snapshot JSON: trailing content.')
+    return value
+  }
+}
+
+async function readPortalStateSnapshot(fileId) {
+  const download = portalStateBucket.openDownloadStream(fileId)
+  const decompressed = createGunzip()
+  const transfer = pipeline(download, decompressed)
+  try {
+    const state = await new JsonStreamReader(decompressed).readObject()
+    await transfer
+    return state
+  } catch (error) {
+    download.destroy()
+    decompressed.destroy()
+    await transfer.catch(() => {})
+    throw error
+  }
+}
+
+async function* portalStateJsonChunks(state) {
+  yield '{'
+  let first = true
+  for (const [key, value] of Object.entries(state)) {
+    if (value === undefined) continue
+    if (!first) yield ','
+    first = false
+    yield JSON.stringify(key) + ':'
+    if (Array.isArray(value)) {
+      yield '['
+      for (let index = 0; index < value.length; index += 1) {
+        if (index) yield ','
+        const serialized = JSON.stringify(value[index])
+        yield serialized === undefined ? 'null' : serialized
+      }
+      yield ']'
+    } else {
+      const serialized = JSON.stringify(value)
+      yield serialized === undefined ? 'null' : serialized
+    }
+  }
+  yield '}'
+}
+
+async function uploadPortalStateSnapshot(state, filename) {
+  const upload = portalStateBucket.openUploadStream(filename, {
+    metadata: { kind: 'portal-state', format: 'gzip-json-v1' },
+    contentType: 'application/gzip'
+  })
+  await pipeline(
+    Readable.from(portalStateJsonChunks(state), { objectMode: false }),
+    createGzip({ level: zlibConstants.Z_BEST_SPEED, chunkSize: 16 * 1024 }),
+    upload
+  )
+  return upload.id
 }
 function uploadGridFsBuffer(bucket, filename, bytes, metadata = {}, contentType = 'application/octet-stream') {
   return new Promise((resolve, reject) => {
@@ -596,8 +775,9 @@ async function loadPortalState() {
   const stored = await portalStateCollection.findOne({ _id: 'current' })
   if (stored?.snapshotId) {
     currentPortalSnapshotId = stored.snapshotId
-    const compressed = await readGridFsBuffer(portalStateBucket, stored.snapshotId)
-    return { state: normalizePortalState(JSON.parse(gunzipSync(compressed).toString('utf8'))), source: 'atlas' }
+    const state = normalizePortalState(await readPortalStateSnapshot(stored.snapshotId))
+    if (globalThis.gc) globalThis.gc()
+    return { state, source: 'atlas' }
   }
   try {
     const state = JSON.parse(readFileSync(portalStateFile, 'utf8'))
@@ -608,6 +788,7 @@ async function loadPortalState() {
   }
 }
 const loadedPortalState = await loadPortalState()
+if (globalThis.gc) globalThis.gc()
 const savedState = loadedPortalState.state
 const hasLegacyStateToImport = loadedPortalState.source === 'legacy-file'
 const orders = savedState.orders
@@ -779,9 +960,9 @@ async function refreshPortalStateFromAtlas({ force = false, required = false } =
     const latest = await portalStateCollection.findOne({ _id: 'current' }, { projection: { snapshotId: 1 }, maxTimeMS: 5000 })
     if (!latest?.snapshotId) throw new Error('MongoDB Atlas has no portal state snapshot.')
     if (String(latest.snapshotId) === String(currentPortalSnapshotId)) return
-    const compressed = await readGridFsBuffer(portalStateBucket, latest.snapshotId)
-    installPortalState(JSON.parse(gunzipSync(compressed).toString('utf8')))
+    installPortalState(await readPortalStateSnapshot(latest.snapshotId))
     currentPortalSnapshotId = latest.snapshotId
+    if (globalThis.gc && process.memoryUsage().rss > 300 * 1024 * 1024) globalThis.gc()
   })()
   portalRefreshInFlight = task
   try {
@@ -807,14 +988,14 @@ async function writePortalStateSnapshot() {
     paymentSettings, emailSettings, adminCredentials, adminLastLoginAt, homeSlider, founders, notices,
     nextEmailSerial, nextProfileId, nextOrderId: nextId
   }
-  const snapshot = await gzipAsync(Buffer.from(JSON.stringify(state)))
   const previousSnapshotId = currentPortalSnapshotId
-  const nextSnapshotId = await uploadGridFsBuffer(portalStateBucket, `portal-state-${Date.now()}.json.gz`, snapshot, { kind: 'portal-state', format: 'gzip-json-v1' }, 'application/gzip')
+  const nextSnapshotId = await uploadPortalStateSnapshot(state, 'portal-state-' + Date.now() + '.json.gz')
   await portalStateCollection.updateOne({ _id: 'current' }, { $set: { snapshotId: nextSnapshotId, format: 'gzip-json-v1', revision: String(nextSnapshotId), updatedAt: new Date() } }, { upsert: true })
   currentPortalSnapshotId = nextSnapshotId
   if (previousSnapshotId && String(previousSnapshotId) !== String(nextSnapshotId)) {
     await deleteGridFsFile(portalStateBucket, previousSnapshotId).catch(error => console.error('Could not remove the previous MongoDB state snapshot:', error.message))
   }
+  if (globalThis.gc && process.memoryUsage().rss > 360 * 1024 * 1024) globalThis.gc()
 }
 function persistPortalState() {
   pendingPortalPersistenceWrites += 1
@@ -6643,8 +6824,17 @@ const trashSweep = setInterval(() => {
 trashSweep.unref()
 const portalStateSync = setInterval(() => {
   refreshPortalStateFromAtlas().catch(error => console.error('Could not refresh the portal cache from MongoDB Atlas:', error.message))
-}, 5 * 1000)
+}, 15 * 1000)
 portalStateSync.unref()
+const memoryRecoverySweep = setInterval(() => {
+  let memory = process.memoryUsage()
+  if (memory.rss < 380 * 1024 * 1024) return
+  const beforeMiB = (memory.rss / 1048576).toFixed(1)
+  if (globalThis.gc) globalThis.gc()
+  memory = process.memoryUsage()
+  console.warn('Memory recovery check: RSS ' + beforeMiB + ' MiB before cleanup, ' + (memory.rss / 1048576).toFixed(1) + ' MiB after cleanup.')
+}, 15 * 1000)
+memoryRecoverySweep.unref()
 if (EMAIL_CONFIGURED) setImmediate(() => { processEmailOutbox().catch(() => {}) })
 const emailSweep = setInterval(() => { processEmailOutbox().catch(() => {}) }, 15 * 1000)
 emailSweep.unref()
