@@ -114,6 +114,8 @@ const GROQ_FALLBACK_API_KEY = String(process.env.GROQ_FALLBACK_API_KEY || '').tr
 const GROQ_FALLBACK_MODEL = String(process.env.GROQ_FALLBACK_MODEL || 'openai/gpt-oss-20b').trim() || 'openai/gpt-oss-20b'
 const rovaRequestWindows = new Map()
 const GST_VERIFICATION_SIGNING_KEY = createHash('sha256').update(String(process.env.GST_VERIFICATION_SIGNING_KEY || GSTIN_API_KEY || MONGODB_URI)).digest()
+const BREVO_API_KEY = String(process.env.BREVO_API_KEY || '').trim()
+const BREVO_TRANSACTIONAL_EMAIL_URL = 'https://api.brevo.com/v3/smtp/email'
 const GMAIL_SMTP_HOST = String(process.env.GMAIL_SMTP_HOST || 'smtp.gmail.com').trim()
 const GMAIL_SMTP_PORT = Number(process.env.GMAIL_SMTP_PORT || 465)
 const GMAIL_SMTP_SECURE = String(process.env.GMAIL_SMTP_SECURE || (GMAIL_SMTP_PORT === 465)).toLowerCase() === 'true'
@@ -269,22 +271,26 @@ function verifyAdminPassword(password, credentials) {
 }
 const configuredFromMatch = /<([^<>]+)>/.exec(EMAIL_FROM)
 const configuredFromAddress = normalizeEmailAddress(configuredFromMatch?.[1] || EMAIL_FROM)
+const BREVO_ALLOWED_FROM_ADDRESSES = new Set(String(process.env.BREVO_ALLOWED_FROM_ADDRESSES || '').split(/[\s,;]+/).map(normalizeEmailAddress).filter(address => emailAddressPattern.test(address)))
 const EMAIL_ALLOWED_FROM_ADDRESSES = new Set([
-  normalizeEmailAddress(GMAIL_USER), configuredFromAddress,
-  ...String(process.env.GMAIL_ALLOWED_FROM_ADDRESSES || '').split(/[\s,;]+/).map(normalizeEmailAddress)
+  configuredFromAddress,
+  ...(BREVO_API_KEY ? BREVO_ALLOWED_FROM_ADDRESSES : [normalizeEmailAddress(GMAIL_USER), ...String(process.env.GMAIL_ALLOWED_FROM_ADDRESSES || '').split(/[\s,;]+/).map(normalizeEmailAddress)])
 ].filter(address => emailAddressPattern.test(address)))
 const defaultEmailCc = ['upadhyayjagneswar@gmail.com', 'dbachchu@gmail.com']
 const defaultEmailFromName = configuredFromMatch ? EMAIL_FROM.slice(0, configuredFromMatch.index).replace(/^['"]|['"]$/g, '').trim() || 'Gouri Agency' : 'Gouri Agency'
+const EMAIL_REPLY_TO = normalizeEmailAddress(process.env.EMAIL_REPLY_TO || configuredFromAddress)
 function normalizeEmailSettings(settings) {
   const requestedFrom = normalizeEmailAddress(settings?.fromAddress)
-  const fromAddress = EMAIL_ALLOWED_FROM_ADDRESSES.has(requestedFrom) ? requestedFrom : (configuredFromAddress || normalizeEmailAddress(GMAIL_USER))
+  const fromAddress = EMAIL_ALLOWED_FROM_ADDRESSES.has(requestedFrom) ? requestedFrom : configuredFromAddress
   const rawCc = Array.isArray(settings?.ccEmails) ? settings.ccEmails : defaultEmailCc
   const ccEmails = [...new Set(rawCc.map(normalizeEmailAddress).filter(address => emailAddressPattern.test(address)))].slice(0, 20)
   const fromName = typeof settings?.fromName === 'string' ? settings.fromName.replace(/[<>\r\n\x00-\x1f]/g, '').trim().slice(0, 80) : ''
   return { fromName: fromName || defaultEmailFromName, fromAddress, ccEmails }
 }
-const EMAIL_CONFIGURED = Boolean(GMAIL_SMTP_HOST && GMAIL_SMTP_PORT > 0 && GMAIL_USER && GMAIL_APP_PASSWORD && EMAIL_FROM)
-const mailTransport = EMAIL_CONFIGURED ? nodemailer.createTransport({
+const GMAIL_FALLBACK_CONFIGURED = Boolean(GMAIL_SMTP_HOST && GMAIL_SMTP_PORT > 0 && GMAIL_USER && GMAIL_APP_PASSWORD && EMAIL_FROM)
+const EMAIL_CONFIGURED = Boolean(BREVO_API_KEY || GMAIL_FALLBACK_CONFIGURED)
+const EMAIL_PROVIDER = BREVO_API_KEY ? 'Brevo' : GMAIL_FALLBACK_CONFIGURED ? 'Gmail fallback' : 'Brevo'
+const mailTransport = !BREVO_API_KEY && GMAIL_FALLBACK_CONFIGURED ? nodemailer.createTransport({
   host: GMAIL_SMTP_HOST,
   port: GMAIL_SMTP_PORT,
   secure: GMAIL_SMTP_SECURE,
@@ -1747,7 +1753,7 @@ function standardizeQueuedEmail(html, greeting) {
   return standardized.replace(/(<p style="margin:20px 0 0;color:#26342b;font:12px\/1\.7 Arial,sans-serif">Warm Regards,)/i,
     '<p style="margin:17px 0 0;padding:10px 12px;border:1px solid #e6eae4;background:#f8faf7;color:#68746c;font:11px/1.6 Arial,sans-serif">This is a system-generated email. Please do not reply to this message.</p>$1')
 }
-function enqueueTransactionalEmail({ idempotencyKey, to, ccEmails, subject, html, attachments, orderId, paymentId, profileId, emailType }) {
+function enqueueTransactionalEmail({ idempotencyKey, to, ccEmails, subject, html, attachments, orderId, paymentId, profileId, emailType, persist = true, startProcessing = true }) {
   const existing = emailOutbox.find(job => job.idempotencyKey === idempotencyKey)
   if (existing) return existing
   const serial = reserveEmailSerial()
@@ -1761,8 +1767,8 @@ function enqueueTransactionalEmail({ idempotencyKey, to, ccEmails, subject, html
     attempts: 0, createdAt: new Date().toISOString(), nextAttemptAt: new Date().toISOString()
   }
   emailOutbox.unshift(job)
-  persistPortalState()
-  if (EMAIL_CONFIGURED) setImmediate(() => { processEmailOutbox().catch(() => {}) })
+  if (persist) persistPortalState()
+  if (EMAIL_CONFIGURED && startProcessing) setImmediate(() => { processEmailOutbox().catch(() => {}) })
   return job
 }
 async function processEmailOutbox() {
@@ -1784,25 +1790,59 @@ async function processEmailOutbox() {
       }
       try {
         const ccEmails = [...new Set([...(job.ccEmails || []), ...emailSettings.ccEmails].map(normalizeEmailAddress).filter(address => address && address !== normalizeEmailAddress(job.to)))].slice(0, 20)
-        const result = await mailTransport.sendMail({
-          from: { name: emailSettings.fromName, address: emailSettings.fromAddress },
-          to: job.to,
-          cc: ccEmails,
-          replyTo: { name: emailSettings.fromName, address: GMAIL_USER },
-          subject: job.subject,
-          html: job.html,
-          text: emailPlainText(job.html),
-          headers: { 'X-Gouri-Email-Serial': job.serial || '' },
-          attachments: (job.attachments || []).map(file => ({ ...file, encoding: file.encoding || 'base64' }))
-        })
-        const acceptedRecipients = Array.isArray(result.accepted) ? result.accepted.map(recipient => String(typeof recipient === 'string' ? recipient : recipient?.address || '').toLowerCase()) : []
-        const expectedRecipient = String(job.to || '').toLowerCase()
-        if (Array.isArray(result.rejected) && result.rejected.length) throw new Error('Gmail SMTP rejected the recipient address.')
-        if (!acceptedRecipients.includes(expectedRecipient)) throw new Error('Gmail SMTP did not confirm acceptance of the recipient address.')
-        job.status = 'sent'; job.providerId = result.messageId || ''; job.sentAt = new Date().toISOString(); delete job.lastError
+        let providerId = ''
+        if (BREVO_API_KEY) {
+          const recipientProfile = [...profilesByGst.values()].find(profile => profile.id === job.profileId)
+          const payload = {
+            sender: { name: emailSettings.fromName, email: emailSettings.fromAddress },
+            to: [{ email: job.to, ...(recipientProfile?.ownerName || recipientProfile?.shopName ? { name: recipientProfile.ownerName || recipientProfile.shopName } : {}) }],
+            ...(ccEmails.length ? { cc: ccEmails.map(email => ({ email })) } : {}),
+            replyTo: { name: emailSettings.fromName, email: EMAIL_REPLY_TO || emailSettings.fromAddress },
+            subject: job.subject,
+            htmlContent: job.html,
+            textContent: emailPlainText(job.html),
+            headers: { 'X-Gouri-Email-Serial': job.serial || '' },
+            ...(job.attachments?.length ? { attachment: job.attachments.map(file => ({ name: file.filename, content: file.content })) } : {})
+          }
+          const response = await fetch(BREVO_TRANSACTIONAL_EMAIL_URL, {
+            method: 'POST',
+            headers: { accept: 'application/json', 'api-key': BREVO_API_KEY, 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(15000)
+          })
+          const responseText = await response.text()
+          let result = {}
+          try { result = responseText ? JSON.parse(responseText) : {} } catch { result = {} }
+          if (!response.ok) {
+            const details = typeof result.message === 'string' ? result.message : typeof result.code === 'string' ? result.code : responseText
+            throw new Error(`Brevo email API returned ${response.status}${details ? `: ${details}` : '.'}`.slice(0, 240))
+          }
+          providerId = result.messageId || ''
+          job.provider = 'Brevo'
+        } else {
+          if (!mailTransport) throw new Error('Brevo is not configured. Add BREVO_API_KEY and a verified sender in Render.')
+          const result = await mailTransport.sendMail({
+            from: { name: emailSettings.fromName, address: emailSettings.fromAddress },
+            to: job.to,
+            cc: ccEmails,
+            replyTo: { name: emailSettings.fromName, address: EMAIL_REPLY_TO || emailSettings.fromAddress },
+            subject: job.subject,
+            html: job.html,
+            text: emailPlainText(job.html),
+            headers: { 'X-Gouri-Email-Serial': job.serial || '' },
+            attachments: (job.attachments || []).map(file => ({ ...file, encoding: file.encoding || 'base64' }))
+          })
+          const acceptedRecipients = Array.isArray(result.accepted) ? result.accepted.map(recipient => String(typeof recipient === 'string' ? recipient : recipient?.address || '').toLowerCase()) : []
+          const expectedRecipient = String(job.to || '').toLowerCase()
+          if (Array.isArray(result.rejected) && result.rejected.length) throw new Error('Gmail fallback rejected the recipient address.')
+          if (!acceptedRecipients.includes(expectedRecipient)) throw new Error('Gmail fallback did not confirm acceptance of the recipient address.')
+          providerId = result.messageId || ''
+          job.provider = 'Gmail fallback'
+        }
+        job.status = 'sent'; job.providerId = providerId; job.sentAt = new Date().toISOString(); delete job.lastError
       } catch (error) {
         job.attempts = Number(job.attempts || 0) + 1
-        job.lastError = String(error.message || 'Gmail SMTP delivery failed.').slice(0, 240)
+        job.lastError = String(error.message || `${EMAIL_PROVIDER} email delivery failed.`).slice(0, 240)
         if (job.attempts >= 12) job.status = 'failed'
         else {
           job.status = 'retry'
@@ -1999,6 +2039,35 @@ function queueOrderUpdateEmail(profile, order, changedFields, ledger, options = 
     }),
     attachments: ledger ? [pdfEmailAttachment(ledger)] : [], orderId: order.id
   })
+}
+function queueNoticeEmails(notice, action) {
+  const profiles = [...profilesByGst.values()].filter(profile => emailAddressPattern.test(normalizeEmailAddress(profile.email)))
+  const version = notice.updatedAt || notice.createdAt || new Date().toISOString()
+  const isWithdrawn = action === 'withdrawn'
+  const scheduleDescription = notice.scheduleEnabled
+    ? `Scheduled${notice.startDate ? ` from ${notice.startDate}${notice.startTime ? ` ${notice.startTime} IST` : ''}` : ''}${notice.endDate ? ` until ${notice.endDate}${notice.endTime ? ` ${notice.endTime} IST` : ''}` : ''}`
+    : 'Visible on the home page immediately'
+  for (const profile of profiles) {
+    enqueueTransactionalEmail({
+      idempotencyKey: `notice/${notice.id}/${version}/${profile.id}/${action}`,
+      to: profile.email,
+      subject: `Gouri Agency | ${isWithdrawn ? 'Notice withdrawn' : action === 'updated' ? 'Notice updated' : 'New notice'}: ${notice.title}`,
+      html: professionalEmail({
+        title: isWithdrawn ? 'Notice withdrawn' : action === 'updated' ? 'Notice updated' : 'New notice',
+        greeting: profile.ownerName || profile.shopName,
+        introduction: isWithdrawn
+          ? 'Gouri Agency has withdrawn the following notice from the home page notice board.'
+          : `Gouri Agency has ${action === 'updated' ? 'updated a notice' : 'posted a new notice'} on the home page notice board.`,
+        sections: [{ title: 'Notice details', fields: [
+          ['Heading', notice.title], ['Priority', notice.priority === 'high' ? 'Important notice' : 'Standard notice'],
+          ['Schedule', isWithdrawn ? 'Withdrawn' : scheduleDescription], ['Notice', String(notice.body || '').slice(0, 4000)]
+        ] }],
+        attachmentNote: isWithdrawn ? 'This notice is no longer active on the Gouri Agency home page.' : 'You can view the current notice board on the Gouri Agency portal.'
+      }),
+      attachments: [], profileId: profile.id, emailType: 'notice', persist: false, startProcessing: false
+    })
+  }
+  return profiles.length
 }
 const razorpayRefundsInProgress = new Set()
 const PAYMENT_RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -5504,7 +5573,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/admin/email-settings') {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token || !adminSessions.has(token)) return json(res, 401, { error: 'Admin sign-in required.' })
-    return json(res, 200, { emailSettings, allowedFromAddresses: [...EMAIL_ALLOWED_FROM_ADDRESSES].sort() })
+    return json(res, 200, { emailSettings, allowedFromAddresses: [...EMAIL_ALLOWED_FROM_ADDRESSES].sort(), emailProvider: EMAIL_PROVIDER, emailConfigured: EMAIL_CONFIGURED })
   }
   if (req.method === 'PUT' && url.pathname === '/api/admin/email-settings') {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
@@ -5515,13 +5584,13 @@ const server = http.createServer(async (req, res) => {
     const fromAddress = normalizeEmailAddress(body.fromAddress)
     if (!fromName || fromName.length > 80 || /[<>\r\n\x00-\x1f]/.test(fromName)) return json(res, 400, { error: 'Enter a sender name up to 80 characters without line breaks or angle brackets.' })
     if (!emailAddressPattern.test(fromAddress)) return json(res, 400, { error: 'Enter a valid sender email address.' })
-    if (!EMAIL_ALLOWED_FROM_ADDRESSES.has(fromAddress)) return json(res, 400, { error: 'This sender is not authorized for the configured Gmail account. Add it as a Gmail Send mail as alias and to GMAIL_ALLOWED_FROM_ADDRESSES, then restart the server.' })
+    if (!EMAIL_ALLOWED_FROM_ADDRESSES.has(fromAddress)) return json(res, 400, { error: 'This sender is not authorized. Verify it in Brevo and add it to BREVO_ALLOWED_FROM_ADDRESSES in the server environment.' })
     if (!Array.isArray(body.ccEmails) || body.ccEmails.length > 20 || body.ccEmails.some(address => typeof address !== 'string' || !emailAddressPattern.test(normalizeEmailAddress(address)))) {
       return json(res, 400, { error: 'Enter up to 20 valid CC email addresses.' })
     }
     emailSettings = normalizeEmailSettings({ fromName, fromAddress, ccEmails: body.ccEmails })
     persistPortalState()
-    return json(res, 200, { emailSettings, allowedFromAddresses: [...EMAIL_ALLOWED_FROM_ADDRESSES].sort() })
+    return json(res, 200, { emailSettings, allowedFromAddresses: [...EMAIL_ALLOWED_FROM_ADDRESSES].sort(), emailProvider: EMAIL_PROVIDER, emailConfigured: EMAIL_CONFIGURED })
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/access-settings') {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
@@ -5579,7 +5648,12 @@ const server = http.createServer(async (req, res) => {
       notices.splice(0, notices.length, ...previousNotices)
       return json(res, 503, { error: 'MongoDB Atlas could not save the notice. Please try again.' })
     }
-    return json(res, 201, { notice, notices })
+    const noticeEmailCount = queueNoticeEmails(notice, 'published')
+    if (noticeEmailCount) {
+      try { await persistPortalState(); if (EMAIL_CONFIGURED) setImmediate(() => { processEmailOutbox().catch(() => {}) }) }
+      catch (error) { console.error('Could not persist notice email jobs:', error.message) }
+    }
+    return json(res, 201, { notice, notices, noticeEmailCount })
   }
   const adminNoticeUpdateMatch = /^\/api\/admin\/notices\/([a-f0-9-]{36})$/i.exec(url.pathname)
   if (req.method === 'PUT' && adminNoticeUpdateMatch) {
@@ -5607,7 +5681,12 @@ const server = http.createServer(async (req, res) => {
       notices.sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt))
       return json(res, 503, { error: 'MongoDB Atlas could not save the notice changes. Please try again.' })
     }
-    return json(res, 200, { notice: updatedNotice, notices })
+    const noticeEmailCount = queueNoticeEmails(updatedNotice, 'updated')
+    if (noticeEmailCount) {
+      try { await persistPortalState(); if (EMAIL_CONFIGURED) setImmediate(() => { processEmailOutbox().catch(() => {}) }) }
+      catch (error) { console.error('Could not persist notice email jobs:', error.message) }
+    }
+    return json(res, 200, { notice: updatedNotice, notices, noticeEmailCount })
   }
   const adminNoticeDeleteMatch = /^\/api\/admin\/notices\/([a-f0-9-]{36})$/i.exec(url.pathname)
   if (req.method === 'DELETE' && adminNoticeDeleteMatch) {
@@ -5621,7 +5700,12 @@ const server = http.createServer(async (req, res) => {
       notices.splice(noticeIndex, 0, removedNotice)
       return json(res, 503, { error: 'MongoDB Atlas could not delete the notice. Please try again.' })
     }
-    return json(res, 200, { notice: removedNotice, notices })
+    const noticeEmailCount = queueNoticeEmails(removedNotice, 'withdrawn')
+    if (noticeEmailCount) {
+      try { await persistPortalState(); if (EMAIL_CONFIGURED) setImmediate(() => { processEmailOutbox().catch(() => {}) }) }
+      catch (error) { console.error('Could not persist notice email jobs:', error.message) }
+    }
+    return json(res, 200, { notice: removedNotice, notices, noticeEmailCount })
   }
   if (req.method === 'PUT' && url.pathname === '/api/admin/home-slider') {
     const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')

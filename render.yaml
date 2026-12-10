@@ -56,6 +56,10 @@ services:
         value: test
       - key: PORTAL_PUBLIC_URL
         value: https://gouri-agency-portal.onrender.com
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_ALLOWED_FROM_ADDRESSES
+        sync: false
       - key: GMAIL_USER
         value: donotreplygouriagencymailbox@gmail.com
       - key: GMAIL_SMTP_HOST
@@ -65,8 +69,8 @@ services:
       - key: GMAIL_SMTP_SECURE
         value: "true"
       - key: EMAIL_FROM
-        value: Gouri Agency <donotreplygouriagencymailbox@gmail.com>
+        sync: false
       - key: EMAIL_REPLY_TO
-        value: donotreplygouriagencymailbox@gmail.com
+        sync: false
       - key: GMAIL_ALLOWED_FROM_ADDRESSES
         value: donotreplygouriagencymailbox@gmail.com

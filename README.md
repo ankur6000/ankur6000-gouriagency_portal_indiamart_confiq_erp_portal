@@ -8,7 +8,14 @@ The admin inbox groups repeat orders under a customer profile using a normalized
 
 To enable Razorpay, copy `.env.example` to `.env`, then add your Razorpay test key ID and key secret. In PowerShell, run `Copy-Item .env.example .env`. Keep `.env` private and never commit or share the key secret. Restart the API after adding the keys; use live keys only when ready to accept real payments.
 
-To enable automatic client emails, set `GMAIL_USER` to the sending Gmail address and `GMAIL_APP_PASSWORD` to its Gmail app password. `EMAIL_FROM` must use that same sender address. Gmail SMTP defaults to `smtp.gmail.com` on port `465` with implicit SSL; port `587` with STARTTLS is also supported by setting `GMAIL_SMTP_PORT=587` and `GMAIL_SMTP_SECURE=false`. Keep `.env` private. New registration/order, profile-change, order-update, and confirmed-payment emails include a unique 15-digit serial in the subject. Order emails attach the generated order/profile agreement PDF without a logo in the email body.
+Automatic transactional email is sent through Brevo when `BREVO_API_KEY` is configured. In Brevo, verify the sender address (and authenticate the sending domain when available), then set these server environment variables:
+
+- `BREVO_API_KEY`: a Brevo v3 API key. Keep it private.
+- `EMAIL_FROM`: the verified sender, for example `Gouri Agency <donotreplygouriagencymailbox@gmail.com>`.
+- `BREVO_ALLOWED_FROM_ADDRESSES`: comma-separated verified addresses that an admin may choose as the sender.
+- `EMAIL_REPLY_TO`: the mailbox that should receive replies.
+
+The same Brevo outbox delivers registration and account-ledger PDFs, new orders, profile and order changes, payment receipts, refunds, statements, client/admin messages with attachments, due reminders, and notice-board updates or withdrawals. Account statements are attached as password-protected PDFs. Each email receives a unique 15-digit serial in its subject. Set the values in Render's service Environment page; do not commit secrets in `.env` or Git. Optional Gmail SMTP settings are retained only as a fallback when no Brevo API key is configured.
 
 ## Run locally
 

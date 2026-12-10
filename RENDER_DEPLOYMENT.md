@@ -17,7 +17,7 @@ Do not upload or commit `.env`, `node_modules/`, or `dist/`. `.env` is ignored b
 
 The Free web service sleeps after 15 minutes without incoming traffic and can take about a minute to wake. Its background reconciliation timers do not run while it is asleep. The portal requests a Razorpay or Cashfree refund directly when an eligible order is cancelled. Provider webhooks and reconciliation on startup or wake keep payment and refund records synced. Sleeping may delay webhook acknowledgement and status refresh. Customer records and documents remain in MongoDB Atlas, not on Render's temporary filesystem.
 
-**Email limitation:** Render Free blocks outbound SMTP on ports 25, 465, and 587, so the current Gmail SMTP integration will not send email from this plan. Email automation requires a paid Render service or a future HTTPS email-provider integration.
+Transactional email uses Brevo's HTTPS API, which works from Render Free. Configure the Brevo API key and verified sender under the Render service's Environment settings as described below; Gmail SMTP is only an optional fallback.
 
 ## 3. Allow the Render service to connect to Atlas
 
@@ -51,11 +51,15 @@ The Blueprint asks for these secrets without storing their values in the reposit
 - `CASHFREE_ENVIRONMENT` (`production` for live credentials, or `sandbox` for test credentials)
 - `CASHFREE_API_VERSION` (defaults to `2025-01-01`)
 - `PORTAL_PUBLIC_URL` (the public HTTPS Render URL used for Cashfree return and webhook URLs)
+- `BREVO_API_KEY` (Brevo v3 transactional email API key)
+- `EMAIL_FROM` (a sender address verified in Brevo, such as `Gouri Agency <donotreplygouriagencymailbox@gmail.com>`)
+- `BREVO_ALLOWED_FROM_ADDRESSES` (comma-separated verified sender addresses available in admin email settings)
+- `EMAIL_REPLY_TO` (mailbox for replies)
 
 
 ROVA sends the signed-in client's account summary, conversation, and attached image or extracted PDF content to Groq for the requested response. Scanned PDF pages are rendered locally before their images are sent. Groq may retain inference data for up to 30 days for reliability and abuse monitoring; usage may incur charges.
 
-The Blueprint supplies the database name and Gmail sender/SMTP settings. It intentionally does not ask for `GMAIL_APP_PASSWORD` on the Free plan because Render blocks Gmail SMTP there. Email jobs will remain marked as needing configuration. After upgrading to a paid service, add `GMAIL_APP_PASSWORD` in Render Environment to enable Gmail SMTP.
+The Blueprint supplies the database name and asks for Brevo and sender settings as secret environment variables. To enable transactional email, create a Brevo v3 API key, verify the sender address in Brevo, and set `BREVO_API_KEY`, `EMAIL_FROM`, `BREVO_ALLOWED_FROM_ADDRESSES`, and `EMAIL_REPLY_TO` on the Render service's Environment page. Brevo's HTTPS API works from Render's Free web service; Gmail SMTP is only an optional fallback when Brevo is not configured. Email jobs use the shared outbox for account/order PDFs, profile and order changes, payment and refund updates, statements, messages, reminders, and notice-board updates.
 
 ## Configure Razorpay webhooks
 
