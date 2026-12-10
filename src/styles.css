@@ -2846,7 +2846,7 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
 .founder-settings-photo-actions>label.button,.founder-settings-photo-actions>button.button{display:inline-flex;align-items:center;justify-content:center;min-width:118px;min-height:40px;margin:0}
 .founder-settings-photo-actions input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .founder-settings-photo-actions>small{flex-basis:100%;padding-left:2px;color:#7b897e;font-size:11px}
-.founder-settings-footer{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:4px 0 0 124px}
+.founder-settings-footer{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:14px 20px 16px}
 .founder-settings-footer>.button{min-width:176px;min-height:44px;justify-content:center;gap:10px;margin:0;white-space:nowrap}
 @media(max-width:600px){
   .founders-card .founder-grid{grid-template-columns:minmax(0,1fr);gap:11px}
@@ -2857,7 +2857,7 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
   .founder-card-back>a strong{font-size:12px}
   .founder-settings-row{grid-template-columns:58px minmax(0,1fr);gap:12px;padding:13px}
   .founder-settings-preview{width:58px;height:58px;font-size:14px}
-  .founder-settings-footer{padding-left:83px}
+  .founder-settings-footer{padding:13px 13px 15px}
 }
 @media(prefers-reduced-motion:reduce){.founder-card-inner{transition:none}}
 
