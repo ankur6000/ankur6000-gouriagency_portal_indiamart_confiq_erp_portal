@@ -597,6 +597,17 @@ const orders = savedState.orders
 const profilesByGst = new Map(savedState.profiles.map(profile => [String(profile.gstNumber || '').trim().toUpperCase().replace(/\s+/g, ''), profile]))
 const trash = savedState.trash
 const emailOutbox = savedState.emailOutbox
+function releaseDeliveredEmailAttachments() {
+  let released = 0
+  for (const job of emailOutbox) {
+    if (job.status === 'sent' && job.emailType !== 'communication_message' && Array.isArray(job.attachments) && job.attachments.length) {
+      job.attachments = []
+      released += 1
+    }
+  }
+  return released
+}
+const releasedDeliveredEmailAttachments = releaseDeliveredEmailAttachments()
 const communicationMessages = savedState.communicationMessages
 const notices = savedState.notices
 const processedRazorpayEvents = new Set(savedState.processedRazorpayEvents)
@@ -1838,6 +1849,7 @@ async function processEmailOutbox() {
           job.provider = 'Gmail fallback'
         }
         job.status = 'sent'; job.providerId = providerId; job.sentAt = new Date().toISOString(); delete job.lastError
+        if (job.emailType !== 'communication_message') job.attachments = []
       } catch (error) {
         job.attempts = Number(job.attempts || 0) + 1
         job.lastError = String(error.message || `${EMAIL_PROVIDER} email delivery failed.`).slice(0, 240)
@@ -6517,7 +6529,8 @@ const server = http.createServer(async (req, res) => {
 await mongoDb.collection('home_slider_assets.files').createIndex({ 'metadata.assetId': 1 }, { unique: true, partialFilterExpression: { 'metadata.kind': 'home-slider' } })
 await clientSessionRecords.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 await migrateLegacyHomeSliderAssets()
-if (hasLegacyStateToImport || !currentPortalSnapshotId || adminCredentialsMigrated) await persistPortalState()
+if (hasLegacyStateToImport || !currentPortalSnapshotId || adminCredentialsMigrated || releasedDeliveredEmailAttachments > 0) await persistPortalState()
+if (releasedDeliveredEmailAttachments > 0) console.log('Released stored attachments from ' + releasedDeliveredEmailAttachments + ' already-sent transactional emails.')
 purgeExpiredTrash()
 await persistenceTail
 const trashSweep = setInterval(() => {
@@ -6555,6 +6568,8 @@ setImmediate(() => { runRazorpayReconciliationSweep().catch(() => {}) })
 const razorpayReconciliationSweep = setInterval(() => { runRazorpayReconciliationSweep().catch(() => {}) }, 60 * 1000)
 razorpayReconciliationSweep.unref()
 server.listen(PORT, '0.0.0.0', () => console.log(`Gouri Agency Portal listening on port ${PORT} using MongoDB Atlas`))
+const startupMemory = process.memoryUsage()
+console.log('Runtime memory after startup: RSS ' + (startupMemory.rss / 1048576).toFixed(1) + ' MiB, heap ' + (startupMemory.heapUsed / 1048576).toFixed(1) + ' MiB, external ' + (startupMemory.external / 1048576).toFixed(1) + ' MiB.')
 const runDueReminderSchedule = async () => {
   try { await processDueReminderSchedule() }
   catch (error) { console.error('Could not process due reminder schedule:', error.message) }
