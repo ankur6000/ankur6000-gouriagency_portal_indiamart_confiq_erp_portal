@@ -2738,24 +2738,24 @@ function FounderSettings({ token }) {
       const response = await fetch(API + '/admin/founders', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ founders: founders.map(({ id, email, photoUpload, clearPhoto }) => ({ id, email, photoUpload, clearPhoto })) })
+        body: JSON.stringify({ founders: founders.map(({ id, name, email, photoUpload, clearPhoto }) => ({ id, name, email, photoUpload, clearPhoto })) })
       })
       const data = await readApiJson(response, 'Could not save founder settings.')
       if (!response.ok) throw new Error(data.error || 'Could not save founder settings.')
       setFounders(data.founders.map(item => ({ ...item, photoUpload: null, clearPhoto: false })))
-      setMessage('Founder photos and contact emails are saved and now appear on the Contact Us page.')
+      setMessage('Founder names, photos, and contact emails are saved and now appear on the Contact Us page.')
       notifyActionSuccess('Founder contact details updated.')
     } catch (error) { setMessage(error.message || 'Could not save founder settings.'); setIsError(true) }
     finally { setSaving(false) }
   }
   return <section className="dash-panel founder-settings-panel">
-    <div className="panel-heading"><div><span className="eyebrow">CONTACT PAGE</span><h2>Founder profiles</h2><p>Upload founder portraits and update the email links shown on the Contact Us page.</p></div><Mail size={22}/></div>
+    <div className="panel-heading"><div><span className="eyebrow">CONTACT PAGE</span><h2>Founder profiles</h2><p>Edit founder names and email links, or upload and remove portraits shown on the Contact Us page.</p></div><Mail size={22}/></div>
     <form className="founder-settings-form" onSubmit={save}>
       {founders.map(founder => <article className="founder-settings-row" key={founder.id}>
         <div className="founder-settings-preview">{founder.photoUpload?.data || founder.photoUrl ? <img src={founder.photoUpload?.data || founder.photoUrl} alt={founder.name + ' preview'}/> : <span>{founder.id === 'jagneswar-upadhyay' ? 'JU' : 'SD'}</span>}</div>
-        <div className="founder-settings-fields"><strong>{founder.name}</strong>
+        <div className="founder-settings-fields"><label>Founder name<input type="text" required maxLength={120} value={founder.name} disabled={loading || saving} onChange={event => updateFounder(founder.id, { name: event.target.value })}/></label>
           <label>Email address<input type="email" required maxLength={254} value={founder.email} disabled={loading || saving} onChange={event => updateFounder(founder.id, { email: event.target.value })}/></label>
-          <div className="founder-settings-photo-actions"><label className="button outline">{founder.photoUrl || founder.photoUpload ? 'Replace photo' : 'Upload photo'}<input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" disabled={loading || saving} onChange={event => selectPhoto(founder.id, event.target.files?.[0])}/></label>{(founder.photoUrl || founder.photoUpload) && <button type="button" className="button outline compact" disabled={loading || saving} onClick={() => updateFounder(founder.id, { photoUrl: '', photoUpload: null, clearPhoto: true })}>Remove photo</button>}<small>JPG or PNG, maximum 2 MB.</small></div>
+          <div className="founder-settings-photo-actions"><label className="button outline">{founder.photoUrl || founder.photoUpload ? 'Replace photo' : 'Upload photo'}<input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" disabled={loading || saving} onChange={event => selectPhoto(founder.id, event.target.files?.[0])}/></label>{(founder.photoUrl || founder.photoUpload) && <button type="button" className="button outline compact" disabled={loading || saving} onClick={() => updateFounder(founder.id, { photoUrl: '', photoUpload: null, clearPhoto: true })}>Remove portrait</button>}<small>JPG or PNG, maximum 2 MB.</small></div>
         </div>
       </article>)}
       <div className="founder-settings-footer"><button className="button dark" type="submit" disabled={loading || saving}>{saving ? <LoadingAction label="Saving founder profiles…"/> : <>Save founder profiles <Check size={15}/></>}</button>{message && <small className={'payment-message' + (isError ? ' error' : '')} role={isError ? 'alert' : 'status'}>{message}</small>}</div>

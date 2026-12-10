@@ -742,11 +742,12 @@ function normalizeFounderSettings(value) {
   const supplied = Array.isArray(value) ? value : []
   return DEFAULT_FOUNDERS.map(defaultFounder => {
     const item = supplied.find(founder => founder?.id === defaultFounder.id) || {}
+    const name = typeof item.name === 'string' ? item.name.replace(/[<>\x00-\x1f\x7f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) : ''
     const email = normalizeEmailAddress(item.email)
     const photoId = typeof item.photoId === 'string' && /^[a-f0-9-]{36}$/i.test(item.photoId) ? item.photoId : ''
     const photoType = ['image/jpeg', 'image/png'].includes(item.photoType) ? item.photoType : ''
     const photoName = typeof item.photoName === 'string' ? item.photoName.replace(/[<>:"|?*\\/\x00-\x1f]/g, '_').slice(0, 100) : ''
-    return { ...defaultFounder, email: emailAddressPattern.test(email) ? email : defaultFounder.email, photoId, photoType, photoName }
+    return { ...defaultFounder, name: name || defaultFounder.name, email: emailAddressPattern.test(email) ? email : defaultFounder.email, photoId, photoType, photoName }
   })
 }
 function normalizePortalState(state = {}) {
@@ -5968,8 +5969,10 @@ const server = http.createServer(async (req, res) => {
     for (const defaultFounder of DEFAULT_FOUNDERS) {
       const supplied = body.founders.find(item => item?.id === defaultFounder.id)
       if (!supplied) return json(res, 400, { error: 'A founder contact record is missing.' })
+      const name = String(supplied.name || '').replace(/[<>\x00-\x1f\x7f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120)
+      if (!name) return json(res, 400, { error: 'Enter a founder name.' })
       const email = normalizeEmailAddress(supplied.email)
-      if (!emailAddressPattern.test(email)) return json(res, 400, { error: 'Enter a valid email address for ' + defaultFounder.name + '.' })
+      if (!emailAddressPattern.test(email)) return json(res, 400, { error: 'Enter a valid email address for ' + name + '.' })
       const previous = previousFounders.find(item => item.id === defaultFounder.id)
       let photoId = previous?.photoId || ''
       let photoType = previous?.photoType || ''
@@ -5994,7 +5997,7 @@ const server = http.createServer(async (req, res) => {
           return json(res, 503, { error: 'MongoDB Atlas could not store the founder photo. Please try again.' })
         }
       }
-      nextFounders.push({ ...defaultFounder, email, photoId, photoType, photoName })
+      nextFounders.push({ ...defaultFounder, name, email, photoId, photoType, photoName })
     }
     founders = normalizeFounderSettings(nextFounders)
     try {
