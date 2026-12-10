@@ -919,6 +919,36 @@ async function createClientSession(token, profileId, req) {
   setBoundedMap(clientSessions, token, profileId, 5000)
   return { previousSessionClosed }
 }
+async function updateClientLoginFlag(profile, flagged, reason = '') {
+  const now = new Date()
+  const normalizedReason = flagged ? String(reason || '').trim().slice(0, 500) : ''
+  profile.loginFlagged = Boolean(flagged)
+  profile.loginFlagReason = normalizedReason
+  profile.loginFlaggedAt = flagged ? now : null
+  profile.loginFlaggedBy = flagged ? 'admin' : ''
+  profile.updatedAt = now.toISOString()
+  let revokedCount = 0
+  if (flagged) {
+    const revoked = await clientSessionRecords.updateMany(
+      { profileId: profile.id, expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } },
+      { $set: { flagged: true, flagReason: normalizedReason, flaggedAt: now, flaggedBy: 'admin', revokedAt: now, revokedReason: `Your client account was flagged by an administrator. ${normalizedReason}`, revokedBy: 'admin-flag' } }
+    )
+    revokedCount = Number(revoked.modifiedCount || 0)
+    for (const [token, sessionProfileId] of clientSessions) if (sessionProfileId === profile.id) clientSessions.delete(token)
+  }
+  await clientSessionRecords.updateMany({ profileId: profile.id }, { $set: {
+    flagged: Boolean(flagged), flagReason: normalizedReason,
+    flaggedAt: flagged ? now : null, flaggedBy: flagged ? 'admin' : ''
+  } })
+  const emailJob = queueProfileUpdateEmail(profile, [['Account security flag', flagged ? 'Flagged by an administrator' : 'Cleared by an administrator'], ...(flagged ? [['Administrator remark', normalizedReason], ['Active sessions', `Signed out from ${revokedCount} device session${revokedCount === 1 ? '' : 's'}`]] : [])], null, {
+    title: flagged ? 'Client account security notice' : 'Client account flag cleared',
+    introduction: flagged
+      ? 'An administrator has flagged your client account for review and ended all active sign-in sessions. Sign in again to review the administrator remark in the portal. The notice remains until the administrator clears the flag.'
+      : 'An administrator has cleared the security flag on your client account. You may now use the client portal normally.'
+  })
+  await persistPortalState()
+  return { revokedCount, emailStatus: emailJob?.status || null }
+}
 async function restoreClientSession(token) {
   if (!token.startsWith('c_')) return null
   const now = Date.now()
@@ -1944,7 +1974,7 @@ function profileFrozen(profile, today = indiaDateKey()) {
 }
 const safeProfile = profile => {
   if (!profile) return null
-  const { latestLedgerPdf, googleSubject, googleLinkedEmail, ...visible } = profile
+  const { latestLedgerPdf, googleSubject, googleLinkedEmail, loginFlaggedBy, ...visible } = profile
   const expiryValid = validDateKey(profile.drugLicenseExpiresAt)
   return {
     ...visible,
@@ -4004,7 +4034,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 503, { error: 'Visitor count could not be updated right now.' })
     }
   }
-  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/client/session-status', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:client\/sessions(?:\/end-others|\/[a-f0-9]{64}\/end)?|admin\/client-sessions(?:\/[a-f0-9]{64})?|admin\/client-login-history(?:\/settings)?)$/i.test(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
+  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/client/session-status', '/api/admin/client-login-flags', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:client\/sessions(?:\/end-others|\/[a-f0-9]{64}\/end)?|admin\/client-sessions(?:\/[a-f0-9]{64})?|admin\/client-login-history(?:\/settings)?|admin\/profiles\/[^/]+\/login-flag)$/i.test(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
   if (url.pathname.startsWith('/api/') && !doesNotNeedPortalRefresh) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (['/api/orders', '/api/client/orders'].includes(url.pathname)) {
@@ -4038,14 +4068,22 @@ const server = http.createServer(async (req, res) => {
     if (!record) return json(res, 200, { status: 'ended', reason: 'This sign-in session is no longer active.' })
     if (record.revokedAt || record.active === false) return json(res, 200, { status: 'revoked', reason: String(record.revokedReason || 'An administrator ended this sign-in session.') })
     if (new Date(record.expiresAt).getTime() <= Date.now() || !clientSessions.has(requestToken)) return json(res, 200, { status: 'ended', reason: 'This sign-in session has expired. Please sign in again.' })
-    return json(res, 200, { status: 'active', flagged: Boolean(record.flagged), flagReason: String(record.flagReason || ''), flaggedAt: record.flaggedAt || null })
+    const profile = [...profilesByGst.values()].find(item => item.id === record.profileId)
+    const accountFlagged = Boolean(profile?.loginFlagged)
+    return json(res, 200, {
+      status: 'active', flagged: accountFlagged || Boolean(record.flagged),
+      flagReason: accountFlagged ? String(profile?.loginFlagReason || '') : String(record.flagReason || ''),
+      flaggedAt: accountFlagged ? profile?.loginFlaggedAt || null : record.flaggedAt || null,
+      accountFlagged, accountFlagReason: String(profile?.loginFlagReason || ''), accountFlaggedAt: profile?.loginFlaggedAt || null
+    })
   }
   if (req.method === 'GET' && url.pathname === '/api/client/sessions') {
     const profileId = requestToken ? clientSessions.get(requestToken) : null
     if (!profileId) return json(res, 401, { error: 'Client sign-in required.' })
     const now = new Date()
     const records = await clientSessionRecords.find({ profileId, expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } }).sort({ lastSeenAt: -1, createdAt: -1 }).toArray()
-    return json(res, 200, { sessions: records.map(record => ({ id: record._id, deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(record.flagged), flagReason: String(record.flagReason || ''), flaggedAt: record.flaggedAt || null, current: record._id === clientSessionRecordId(requestToken) })) })
+    const profile = [...profilesByGst.values()].find(item => item.id === profileId)
+    return json(res, 200, { sessions: records.map(record => ({ id: record._id, deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(profile?.loginFlagged || record.flagged), flagReason: String(profile?.loginFlagReason || record.flagReason || ''), flaggedAt: profile?.loginFlaggedAt || record.flaggedAt || null, current: record._id === clientSessionRecordId(requestToken) })) })
   }
   if (req.method === 'POST' && url.pathname === '/api/client/sessions/end-others') {
     const profileId = requestToken ? clientSessions.get(requestToken) : null
@@ -4118,9 +4156,34 @@ const server = http.createServer(async (req, res) => {
     const sessions = records.map(record => {
       const profile = profileById.get(record.profileId)
       if (!profile) return null
-      return { id: record._id, profileId: record.profileId, shopName: profile.shopName || 'Client profile', ownerName: profile.ownerName || profile.partnerOne || '', email: profile.email || '', mobile: profile.mobile || '', deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(record.flagged), flagReason: String(record.flagReason || ''), flaggedAt: record.flaggedAt || null }
+      return { id: record._id, profileId: record.profileId, shopName: profile.shopName || 'Client profile', ownerName: profile.ownerName || profile.partnerOne || '', email: profile.email || '', mobile: profile.mobile || '', deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(profile.loginFlagged || record.flagged), flagReason: String(profile.loginFlagReason || record.flagReason || ''), flaggedAt: profile.loginFlaggedAt || record.flaggedAt || null }
     }).filter(Boolean)
     return json(res, 200, { sessions })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/client-login-flags') {
+    if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
+    const flaggedProfiles = [...profilesByGst.values()].filter(profile => profile.loginFlagged).map(profile => ({
+      profileId: profile.id, shopName: profile.shopName || 'Client profile',
+      ownerName: profile.ownerName || profile.partnerOne || '', email: profile.email || '', mobile: profile.mobile || '',
+      reason: String(profile.loginFlagReason || ''), flaggedAt: profile.loginFlaggedAt || null
+    })).sort((a, b) => new Date(b.flaggedAt || 0) - new Date(a.flaggedAt || 0))
+    return json(res, 200, { profiles: flaggedProfiles })
+  }
+  const adminClientLoginFlagPath = /^\/api\/admin\/profiles\/([^/]+)\/login-flag$/.exec(url.pathname)
+  if (req.method === 'PATCH' && adminClientLoginFlagPath) {
+    if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
+    const body = await readJson(req, res, 2048)
+    if (!body) return
+    if (typeof body.flagged !== 'boolean') return json(res, 400, { error: 'Choose whether the client account should remain flagged.' })
+    let profileId
+    try { profileId = decodeURIComponent(adminClientLoginFlagPath[1]) }
+    catch { return json(res, 400, { error: 'Invalid customer profile ID.' }) }
+    const profile = [...profilesByGst.values()].find(item => item.id === profileId)
+    if (!profile) return json(res, 404, { error: 'Customer profile not found.' })
+    const reason = String(body.reason || '').trim().slice(0, 500)
+    if (body.flagged && !reason) return json(res, 400, { error: 'Enter an administrator remark for the client.' })
+    const result = await updateClientLoginFlag(profile, body.flagged, reason)
+    return json(res, 200, { ok: true, profile: dashboardProfile(profile), revokedCount: result.revokedCount, emailStatus: result.emailStatus })
   }
   const adminClientSessionAction = /^\/api\/admin\/client-sessions\/([a-f0-9]{64})$/.exec(url.pathname)
   if (req.method === 'PATCH' && adminClientSessionAction) {
@@ -4131,13 +4194,21 @@ const server = http.createServer(async (req, res) => {
     if (!['flag', 'clear-flag', 'revoke'].includes(action)) return json(res, 400, { error: 'Choose flag, clear flag, or end session.' })
     const reason = String(body.reason || '').trim().slice(0, 500)
     if (['flag', 'revoke'].includes(action) && !reason) return json(res, 400, { error: 'Enter a reason so the client can understand this session action.' })
-    const filter = { _id: adminClientSessionAction[1], expiresAt: { $gt: new Date() }, revokedAt: { $in: [null, ''] } }
-    let update
-    if (action === 'flag') update = { $set: { flagged: true, flagReason: reason, flaggedAt: new Date(), flaggedBy: 'admin' } }
-    else if (action === 'clear-flag') update = { $set: { flagged: false, flagReason: '', flaggedAt: null, flaggedBy: '' } }
-    else update = { $set: { revokedAt: new Date(), revokedReason: reason, revokedBy: 'admin' } }
-    const result = await clientSessionRecords.updateOne(filter, update)
+    const session = await clientSessionRecords.findOne({ _id: adminClientSessionAction[1] })
+    if (!session) return json(res, 404, { error: 'This client session could not be found. Refresh the session list.' })
+    const profile = [...profilesByGst.values()].find(item => item.id === session.profileId)
+    if (!profile) return json(res, 404, { error: 'Customer profile not found.' })
+    if (action === 'flag' || action === 'clear-flag') {
+      if (action === 'flag' && (session.revokedAt || new Date(session.expiresAt).getTime() <= Date.now())) return json(res, 409, { error: 'This session is no longer active. Refresh the session list before flagging the client.' })
+      const result = await updateClientLoginFlag(profile, action === 'flag', reason)
+      return json(res, 200, { ok: true, revokedCount: result.revokedCount, emailStatus: result.emailStatus })
+    }
+    const result = await clientSessionRecords.updateOne(
+      { _id: session._id, expiresAt: { $gt: new Date() }, revokedAt: { $in: [null, ''] } },
+      { $set: { revokedAt: new Date(), revokedReason: reason, revokedBy: 'admin' } }
+    )
     if (!result.matchedCount) return json(res, 404, { error: 'This active client session could not be found. Refresh the session list.' })
+    clientSessions.delete([...clientSessions.keys()].find(token => clientSessionRecordId(token) === session._id))
     return json(res, 200, { ok: true })
   }
   if (req.method === 'POST' && url.pathname === '/api/client/google-link') {

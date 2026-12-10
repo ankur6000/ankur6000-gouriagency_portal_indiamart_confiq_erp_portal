@@ -2913,6 +2913,11 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
 .client-session-revocation-dialog h2{margin:0;color:#24342b;font:700 22px 'Manrope',sans-serif}
 .client-session-revocation-dialog p{margin:0;color:#67766b;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .client-session-revocation-dialog>strong{color:#a33f31;font-size:12px}
+.client-account-flag-dialog{border-color:#ecd3a6;background:radial-gradient(ellipse at 50% 0%,#fff4d8 0,transparent 58%),linear-gradient(145deg,#fff,#fbfaf6)}
+.client-account-flag-dialog .session-revocation-icon{border-color:#e7d29e;background:#fff5db;color:#916300}
+.client-account-flag-dialog h2{color:#55431d}
+.client-account-flag-dialog>small{color:#83734e;font-size:10px}
+.client-account-flag-dialog>strong{max-width:34ch;color:#8a5b10;line-height:1.5}
 .previous-session-notice-dialog .session-revocation-icon{border-color:#d5e6d9;background:#edf6ef;color:#356b51}.previous-session-notice-dialog>strong{color:#356b51}
 @media(max-width:700px){
   .session-toolbar{align-items:flex-start;flex-direction:column;padding:15px}
@@ -2970,6 +2975,20 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
 .login-history-heading h2{margin:5px 0;color:#292b50;font:700 19px 'Manrope',sans-serif}
 .login-history-heading p{margin:0;color:#73788a;font-size:11px;line-height:1.55}
 .login-history-retention-wrap{padding:14px 18px;border-bottom:1px solid #e8ebe8;background:#f8f9fc}
+.login-flagged-accounts{padding:14px 18px;border-bottom:1px solid #e8ebe8;background:linear-gradient(120deg,#fffaf0,#fff)}
+.login-flagged-accounts-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:10px}
+.login-flagged-accounts-heading>div{display:grid;gap:4px}
+.login-flagged-accounts-heading strong{color:#59451d;font-size:12px}
+.login-flagged-accounts-heading small{max-width:72ch;color:#817454;font-size:10px;line-height:1.5}
+.login-flagged-accounts-heading>span{padding:5px 9px;border:1px solid #ecd9ad;border-radius:999px;background:#fff5dd;color:#795715;font-size:9px;font-weight:800;white-space:nowrap}
+.login-flagged-list{display:grid;gap:8px}
+.login-flagged-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px;border:1px solid #eadfca;border-radius:9px;background:#fff;box-shadow:0 5px 16px #6a552008}
+.login-flagged-card>div{display:grid;gap:4px;min-width:0}
+.login-flagged-card>div>strong{color:#343654;font-size:11px}
+.login-flagged-card>div>span,.login-flagged-card>div>small{color:#818596;font-size:9px;line-height:1.45;overflow-wrap:anywhere}
+.login-flagged-card>div>p{margin:2px 0;color:#68542f;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.login-flagged-card>.button{flex:0 0 auto}
+.login-flagged-empty{margin:0;color:#838697;font-size:10px}
 .login-history-retention{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px}
 .login-history-retention>div{display:grid;flex:1 1 220px;gap:4px;color:#343654;font-size:11px}
 .login-history-retention>div small{color:#7b8090;font-size:10px;line-height:1.45}
@@ -2994,4 +3013,4 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
 .login-history-table td small{display:block;margin-top:4px;color:#818697;font-size:9px;line-height:1.4}
 .login-history-cap-note{margin:0;padding:9px 12px;border-top:1px solid #eceef0;color:#888b99;font-size:9px}
 .login-history-footnote{margin:0;padding:0 18px 15px;color:#888b99;font-size:9px;line-height:1.55}
-@media(max-width:800px){.login-history-panel{margin:8px 10px 12px}.login-history-heading{padding:16px}.login-history-retention-wrap{padding:12px}.login-history-retention{align-items:stretch}.login-history-retention>div{flex-basis:100%}.login-history-retention>label{flex:1 1 120px}.login-history-retention input{width:100%}.login-history-retention>.button{flex:1 1 100%;justify-content:center}.login-history-controls{padding:12px}.login-history-filters{align-items:stretch}.login-history-filters>label{flex:1 1 130px}.login-history-filters input[type=search]{flex-basis:100%;min-width:0}.login-history-filters>.button{flex:1 1 110px;justify-content:center}.login-history-table{display:block;min-width:0}.login-history-table thead{display:none}.login-history-table tbody{display:grid;gap:9px;padding:10px}.login-history-table tr{display:grid;gap:7px;padding:12px;border:1px solid #e3e5ee;border-radius:9px;background:#fff}.login-history-table td{display:grid;grid-template-columns:minmax(90px,32%) minmax(0,1fr);gap:8px;padding:0;border:0;white-space:normal}.login-history-table td::before{content:attr(data-label);color:#85899a;font-size:8px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}.login-history-table td:first-child{min-width:0}.login-history-cap-note{padding:8px 12px}.login-history-footnote{padding:0 12px 13px}}
+@media(max-width:800px){.login-history-panel{margin:8px 10px 12px}.login-history-heading{padding:16px}.login-history-retention-wrap{padding:12px}.login-history-retention{align-items:stretch}.login-history-retention>div{flex-basis:100%}.login-history-retention>label{flex:1 1 120px}.login-history-retention input{width:100%}.login-history-retention>.button{flex:1 1 100%;justify-content:center}.login-flagged-accounts{padding:12px}.login-flagged-accounts-heading{align-items:flex-start}.login-flagged-card{align-items:stretch;flex-direction:column}.login-flagged-card>.button{width:100%;justify-content:center}.login-history-controls{padding:12px}.login-history-filters{align-items:stretch}.login-history-filters>label{flex:1 1 130px}.login-history-filters input[type=search]{flex-basis:100%;min-width:0}.login-history-filters>.button{flex:1 1 110px;justify-content:center}.login-history-table{display:block;min-width:0}.login-history-table thead{display:none}.login-history-table tbody{display:grid;gap:9px;padding:10px}.login-history-table tr{display:grid;gap:7px;padding:12px;border:1px solid #e3e5ee;border-radius:9px;background:#fff}.login-history-table td{display:grid;grid-template-columns:minmax(90px,32%) minmax(0,1fr);gap:8px;padding:0;border:0;white-space:normal}.login-history-table td::before{content:attr(data-label);color:#85899a;font-size:8px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}.login-history-table td:first-child{min-width:0}.login-history-cap-note{padding:8px 12px}.login-history-footnote{padding:0 12px 13px}}

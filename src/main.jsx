@@ -3388,6 +3388,9 @@ function AdminClientLoginHistory({ token }) {
   const [historyDays, setHistoryDays] = useState(7)
   const [historyDaysDraft, setHistoryDaysDraft] = useState('7')
   const [trashDaysDraft, setTrashDaysDraft] = useState('7')
+  const [flaggedProfiles, setFlaggedProfiles] = useState([])
+  const [flagsLoading, setFlagsLoading] = useState(true)
+  const [clearingFlagId, setClearingFlagId] = useState('')
 
   useEffect(() => {
     let active = true
@@ -3429,6 +3432,28 @@ function AdminClientLoginHistory({ token }) {
     return () => { active = false }
   }, [token, scope, period, customFrom, customTo, historyDays, refreshKey])
 
+  useEffect(() => {
+    let active = true
+    let loadingFlags = false
+    const loadFlags = async () => {
+      if (loadingFlags) return
+      loadingFlags = true
+      try {
+        const response = await fetch(API + '/admin/client-login-flags', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })
+        const data = await readApiJson(response, 'Could not load flagged client accounts.')
+        if (!response.ok) throw new Error(data.error || 'Could not load flagged client accounts.')
+        if (active) setFlaggedProfiles(Array.isArray(data.profiles) ? data.profiles : [])
+      } catch (cause) {
+        if (active) setError(cause.message || 'Could not load flagged client accounts.')
+      } finally { loadingFlags = false; if (active) setFlagsLoading(false) }
+    }
+    const refresh = () => loadFlags()
+    loadFlags()
+    const timer = window.setInterval(loadFlags, 15_000)
+    window.addEventListener('client-login-flags-updated', refresh)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('client-login-flags-updated', refresh) }
+  }, [token, refreshKey])
+
   const visibleRecords = records.filter(record => !search.trim() || [record.shopName, record.ownerName, record.email, record.mobile, record.ipAddress, record.deviceName].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())))
   const saveRetention = async event => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
@@ -3448,10 +3473,23 @@ function AdminClientLoginHistory({ token }) {
     const href = URL.createObjectURL(new Blob(['\ufeff' + [columns, ...rows].map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
     const anchor = document.createElement('a'); anchor.href = href; anchor.download = 'gouri-agency-client-login-' + scope + '-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(href)
   }
+  const clearClientFlag = async profile => {
+    if (!window.confirm(`Clear the account flag for ${profile.shopName}? This removes the notice from the client portal.`)) return
+    setClearingFlagId(profile.profileId); setError(''); setNotice('')
+    try {
+      const response = await fetch(API + '/admin/profiles/' + encodeURIComponent(profile.profileId) + '/login-flag', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ flagged: false }) })
+      const data = await readApiJson(response, 'Could not clear the client account flag.')
+      if (!response.ok) throw new Error(data.error || 'Could not clear the client account flag.')
+      setFlaggedProfiles(current => current.filter(item => item.profileId !== profile.profileId))
+      setNotice(`Security flag cleared for ${profile.shopName}.`)
+    } catch (cause) { setError(cause.message || 'Could not clear the client account flag.') }
+    finally { setClearingFlagId('') }
+  }
 
   return <section className="login-history-panel" aria-labelledby="login-history-title">
     <div className="login-history-heading"><div><span className="eyebrow">CLIENT ACCESS AUDIT</span><h2 id="login-history-title">Client login history</h2><p>Review sign-ins by client, device, IP address, and exact India Standard Time.</p></div><ShieldCheck size={21}/></div>
     <div className="login-history-retention-wrap"><form className="login-history-retention" onSubmit={saveRetention}><div><strong>History retention</strong><small>Move sign-ins to trash after the selected number of days.</small></div><label>Keep history for (days)<input type="number" min="1" max="3650" step="1" value={historyDaysDraft} onChange={event => setHistoryDaysDraft(event.target.value)} required/></label><label>Keep trash for (days)<input type="number" min="1" max="3650" step="1" value={trashDaysDraft} onChange={event => setTrashDaysDraft(event.target.value)} required/></label><button className="button dark compact" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save settings'}</button></form><p>Defaults: 7 days in history, then 7 days in trash before automatic permanent deletion. Existing active sessions are unaffected.</p></div>
+    <section className="login-flagged-accounts" aria-labelledby="flagged-client-accounts-title"><div className="login-flagged-accounts-heading"><div><strong id="flagged-client-accounts-title">Flagged client accounts</strong><small>Flagging signs out every active device. The client sees your remark after their next sign-in until you clear the flag.</small></div><span>{flaggedProfiles.length} flagged</span></div>{flagsLoading ? <p className="login-flagged-empty">Loading flagged accounts...</p> : flaggedProfiles.length ? <div className="login-flagged-list">{flaggedProfiles.map(profile => <article className="login-flagged-card" key={profile.profileId}><div><strong>{profile.shopName}</strong><span>{profile.ownerName || 'Client'}{profile.email ? ` · ${profile.email}` : ''}{profile.mobile ? ` · ${profile.mobile}` : ''}</span><p>{profile.reason || 'No administrator remark was recorded.'}</p><small>Flagged {profile.flaggedAt ? formatTimestamp(profile.flaggedAt) + ' IST' : 'date unavailable'}</small></div><button type="button" className="button outline compact" disabled={Boolean(clearingFlagId)} onClick={() => clearClientFlag(profile)}>{clearingFlagId === profile.profileId ? 'Clearing...' : 'Clear flag'}</button></article>)}</div> : <p className="login-flagged-empty">No client accounts are currently flagged.</p>}</section>
     <div className="login-history-controls"><div className="login-history-scope" role="tablist" aria-label="Login history view"><button type="button" role="tab" aria-selected={scope === 'history'} className={scope === 'history' ? 'selected' : ''} onClick={() => setScope('history')}>Login history</button><button type="button" role="tab" aria-selected={scope === 'trash'} className={scope === 'trash' ? 'selected' : ''} onClick={() => setScope('trash')}>Trash</button></div><div className="login-history-filters">{scope === 'history' && <><label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="7d">Last 7 days</option><option value="15d">Last 15 days</option><option value="1m">Last 1 month</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="all">All retained history</option><option value="custom">Custom date and time</option></select></label>{period === 'custom' && <><label>From<input type="datetime-local" value={customFrom} onChange={event => setCustomFrom(event.target.value)}/></label><label>To<input type="datetime-local" value={customTo} onChange={event => setCustomTo(event.target.value)}/></label></>}</>}<input type="search" aria-label="Search login history" placeholder="Search client, email, mobile, device, or IP" value={search} onChange={event => setSearch(event.target.value)}/><button className="button outline compact" type="button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>Refresh</button><button className="button outline compact" type="button" onClick={downloadHistoryCsv} disabled={!visibleRecords.length}>Download CSV</button></div></div>
     {notice && <div className="session-message" role="status"><Check size={15}/>{notice}</div>}{error && <div className="session-error" role="alert">{error}</div>}
     {loading ? <div className="session-empty">Loading login history...</div> : visibleRecords.length ? <div className="login-history-table-wrap"><table className="login-history-table"><thead><tr><th>{scope === 'trash' ? 'Moved to trash' : 'Signed in'}</th><th>Client / shop</th><th>Registered contact</th><th>Device</th><th>IP address</th>{scope === 'trash' && <th>Auto-delete date</th>}</tr></thead><tbody>{visibleRecords.map(record => <tr key={record.id}><td data-label={scope === 'trash' ? 'Moved to trash' : 'Signed in'}>{formatTimestamp(scope === 'trash' ? record.movedToTrashAt : record.createdAt)}</td><td data-label="Client / shop"><strong>{record.shopName}</strong><small>{record.ownerName || 'Client'} | {record.profileId}</small></td><td data-label="Registered contact"><span>{record.email || 'No email on record'}</span><small>{record.mobile || 'No mobile on record'}</small></td><td data-label="Device" title={record.userAgent}>{record.deviceName}</td><td data-label="IP address">{record.ipAddress}</td>{scope === 'trash' && <td data-label="Auto-delete date">{formatTimestamp(record.purgeAt)}</td>}</tr>)}</tbody></table><p className="login-history-cap-note">Showing up to 2,000 records for this view.</p></div> : <div className="session-empty">{search ? 'No login records match your search.' : scope === 'trash' ? 'The login-history trash is empty.' : 'No sign-ins were found for this date and time range.'}</div>}
@@ -3547,22 +3585,23 @@ function SessionManagerPanel({ token, role }) {
   }
   const updateSession = async (session, action) => {
     const reason = String(reasonDrafts[session.id] ?? session.flagReason ?? '').trim()
-    if (['flag', 'revoke'].includes(action) && !reason) { setError(action === 'flag' ? 'Add a reason before flagging this session.' : 'Add a reason before ending this session.'); return }
-    const question = action === 'revoke' ? `End ${session.shopName}'s ${session.deviceName} session? The reason will be shown to the client.` : action === 'flag' ? `Flag this session as suspicious? The client will see the reason.` : 'Clear the suspicious-session flag?'
+    if (['flag', 'revoke'].includes(action) && !reason) { setError(action === 'flag' ? 'Add a reason before flagging this client.' : 'Add a reason before ending this session.'); return }
+    const question = action === 'revoke' ? `End ${session.shopName}'s ${session.deviceName} session? The reason will be shown to the client.` : action === 'flag' ? `Flag ${session.shopName}'s client account? This immediately signs out every active device. The client will see your remark after signing in again until you clear the flag.` : 'Clear the client account security flag?'
     if (!window.confirm(question)) return
     setBusyId(session.id); setMessage(''); setError('')
     try {
       const response = await fetch(`${API}/admin/client-sessions/${encodeURIComponent(session.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ action, reason }) })
       const data = await readApiJson(response, 'Could not update the client session.')
       if (!response.ok) throw new Error(data.error || 'Could not update the client session.')
-      setMessage(action === 'flag' ? `${session.shopName} will see the flag and its reason in their session panel.` : action === 'clear-flag' ? `The flag on ${session.shopName}'s session was cleared.` : `${session.shopName} will be signed out of that device after a six-second notice.`)
+      setMessage(action === 'flag' ? `${session.shopName} was flagged. ${data.revokedCount || 0} active device session(s) were terminated; the client will see your remark after signing in again.` : action === 'clear-flag' ? `The account flag for ${session.shopName} was cleared.` : `${session.shopName} will be signed out of that device after a six-second notice.`)
+      if (action === 'flag' || action === 'clear-flag') window.dispatchEvent(new Event('client-login-flags-updated'))
       await loadSessions(true)
     } catch (cause) { setError(cause.message || 'Could not update the client session.') }
     finally { setBusyId('') }
   }
 
   return <section className="dash-panel active-sessions-panel">
-    <div className="panel-heading"><div><span className="eyebrow">ACCOUNT SECURITY</span><h2>{isAdmin ? 'Client device sessions' : 'Your active devices'}</h2><p>{isAdmin ? 'Review active client sign-ins, flag a session with a reason, or end access to a specific device.' : 'See devices currently signed in to your account. Download the list or sign out other devices.'}</p></div><ShieldCheck size={22}/></div>
+    <div className="panel-heading"><div><span className="eyebrow">ACCOUNT SECURITY</span><h2>{isAdmin ? 'Client device sessions' : 'Your active devices'}</h2><p>{isAdmin ? 'Review active client sign-ins. Flagging a client ends every active device session; the client sees your remark after signing in until you clear the flag.' : 'See devices currently signed in to your account. Download the list or sign out other devices.'}</p></div><ShieldCheck size={22}/></div>
     <div className="session-toolbar"><div className="session-count"><strong>{sessions.length}</strong><span>active session{sessions.length === 1 ? '' : 's'}</span></div><div className="session-toolbar-actions">{isAdmin && <input type="search" aria-label="Search client sessions" placeholder="Search client, device, or IP" value={search} onChange={event => setSearch(event.target.value)}/>}<button type="button" className="button outline compact" onClick={() => loadSessions(false)} disabled={loading}>Refresh</button><button type="button" className="button outline compact" onClick={downloadCsv} disabled={!visibleSessions.length}>Download CSV</button>{!isAdmin && sessions.length > 1 && <button type="button" className="button danger compact-danger" onClick={endOtherSessions} disabled={Boolean(busyId)}>{busyId === 'others' ? 'Signing out…' : 'Sign out other devices'}</button>}</div></div>
     {message && <div className="session-message" role="status"><Check size={15}/>{message}</div>}{error && <div className="session-error" role="alert">{error}</div>}
     {loading ? <div className="session-empty">Loading active sessions…</div> : visibleSessions.length ? <div className="session-list">{visibleSessions.map(session => <article className={`session-card${session.flagged ? ' is-flagged' : ''}`} key={session.id}>
@@ -3570,7 +3609,7 @@ function SessionManagerPanel({ token, role }) {
       <div className="session-times"><span><small>Signed in</small>{session.createdAt ? formatTimestamp(session.createdAt) : 'Older session · date unavailable'}</span><span><small>Last active</small>{session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Not recorded'}</span></div>
       {session.flagged && <div className="session-flag-reason"><strong>Security notice</strong><span>{session.flagReason || 'This session was flagged for review.'}</span>{session.flaggedAt && <small>{formatTimestamp(session.flaggedAt)} IST</small>}</div>}
       {!isAdmin && <div className="session-admin-actions client-session-actions"><div><button type="button" className="button danger compact-danger" disabled={Boolean(busyId)} onClick={() => endClientSession(session)}>{busyId === session.id ? 'Signing out...' : session.current ? 'Sign out this device' : 'Sign out device'}</button></div></div>}
-      {isAdmin && <div className="session-admin-actions"><label><span>{session.flagged ? 'Update flag reason' : 'Reason for flag or sign-out'}</span><textarea maxLength={500} rows={2} value={reasonDrafts[session.id] ?? session.flagReason ?? ''} onChange={event => setReasonDrafts(current => ({ ...current, [session.id]: event.target.value }))} placeholder="Explain what the client will see"/></label><div><button type="button" className="button outline compact" disabled={Boolean(busyId)} onClick={() => updateSession(session, session.flagged ? 'clear-flag' : 'flag')}>{busyId === session.id ? 'Updating…' : session.flagged ? 'Clear flag' : 'Flag session'}</button><button type="button" className="button danger compact-danger" disabled={Boolean(busyId)} onClick={() => updateSession(session, 'revoke')}>{busyId === session.id ? 'Updating…' : 'End session'}</button></div></div>}
+      {isAdmin && <div className="session-admin-actions"><label><span>{session.flagged ? 'Account flag remark' : 'Reason for client flag or sign-out'}</span><textarea maxLength={500} rows={2} value={reasonDrafts[session.id] ?? session.flagReason ?? ''} onChange={event => setReasonDrafts(current => ({ ...current, [session.id]: event.target.value }))} placeholder="Explain what the client will see"/></label><div><button type="button" className="button outline compact" disabled={Boolean(busyId)} onClick={() => updateSession(session, session.flagged ? 'clear-flag' : 'flag')}>{busyId === session.id ? 'Updating…' : session.flagged ? 'Clear account flag' : 'Flag client & sign out all devices'}</button><button type="button" className="button danger compact-danger" disabled={Boolean(busyId)} onClick={() => updateSession(session, 'revoke')}>{busyId === session.id ? 'Updating…' : 'End session'}</button></div></div>}
     </article>)}</div> : <div className="session-empty">{sessions.length ? 'No sessions match your search.' : 'No active device sessions were found.'}</div>}
     <p className="session-retention-note">Session tokens are never included in the session list or CSV. Device activity refreshes as the client uses the portal.</p>
     {isAdmin && <AdminClientLoginHistory token={token}/>}
@@ -4178,7 +4217,8 @@ function App() {
           setSessionRevocation(current => current || { reason: data.reason || 'Your session was ended by an administrator.', seconds: 6 })
           return
         }
-        setClientSessionFlag(data.flagged ? { reason: data.flagReason || 'This device session was flagged for security review.', flaggedAt: data.flaggedAt || '' } : null)
+        const flagged = Boolean(data.accountFlagged || data.flagged)
+        setClientSessionFlag(flagged ? { reason: data.accountFlagReason || data.flagReason || 'This client account was flagged for security review.', flaggedAt: data.accountFlaggedAt || data.flaggedAt || '' } : null)
       } catch {} finally { checking = false }
     }
     checkSession()
@@ -4502,7 +4542,7 @@ function App() {
       const response = await fetch(`${API}/client/google-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential, termsAccepted: true }), signal: AbortSignal.timeout(15000) })
       const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Google sign-in failed.')
-      setUser(data.user); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); setPreviousSessionNotice(data.previousSessionClosed ? { seconds: 5 } : null); go('client'); notifyActionSuccess('You are signed in successfully with Google.')
+      setUser(data.user); setClientSessionFlag(data.user?.profile?.loginFlagged ? { reason: data.user.profile.loginFlagReason || 'Your account has been flagged for review.', flaggedAt: data.user.profile.loginFlaggedAt || '' } : null); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); setPreviousSessionNotice(data.previousSessionClosed ? { seconds: 5 } : null); go('client'); notifyActionSuccess('You are signed in successfully with Google.')
     } catch (error) {
       setNotice(error.message || 'Google sign-in could not be completed. Please try again.')
       setNoticeIsError(true)
@@ -4551,7 +4591,7 @@ function App() {
         throw new Error(`The sign-in service returned an invalid response (HTTP ${response.status}). Please restart the portal server and try again.`)
       }
       if (!response.ok) throw new Error(data.error || 'Sign-in failed.')
-      setUser(data.user); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); setPreviousSessionNotice(data.user.role === 'client' && data.previousSessionClosed ? { seconds: 5 } : null); go(data.user.role === 'admin' ? 'admin' : 'client'); notifyActionSuccess('You are signed in successfully.')
+      setUser(data.user); setClientSessionFlag(data.user?.role === 'client' && data.user.profile?.loginFlagged ? { reason: data.user.profile.loginFlagReason || 'Your account has been flagged for review.', flaggedAt: data.user.profile.loginFlaggedAt || '' } : null); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); setPreviousSessionNotice(data.user.role === 'client' && data.previousSessionClosed ? { seconds: 5 } : null); go(data.user.role === 'admin' ? 'admin' : 'client'); notifyActionSuccess('You are signed in successfully.')
     } catch (err) {
       const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError'
       const unreachable = err instanceof TypeError
@@ -5467,6 +5507,7 @@ function App() {
       {page === 'admin' && externalPortal && <AdminExternalPortalDialog portalKey={externalPortal} onCancel={() => setExternalPortal(null)} onAgree={() => window.location.assign(ADMIN_EXTERNAL_PORTALS[externalPortal].url)}/>}
       {previewDocument && <DocumentPreview document={previewDocument} onClose={() => setPreviewDocument(null)}/>}
       {sessionRevocation && <div className="client-session-revocation-backdrop" role="presentation"><section className="client-session-revocation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="session-ended-title" aria-describedby="session-ended-reason"><span className="session-revocation-icon"><LockKeyhole size={23}/></span><span className="eyebrow">ACCOUNT SECURITY</span><h2 id="session-ended-title">This device session is closing</h2><p id="session-ended-reason">{sessionRevocation.reason}</p><strong>You will be signed out in {sessionRevocation.seconds} seconds.</strong></section></div>}
+      {user?.role === 'client' && clientSessionFlag && !sessionRevocation && !previousSessionNotice && <div className="client-session-revocation-backdrop client-account-flag-backdrop" role="presentation"><section className="client-session-revocation-dialog client-account-flag-dialog" role="alertdialog" aria-modal="true" aria-labelledby="client-account-flag-title" aria-describedby="client-account-flag-reason"><span className="session-revocation-icon"><ShieldCheck size={23}/></span><span className="eyebrow">CLIENT ACCOUNT NOTICE</span><h2 id="client-account-flag-title">Your account is flagged for review</h2><p id="client-account-flag-reason">{clientSessionFlag.reason}</p>{clientSessionFlag.flaggedAt && <small>Flagged {formatTimestamp(clientSessionFlag.flaggedAt)} IST</small>}<strong>This notice will remain until Gouri Agency administration clears the flag.</strong></section></div>}
       {previousSessionNotice && <div className="client-session-revocation-backdrop previous-session-notice-backdrop" role="presentation"><section className="client-session-revocation-dialog previous-session-notice-dialog" role="alertdialog" aria-modal="true" aria-labelledby="previous-session-title"><span className="session-revocation-icon"><LockKeyhole size={23}/></span><span className="eyebrow">ACCOUNT SECURITY</span><h2 id="previous-session-title">Previous sign-in detected</h2><p>You were already signed in on another device or browser tab. We are closing that session now.</p><strong>Your workspace will continue in {previousSessionNotice.seconds} seconds.</strong></section></div>}
     </div>
     {preloaderVisible && <PagePreloader leaving={preloaderLeaving}/>}
