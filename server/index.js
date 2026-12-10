@@ -45,6 +45,8 @@ await mongoDb.command({ ping: 1 })
 const portalStateCollection = mongoDb.collection('portal_state')
 const publicSiteStatsCollection = mongoDb.collection('public_site_stats')
 const clientSessionRecords = mongoDb.collection('client_sessions')
+const clientLoginHistoryRecords = mongoDb.collection('client_login_history')
+const clientLoginHistorySettings = mongoDb.collection('client_login_history_settings')
 const portalStateBucket = new GridFSBucket(mongoDb, { bucketName: 'portal_state_snapshots' })
 const homeSliderAssetBucket = new GridFSBucket(mongoDb, { bucketName: 'home_slider_assets' })
 const founderPhotoBucket = new GridFSBucket(mongoDb, { bucketName: 'founder_photos' })
@@ -843,6 +845,44 @@ function clientSessionRequestDetails(req) {
   const userAgent = String(req.headers['user-agent'] || '').slice(0, 500)
   return { ipAddress, userAgent, deviceName: clientDeviceName(userAgent) }
 }
+async function getClientLoginHistorySettings() {
+  const saved = await clientLoginHistorySettings.findOne({ _id: 'retention' })
+  return {
+    historyDays: Math.min(3650, Math.max(1, Number(saved?.historyDays) || 7)),
+    trashDays: Math.min(3650, Math.max(1, Number(saved?.trashDays) || 7))
+  }
+}
+async function sweepClientLoginHistory() {
+  const now = new Date()
+  const settings = await getClientLoginHistorySettings()
+  const cutoff = new Date(now.getTime() - settings.historyDays * 24 * 60 * 60 * 1000)
+  const purgeAt = new Date(now.getTime() + settings.trashDays * 24 * 60 * 60 * 1000)
+  await clientLoginHistoryRecords.updateMany(
+    { createdAt: { $lte: cutoff }, movedToTrashAt: { $in: [null, ''] } },
+    { $set: { movedToTrashAt: now, purgeAt } }
+  )
+  await clientLoginHistoryRecords.deleteMany({ purgeAt: { $lte: now } })
+}
+async function rescheduleClientLoginTrashPurge(trashDays) {
+  const cursor = clientLoginHistoryRecords.find({ movedToTrashAt: { $type: 'date' } }, { projection: { _id: 1, movedToTrashAt: 1 } })
+  let batch = []
+  for await (const record of cursor) {
+    batch.push({ updateOne: { filter: { _id: record._id }, update: { $set: { purgeAt: new Date(new Date(record.movedToTrashAt).getTime() + trashDays * 24 * 60 * 60 * 1000) } } } })
+    if (batch.length >= 400) { await clientLoginHistoryRecords.bulkWrite(batch, { ordered: false }); batch = [] }
+  }
+  if (batch.length) await clientLoginHistoryRecords.bulkWrite(batch, { ordered: false })
+}
+async function migrateExistingClientSessionsToLoginHistory() {
+  const profilesById = new Map([...profilesByGst.values()].map(profile => [profile.id, profile]))
+  const cursor = clientSessionRecords.find({ createdAt: { $type: 'date' } }, { projection: { _id: 1, profileId: 1, createdAt: 1, deviceName: 1, ipAddress: 1, userAgent: 1 } })
+  let batch = []
+  for await (const session of cursor) {
+    const profile = profilesById.get(session.profileId)
+    batch.push({ updateOne: { filter: { _id: 'legacy-session-' + session._id }, update: { $setOnInsert: { profileId: session.profileId, shopName: String(profile?.shopName || 'Client profile').slice(0, 180), ownerName: String(profile?.ownerName || profile?.partnerOne || '').slice(0, 180), email: String(profile?.email || '').slice(0, 254), mobile: String(profile?.mobile || '').slice(0, 40), deviceName: session.deviceName || 'Device details unavailable', ipAddress: session.ipAddress || 'Not recorded', userAgent: session.userAgent || '', createdAt: session.createdAt } }, upsert: true } })
+    if (batch.length >= 400) { await clientLoginHistoryRecords.bulkWrite(batch, { ordered: false }); batch = [] }
+  }
+  if (batch.length) await clientLoginHistoryRecords.bulkWrite(batch, { ordered: false })
+}
 async function createClientSession(token, profileId, req) {
   const now = new Date()
   const expiresAt = new Date(now.getTime() + CLIENT_SESSION_TTL_MS)
@@ -853,6 +893,18 @@ async function createClientSession(token, profileId, req) {
     { $set: { profileId, expiresAt, createdAt: now, lastSeenAt: now, ...requestDetails, flagged: false, flagReason: '', flaggedAt: null, revokedAt: null, revokedReason: '', revokedBy: '' } },
     { upsert: true }
   )
+  try {
+    const profile = [...profilesByGst.values()].find(item => item.id === profileId)
+    await clientLoginHistoryRecords.insertOne({
+      _id: randomUUID(), profileId,
+      shopName: String(profile?.shopName || 'Client profile').slice(0, 180),
+      ownerName: String(profile?.ownerName || profile?.partnerOne || '').slice(0, 180),
+      email: String(profile?.email || '').slice(0, 254), mobile: String(profile?.mobile || '').slice(0, 40),
+      createdAt: now, ...requestDetails
+    })
+  } catch (error) {
+    console.error('Could not save client login history:', error.message)
+  }
   let previousSessionClosed = false
   try {
     const revokedSessions = await clientSessionRecords.updateMany(
@@ -3952,7 +4004,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 503, { error: 'Visitor count could not be updated right now.' })
     }
   }
-  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/client/session-status', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:client\/sessions(?:\/end-others|\/[a-f0-9]{64}\/end)?|admin\/client-sessions(?:\/[a-f0-9]{64})?)$/i.test(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
+  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/client/session-status', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:client\/sessions(?:\/end-others|\/[a-f0-9]{64}\/end)?|admin\/client-sessions(?:\/[a-f0-9]{64})?|admin\/client-login-history(?:\/settings)?)$/i.test(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
   if (url.pathname.startsWith('/api/') && !doesNotNeedPortalRefresh) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (['/api/orders', '/api/client/orders'].includes(url.pathname)) {
@@ -4016,6 +4068,47 @@ const server = http.createServer(async (req, res) => {
     )
     if (!result.matchedCount) return json(res, 404, { error: 'This active device session could not be found. Refresh the session list.' })
     return json(res, 200, { ok: true, current: sessionId === clientSessionRecordId(requestToken) })
+  }
+  if (url.pathname === '/api/admin/client-login-history/settings') {
+    if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
+    if (req.method === 'GET') {
+      const settings = await getClientLoginHistorySettings()
+      return json(res, 200, settings)
+    }
+    if (req.method === 'PUT') {
+      const body = await readJson(req, res, 2048)
+      if (!body) return
+      const historyDays = Number(body.historyDays)
+      const trashDays = Number(body.trashDays)
+      if (!Number.isInteger(historyDays) || historyDays < 1 || historyDays > 3650 || !Number.isInteger(trashDays) || trashDays < 1 || trashDays > 3650) {
+        return json(res, 400, { error: 'Set both retention periods to a whole number from 1 to 3650 days.' })
+      }
+      await clientLoginHistorySettings.updateOne({ _id: 'retention' }, { $set: { historyDays, trashDays, updatedAt: new Date() } }, { upsert: true })
+      await rescheduleClientLoginTrashPurge(trashDays)
+      await sweepClientLoginHistory()
+      return json(res, 200, { ok: true, historyDays, trashDays })
+    }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/client-login-history') {
+    if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
+    await sweepClientLoginHistory()
+    const scope = url.searchParams.get('scope') === 'trash' ? 'trash' : 'history'
+    const query = scope === 'trash'
+      ? { movedToTrashAt: { $type: 'date' } }
+      : { movedToTrashAt: { $in: [null, ''] } }
+    if (scope === 'history') {
+      const settings = await getClientLoginHistorySettings()
+      const defaultFrom = new Date(Date.now() - settings.historyDays * 24 * 60 * 60 * 1000)
+      const fromParam = url.searchParams.get('from')
+      const toParam = url.searchParams.get('to')
+      const from = fromParam ? new Date(fromParam) : defaultFrom
+      const to = toParam ? new Date(toParam) : new Date()
+      if ((fromParam && !Number.isFinite(from.getTime())) || (toParam && !Number.isFinite(to.getTime()))) return json(res, 400, { error: 'Choose a valid date and time range.' })
+      if (from > to) return json(res, 400, { error: 'The start date and time must be before the end date and time.' })
+      query.createdAt = { $gte: from, $lte: to }
+    }
+    const records = await clientLoginHistoryRecords.find(query, { projection: { profileId: 1, shopName: 1, ownerName: 1, email: 1, mobile: 1, deviceName: 1, ipAddress: 1, userAgent: 1, createdAt: 1, movedToTrashAt: 1, purgeAt: 1 } }).sort({ [scope === 'trash' ? 'movedToTrashAt' : 'createdAt']: -1 }).limit(2000).toArray()
+    return json(res, 200, { scope, records: records.map(record => ({ id: record._id, profileId: record.profileId, shopName: record.shopName || 'Client profile', ownerName: record.ownerName || '', email: record.email || '', mobile: record.mobile || '', deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, movedToTrashAt: record.movedToTrashAt || null, purgeAt: record.purgeAt || null })) })
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/client-sessions') {
     if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
@@ -6929,13 +7022,20 @@ await mongoDb.collection('home_slider_assets.files').createIndex({ 'metadata.ass
 await clientSessionRecords.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 await clientSessionRecords.createIndex({ profileId: 1, revokedAt: 1, expiresAt: 1, lastSeenAt: -1 })
 await clientSessionRecords.createIndex({ revokedAt: 1, expiresAt: 1, lastSeenAt: -1 })
+await clientLoginHistoryRecords.createIndex({ profileId: 1, createdAt: -1 })
+await clientLoginHistoryRecords.createIndex({ movedToTrashAt: -1, purgeAt: 1 })
+await clientLoginHistoryRecords.createIndex({ movedToTrashAt: 1, createdAt: -1 })
+await clientLoginHistoryRecords.createIndex({ purgeAt: 1 }, { expireAfterSeconds: 0 })
+await migrateExistingClientSessionsToLoginHistory()
 await migrateLegacyHomeSliderAssets()
 if (hasLegacyStateToImport || !currentPortalSnapshotId || adminCredentialsMigrated || releasedDeliveredEmailAttachments > 0) await persistPortalState()
 if (releasedDeliveredEmailAttachments > 0) console.log('Released stored attachments from ' + releasedDeliveredEmailAttachments + ' already-sent transactional emails.')
 purgeExpiredTrash()
+await sweepClientLoginHistory().catch(error => console.error('Could not clean client login history:', error.message))
 await persistenceTail
 const trashSweep = setInterval(() => {
   refreshPortalStateFromAtlas().then(() => purgeExpiredTrash()).catch(error => console.error('Could not refresh trash records from MongoDB Atlas:', error.message))
+  sweepClientLoginHistory().catch(error => console.error('Could not clean client login history:', error.message))
 }, 60 * 1000)
 trashSweep.unref()
 const portalStateSync = setInterval(() => {

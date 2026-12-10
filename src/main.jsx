@@ -3373,6 +3373,92 @@ function DashboardTabBar({ tabs, active, idPrefix, label, onChange }) {
   </div>
 }
 
+function AdminClientLoginHistory({ token }) {
+  const [scope, setScope] = useState('history')
+  const [period, setPeriod] = useState('7d')
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo] = useState('')
+  const [search, setSearch] = useState('')
+  const [records, setRecords] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [historyDays, setHistoryDays] = useState(7)
+  const [historyDaysDraft, setHistoryDaysDraft] = useState('7')
+  const [trashDaysDraft, setTrashDaysDraft] = useState('7')
+
+  useEffect(() => {
+    let active = true
+    fetch(API + '/admin/client-login-history/settings', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })
+      .then(response => readApiJson(response, 'Could not load login-history settings.').then(data => { if (!response.ok) throw new Error(data.error || 'Could not load login-history settings.'); return data }))
+      .then(data => { if (active) { setHistoryDays(data.historyDays || 7); setHistoryDaysDraft(String(data.historyDays || 7)); setTrashDaysDraft(String(data.trashDays || 7)) } })
+      .catch(cause => { if (active) setError(cause.message || 'Could not load login-history settings.') })
+    return () => { active = false }
+  }, [token])
+
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      setLoading(true); setError('')
+      try {
+        const params = new URLSearchParams({ scope })
+        if (scope === 'history') {
+          const now = new Date()
+          let from = new Date(now)
+          if (period === '7d') from.setDate(from.getDate() - 7)
+          else if (period === '15d') from.setDate(from.getDate() - 15)
+          else if (period === '1m') from.setMonth(from.getMonth() - 1)
+          else if (period === '6m') from.setMonth(from.getMonth() - 6)
+          else if (period === '1y') from.setFullYear(from.getFullYear() - 1)
+          else if (period === 'all') from = new Date('2000-01-01T00:00:00')
+          else if (period === 'custom' && customFrom) from = new Date(customFrom)
+          else if (period === 'custom') from = new Date(now.getTime() - historyDays * 86400000)
+          const to = period === 'custom' && customTo ? new Date(customTo) : now
+          params.set('from', from.toISOString()); params.set('to', to.toISOString())
+        }
+        const response = await fetch(API + '/admin/client-login-history?' + params, { cache: 'no-store', headers: { Authorization: 'Bearer ' + token } })
+        const data = await readApiJson(response, 'Could not load client login history.')
+        if (!response.ok) throw new Error(data.error || 'Could not load client login history.')
+        if (active) setRecords(Array.isArray(data.records) ? data.records : [])
+      } catch (cause) { if (active) { setRecords([]); setError(cause.message || 'Could not load client login history.') } }
+      finally { if (active) setLoading(false) }
+    }
+    load()
+    return () => { active = false }
+  }, [token, scope, period, customFrom, customTo, historyDays, refreshKey])
+
+  const visibleRecords = records.filter(record => !search.trim() || [record.shopName, record.ownerName, record.email, record.mobile, record.ipAddress, record.deviceName].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())))
+  const saveRetention = async event => {
+    event.preventDefault(); setSaving(true); setError(''); setNotice('')
+    try {
+      const response = await fetch(API + '/admin/client-login-history/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ historyDays: Number(historyDaysDraft), trashDays: Number(trashDaysDraft) }) })
+      const data = await readApiJson(response, 'Could not save login-history settings.')
+      if (!response.ok) throw new Error(data.error || 'Could not save login-history settings.')
+      setHistoryDays(data.historyDays); setHistoryDaysDraft(String(data.historyDays)); setTrashDaysDraft(String(data.trashDays))
+      setNotice('Login-history retention settings saved.'); setRefreshKey(value => value + 1)
+    } catch (cause) { setError(cause.message || 'Could not save login-history settings.') }
+    finally { setSaving(false) }
+  }
+  const downloadHistoryCsv = () => {
+    const columns = ['Shop name', 'Client name', 'Registered email', 'Mobile', 'Device', 'IP address', scope === 'trash' ? 'Moved to trash (IST)' : 'Signed in (IST)', ...(scope === 'trash' ? ['Permanent deletion (IST)'] : [])]
+    const cell = value => { let text = String(value ?? '').replace(/[\r\n]+/g, ' ').trim(); if (/^[=+@-]/.test(text)) text = "'" + text; return '"' + text.replace(/"/g, '""') + '"' }
+    const rows = visibleRecords.map(record => [record.shopName, record.ownerName, record.email, record.mobile, record.deviceName, record.ipAddress, formatTimestamp(scope === 'trash' ? record.movedToTrashAt : record.createdAt), ...(scope === 'trash' ? [formatTimestamp(record.purgeAt)] : [])])
+    const href = URL.createObjectURL(new Blob(['\ufeff' + [columns, ...rows].map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+    const anchor = document.createElement('a'); anchor.href = href; anchor.download = 'gouri-agency-client-login-' + scope + '-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(href)
+  }
+
+  return <section className="login-history-panel" aria-labelledby="login-history-title">
+    <div className="login-history-heading"><div><span className="eyebrow">CLIENT ACCESS AUDIT</span><h2 id="login-history-title">Client login history</h2><p>Review sign-ins by client, device, IP address, and exact India Standard Time.</p></div><ShieldCheck size={21}/></div>
+    <div className="login-history-retention-wrap"><form className="login-history-retention" onSubmit={saveRetention}><div><strong>History retention</strong><small>Move sign-ins to trash after the selected number of days.</small></div><label>Keep history for (days)<input type="number" min="1" max="3650" step="1" value={historyDaysDraft} onChange={event => setHistoryDaysDraft(event.target.value)} required/></label><label>Keep trash for (days)<input type="number" min="1" max="3650" step="1" value={trashDaysDraft} onChange={event => setTrashDaysDraft(event.target.value)} required/></label><button className="button dark compact" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save settings'}</button></form><p>Defaults: 7 days in history, then 7 days in trash before automatic permanent deletion. Existing active sessions are unaffected.</p></div>
+    <div className="login-history-controls"><div className="login-history-scope" role="tablist" aria-label="Login history view"><button type="button" role="tab" aria-selected={scope === 'history'} className={scope === 'history' ? 'selected' : ''} onClick={() => setScope('history')}>Login history</button><button type="button" role="tab" aria-selected={scope === 'trash'} className={scope === 'trash' ? 'selected' : ''} onClick={() => setScope('trash')}>Trash</button></div><div className="login-history-filters">{scope === 'history' && <><label>Period<select value={period} onChange={event => setPeriod(event.target.value)}><option value="7d">Last 7 days</option><option value="15d">Last 15 days</option><option value="1m">Last 1 month</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="all">All retained history</option><option value="custom">Custom date and time</option></select></label>{period === 'custom' && <><label>From<input type="datetime-local" value={customFrom} onChange={event => setCustomFrom(event.target.value)}/></label><label>To<input type="datetime-local" value={customTo} onChange={event => setCustomTo(event.target.value)}/></label></>}</>}<input type="search" aria-label="Search login history" placeholder="Search client, email, mobile, device, or IP" value={search} onChange={event => setSearch(event.target.value)}/><button className="button outline compact" type="button" onClick={() => setRefreshKey(value => value + 1)} disabled={loading}>Refresh</button><button className="button outline compact" type="button" onClick={downloadHistoryCsv} disabled={!visibleRecords.length}>Download CSV</button></div></div>
+    {notice && <div className="session-message" role="status"><Check size={15}/>{notice}</div>}{error && <div className="session-error" role="alert">{error}</div>}
+    {loading ? <div className="session-empty">Loading login history...</div> : visibleRecords.length ? <div className="login-history-table-wrap"><table className="login-history-table"><thead><tr><th>{scope === 'trash' ? 'Moved to trash' : 'Signed in'}</th><th>Client / shop</th><th>Registered contact</th><th>Device</th><th>IP address</th>{scope === 'trash' && <th>Auto-delete date</th>}</tr></thead><tbody>{visibleRecords.map(record => <tr key={record.id}><td data-label={scope === 'trash' ? 'Moved to trash' : 'Signed in'}>{formatTimestamp(scope === 'trash' ? record.movedToTrashAt : record.createdAt)}</td><td data-label="Client / shop"><strong>{record.shopName}</strong><small>{record.ownerName || 'Client'} | {record.profileId}</small></td><td data-label="Registered contact"><span>{record.email || 'No email on record'}</span><small>{record.mobile || 'No mobile on record'}</small></td><td data-label="Device" title={record.userAgent}>{record.deviceName}</td><td data-label="IP address">{record.ipAddress}</td>{scope === 'trash' && <td data-label="Auto-delete date">{formatTimestamp(record.purgeAt)}</td>}</tr>)}</tbody></table><p className="login-history-cap-note">Showing up to 2,000 records for this view.</p></div> : <div className="session-empty">{search ? 'No login records match your search.' : scope === 'trash' ? 'The login-history trash is empty.' : 'No sign-ins were found for this date and time range.'}</div>}
+    <p className="login-history-footnote">Login history is recorded from deployment onward. Each entry stores sign-in time, device, and IP address; it does not store passwords or session tokens. Trash entries are permanently removed automatically when their retention expires.</p>
+  </section>
+}
+
 function SessionManagerPanel({ token, role }) {
   const isAdmin = role === 'admin'
   const [sessions, setSessions] = useState([])
@@ -3487,6 +3573,7 @@ function SessionManagerPanel({ token, role }) {
       {isAdmin && <div className="session-admin-actions"><label><span>{session.flagged ? 'Update flag reason' : 'Reason for flag or sign-out'}</span><textarea maxLength={500} rows={2} value={reasonDrafts[session.id] ?? session.flagReason ?? ''} onChange={event => setReasonDrafts(current => ({ ...current, [session.id]: event.target.value }))} placeholder="Explain what the client will see"/></label><div><button type="button" className="button outline compact" disabled={Boolean(busyId)} onClick={() => updateSession(session, session.flagged ? 'clear-flag' : 'flag')}>{busyId === session.id ? 'Updating…' : session.flagged ? 'Clear flag' : 'Flag session'}</button><button type="button" className="button danger compact-danger" disabled={Boolean(busyId)} onClick={() => updateSession(session, 'revoke')}>{busyId === session.id ? 'Updating…' : 'End session'}</button></div></div>}
     </article>)}</div> : <div className="session-empty">{sessions.length ? 'No sessions match your search.' : 'No active device sessions were found.'}</div>}
     <p className="session-retention-note">Session tokens are never included in the session list or CSV. Device activity refreshes as the client uses the portal.</p>
+    {isAdmin && <AdminClientLoginHistory token={token}/>}
   </section>
 }
 
