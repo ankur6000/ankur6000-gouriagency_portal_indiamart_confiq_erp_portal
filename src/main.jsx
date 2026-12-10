@@ -3170,6 +3170,7 @@ function ClientDuesTab({ orders, razorpayKeyId, cashfreeEnabled, cashfreeEnviron
 
 const clientDashboardTabs = [
   { id: 'overview', label: 'Overview' },
+  { id: 'sessions', label: 'Devices & sessions' },
   { id: 'pay-dues', label: 'Pay dues' },
   { id: 'orders', label: 'Orders & payments' },
   { id: 'in-progress-orders', label: 'In progress' },
@@ -3300,6 +3301,7 @@ function ClientTransactionsTab({ orders, kind }) {
 
 const adminDashboardTabs = [
   { id: 'overview', label: 'Overview' },
+  { id: 'sessions', label: 'Client sessions' },
   { id: 'notices', label: 'Notice board' },
   { id: 'profiles', label: 'Clients' },
   { id: 'orders', label: 'Orders' },
@@ -3369,6 +3371,123 @@ function DashboardTabBar({ tabs, active, idPrefix, label, onChange }) {
   return <div className="dashboard-tabs" role="tablist" aria-label={label}>
     {tabs.map(tab => <button key={tab.id} id={`${idPrefix}-${tab.id}-tab`} type="button" role="tab" aria-selected={active === tab.id} aria-controls={`${idPrefix}-panel`} className={active === tab.id ? 'selected' : ''} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
   </div>
+}
+
+function SessionManagerPanel({ token, role }) {
+  const isAdmin = role === 'admin'
+  const [sessions, setSessions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState('')
+  const [reasonDrafts, setReasonDrafts] = useState({})
+  const [search, setSearch] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  const loadSessions = async (silent = false) => {
+    if (!token) return
+    if (!silent) setLoading(true)
+    try {
+      const response = await fetch(`${API}/${isAdmin ? 'admin/client-sessions' : 'client/sessions'}`, { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } })
+      const data = await readApiJson(response, 'Could not load active device sessions.')
+      if (!response.ok) throw new Error(data.error || 'Could not load active device sessions.')
+      setSessions(Array.isArray(data.sessions) ? data.sessions : [])
+      setError('')
+    } catch (cause) {
+      setError(cause.message || 'Could not load active device sessions.')
+    } finally { setLoading(false) }
+  }
+  useEffect(() => {
+    let active = true
+    let requestActive = false
+    const refresh = async () => {
+      if (!active || requestActive || document.visibilityState === 'hidden') return
+      requestActive = true
+      await loadSessions(true)
+      requestActive = false
+    }
+    loadSessions(false)
+    const timer = window.setInterval(refresh, 15_000)
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
+  }, [token, role])
+
+  const visibleSessions = sessions.filter(session => !isAdmin || !search.trim() || [session.shopName, session.ownerName, session.email, session.mobile, session.deviceName, session.ipAddress].some(value => String(value || '').toLowerCase().includes(search.trim().toLowerCase())))
+  const downloadCsv = () => {
+    const columns = isAdmin
+      ? ['Shop name', 'Client name', 'Registered email', 'Mobile', 'Device', 'IP address', 'Signed in (IST)', 'Last active (IST)', 'Flagged', 'Flag reason']
+      : ['Device', 'IP address', 'Signed in (IST)', 'Last active (IST)', 'This device', 'Flagged', 'Flag reason']
+    const csvCell = value => {
+      let text = String(value ?? '').replace(/[\r\n]+/g, ' ').trim()
+      if (/^[=+@\-]/.test(text)) text = `'${text}`
+      return `"${text.replace(/"/g, '""')}"`
+    }
+    const rows = visibleSessions.map(session => isAdmin
+      ? [session.shopName, session.ownerName, session.email, session.mobile, session.deviceName, session.ipAddress, session.createdAt ? formatTimestamp(session.createdAt) : 'Unavailable', session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Unavailable', session.flagged ? 'Yes' : 'No', session.flagReason]
+      : [session.deviceName, session.ipAddress, session.createdAt ? formatTimestamp(session.createdAt) : 'Unavailable', session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Unavailable', session.current ? 'Yes' : 'No', session.flagged ? 'Yes' : 'No', session.flagReason])
+    const contents = '\ufeff' + [columns, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')
+    const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }))
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `gouri-agency-${isAdmin ? 'active-client-sessions' : 'my-active-sessions'}-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url)
+  }
+  const endOtherSessions = async () => {
+    if (!window.confirm('Sign out every other device currently using your client account? This device will remain signed in.')) return
+    setBusyId('others'); setMessage(''); setError('')
+    try {
+      const response = await fetch(`${API}/client/sessions/end-others`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+      const data = await readApiJson(response, 'Could not sign out other devices.')
+      if (!response.ok) throw new Error(data.error || 'Could not sign out other devices.')
+      setMessage(data.endedCount ? `${data.endedCount} other device session${data.endedCount === 1 ? '' : 's'} signed out. Those devices will close after showing a six-second notice.` : 'There are no other active device sessions.')
+      await loadSessions(true)
+    } catch (cause) { setError(cause.message || 'Could not sign out other devices.') }
+    finally { setBusyId('') }
+  }
+  const endClientSession = async session => {
+    const prompt = session.current
+      ? 'Sign out this device? You will see a short security notice before returning to sign in.'
+      : `Sign out ${session.deviceName}? That device will show a security notice and close in six seconds.`
+    if (!window.confirm(prompt)) return
+    setBusyId(session.id); setMessage(''); setError('')
+    try {
+      const response = await fetch(`${API}/client/sessions/${encodeURIComponent(session.id)}/end`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+      const data = await readApiJson(response, 'Could not sign out this device.')
+      if (!response.ok) throw new Error(data.error || 'Could not sign out this device.')
+      if (!data.current) setMessage(`${session.deviceName} was signed out. That device will close after showing a six-second notice.`)
+      await loadSessions(true)
+    } catch (cause) { setError(cause.message || 'Could not sign out this device.') }
+    finally { setBusyId('') }
+  }
+  const updateSession = async (session, action) => {
+    const reason = String(reasonDrafts[session.id] ?? session.flagReason ?? '').trim()
+    if (['flag', 'revoke'].includes(action) && !reason) { setError(action === 'flag' ? 'Add a reason before flagging this session.' : 'Add a reason before ending this session.'); return }
+    const question = action === 'revoke' ? `End ${session.shopName}'s ${session.deviceName} session? The reason will be shown to the client.` : action === 'flag' ? `Flag this session as suspicious? The client will see the reason.` : 'Clear the suspicious-session flag?'
+    if (!window.confirm(question)) return
+    setBusyId(session.id); setMessage(''); setError('')
+    try {
+      const response = await fetch(`${API}/admin/client-sessions/${encodeURIComponent(session.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ action, reason }) })
+      const data = await readApiJson(response, 'Could not update the client session.')
+      if (!response.ok) throw new Error(data.error || 'Could not update the client session.')
+      setMessage(action === 'flag' ? `${session.shopName} will see the flag and its reason in their session panel.` : action === 'clear-flag' ? `The flag on ${session.shopName}'s session was cleared.` : `${session.shopName} will be signed out of that device after a six-second notice.`)
+      await loadSessions(true)
+    } catch (cause) { setError(cause.message || 'Could not update the client session.') }
+    finally { setBusyId('') }
+  }
+
+  return <section className="dash-panel active-sessions-panel">
+    <div className="panel-heading"><div><span className="eyebrow">ACCOUNT SECURITY</span><h2>{isAdmin ? 'Client device sessions' : 'Your active devices'}</h2><p>{isAdmin ? 'Review active client sign-ins, flag a session with a reason, or end access to a specific device.' : 'See devices currently signed in to your account. Download the list or sign out other devices.'}</p></div><ShieldCheck size={22}/></div>
+    <div className="session-toolbar"><div className="session-count"><strong>{sessions.length}</strong><span>active session{sessions.length === 1 ? '' : 's'}</span></div><div className="session-toolbar-actions">{isAdmin && <input type="search" aria-label="Search client sessions" placeholder="Search client, device, or IP" value={search} onChange={event => setSearch(event.target.value)}/>}<button type="button" className="button outline compact" onClick={() => loadSessions(false)} disabled={loading}>Refresh</button><button type="button" className="button outline compact" onClick={downloadCsv} disabled={!visibleSessions.length}>Download CSV</button>{!isAdmin && sessions.length > 1 && <button type="button" className="button danger compact-danger" onClick={endOtherSessions} disabled={Boolean(busyId)}>{busyId === 'others' ? 'Signing out…' : 'Sign out other devices'}</button>}</div></div>
+    {message && <div className="session-message" role="status"><Check size={15}/>{message}</div>}{error && <div className="session-error" role="alert">{error}</div>}
+    {loading ? <div className="session-empty">Loading active sessions…</div> : visibleSessions.length ? <div className="session-list">{visibleSessions.map(session => <article className={`session-card${session.flagged ? ' is-flagged' : ''}`} key={session.id}>
+      <div className="session-card-main"><div className="session-device-icon"><Package size={19}/></div><div className="session-card-identity">{isAdmin && <strong>{session.shopName}</strong>}{isAdmin && <span>{session.ownerName || 'Client'}{session.email ? ` · ${session.email}` : ''}{session.mobile ? ` · ${session.mobile}` : ''}</span>}<strong className="session-device-name">{session.deviceName}</strong><span>{session.ipAddress}</span></div><div className="session-card-state">{session.current && !isAdmin && <span className="session-current-badge">This device</span>}{session.flagged && <span className="session-flag-badge">Flagged</span>}</div></div>
+      <div className="session-times"><span><small>Signed in</small>{session.createdAt ? formatTimestamp(session.createdAt) : 'Older session · date unavailable'}</span><span><small>Last active</small>{session.lastSeenAt ? formatTimestamp(session.lastSeenAt) : 'Not recorded'}</span></div>
+      {session.flagged && <div className="session-flag-reason"><strong>Security notice</strong><span>{session.flagReason || 'This session was flagged for review.'}</span>{session.flaggedAt && <small>{formatTimestamp(session.flaggedAt)} IST</small>}</div>}
+      {!isAdmin && <div className="session-admin-actions client-session-actions"><div><button type="button" className="button danger compact-danger" disabled={Boolean(busyId)} onClick={() => endClientSession(session)}>{busyId === session.id ? 'Signing out...' : session.current ? 'Sign out this device' : 'Sign out device'}</button></div></div>}
+      {isAdmin && <div className="session-admin-actions"><label><span>{session.flagged ? 'Update flag reason' : 'Reason for flag or sign-out'}</span><textarea maxLength={500} rows={2} value={reasonDrafts[session.id] ?? session.flagReason ?? ''} onChange={event => setReasonDrafts(current => ({ ...current, [session.id]: event.target.value }))} placeholder="Explain what the client will see"/></label><div><button type="button" className="button outline compact" disabled={Boolean(busyId)} onClick={() => updateSession(session, session.flagged ? 'clear-flag' : 'flag')}>{busyId === session.id ? 'Updating…' : session.flagged ? 'Clear flag' : 'Flag session'}</button><button type="button" className="button danger compact-danger" disabled={Boolean(busyId)} onClick={() => updateSession(session, 'revoke')}>{busyId === session.id ? 'Updating…' : 'End session'}</button></div></div>}
+    </article>)}</div> : <div className="session-empty">{sessions.length ? 'No sessions match your search.' : 'No active device sessions were found.'}</div>}
+    <p className="session-retention-note">Session tokens are never included in the session list or CSV. Device activity refreshes as the client uses the portal.</p>
+  </section>
 }
 
 function PaymentSuccessPage({ details, token, email, onReturn }) {
@@ -3730,6 +3849,8 @@ function App() {
   const [termsDialogChecked, setTermsDialogChecked] = useState(false)
   const [pendingGoogleCredential, setPendingGoogleCredential] = useState('')
   const [user, setUser] = useState(null)
+  const [sessionRevocation, setSessionRevocation] = useState(null)
+  const [clientSessionFlag, setClientSessionFlag] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [orders, setOrders] = useState([])
   const [profiles, setProfiles] = useState([])
@@ -3954,6 +4075,41 @@ function App() {
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => { cancelled = true; window.clearInterval(refreshTimer); document.removeEventListener('visibilitychange', refreshWhenVisible) }
   }, [user?.role, user?.token])
+  useEffect(() => {
+    if (user?.role !== 'client' || !user.token) { setClientSessionFlag(null); return undefined }
+    let active = true
+    let checking = false
+    const checkSession = async () => {
+      if (checking || document.visibilityState === 'hidden') return
+      checking = true
+      try {
+        const response = await fetch(`${API}/client/session-status`, { cache: 'no-store', headers: { Authorization: `Bearer ${user.token}` }, signal: AbortSignal.timeout(7000) })
+        const data = await readApiJson(response, 'Session status is temporarily unavailable.')
+        if (!active || !response.ok) return
+        if (data.status === 'revoked' || data.status === 'ended') {
+          setSessionRevocation(current => current || { reason: data.reason || 'Your session was ended by an administrator.', seconds: 6 })
+          return
+        }
+        setClientSessionFlag(data.flagged ? { reason: data.flagReason || 'This device session was flagged for security review.', flaggedAt: data.flaggedAt || '' } : null)
+      } catch {} finally { checking = false }
+    }
+    checkSession()
+    const timer = window.setInterval(checkSession, 5_000)
+    const onVisible = () => { if (document.visibilityState === 'visible') checkSession() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
+  }, [user?.role, user?.token])
+  useEffect(() => {
+    if (!sessionRevocation) return undefined
+    const timer = window.setTimeout(() => {
+      if (sessionRevocation.seconds <= 1) {
+        setUser(null); setRole('client'); setPage('login'); setClientTab('overview'); setPaymentSuccess(null); setExternalPortal(null)
+        setNotice(`This device was signed out. Reason: ${sessionRevocation.reason}`); setNoticeIsError(true); setSessionRevocation(null)
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      } else setSessionRevocation(current => current ? { ...current, seconds: current.seconds - 1 } : null)
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [sessionRevocation])
   const go = (next) => {
     if (next === 'orders') setOrderDisclaimerAccepted(false)
     if (next === 'orders' && user?.profile) {
@@ -5015,6 +5171,7 @@ function App() {
 
       {page === 'client' && <main className="inner-page dashboard"><div className="dash-head"><div><div className="eyebrow"><span className="live-dot"/> CLIENT WORKSPACE</div><h1 className="inner-title">Hello, <em>{user?.name || 'there'}.</em></h1><p className="inner-lede">Manage your profile, place orders, and track each request here.</p>{user?.profile?.lastLoginAt && <p className="client-last-login">Last login <time dateTime={user.profile.lastLoginAt}>{formatTimestamp(user.profile.lastLoginAt)} IST</time></p>}</div><div className="dashboard-head-tools"><button type="button" className="button outline dashboard-back-button" onClick={() => clientTab === 'overview' ? go('home') : setClientTab('overview')}><ArrowLeft size={15}/>{clientTab === 'overview' ? 'Back to home' : 'Back to overview'}</button><DashboardClock/><div className="workspace-actions"><button className="button dark" disabled={Boolean(user?.profile?.profileFrozen)} onClick={() => go('orders')}>Place order <Plus size={16}/></button><button className="button outline" disabled={Boolean(user?.profile?.profileFrozen)} onClick={() => go('orders')}>Bulk upload <ArrowUpRight size={15}/></button><button className="button outline" onClick={logout}>Sign out</button></div></div></div>
         <DashboardTabBar tabs={clientDashboardTabs} active={clientTab} idPrefix="client-dashboard" label="Client dashboard sections" onChange={setClientTab}/>
+        {clientSessionFlag && <div className="client-session-security-notice" role="status"><ShieldCheck size={17}/><span><strong>Session security notice</strong>{clientSessionFlag.reason}{clientSessionFlag.flaggedAt ? <small>Flagged {formatTimestamp(clientSessionFlag.flaggedAt)} IST</small> : null}</span><button type="button" className="button outline compact" onClick={() => setClientTab('sessions')}>View devices</button></div>}
         {clientPromoCode?.enabled && clientPromoCode.code && <aside className="client-promo-banner"><span aria-hidden="true">{clientPromoCode.emoji || '🎉'}</span><div><strong>{clientPromoCode.discountType === 'percent' ? `${clientPromoCode.discountValue}% off` : `${formatMoney(clientPromoCode.discountValue)} off`} with promo code {clientPromoCode.code}</strong><small>Enter this code in an eligible order’s payment section to deduct the discount from its outstanding balance.</small></div></aside>}
         <div className="dashboard-tab-panel" id="client-dashboard-panel" role="tabpanel" tabIndex={0} aria-labelledby={`client-dashboard-${clientTab}-tab`}>
         {clientTab === 'overview' && <section className="dash-panel client-overview-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT OVERVIEW</span><h2>Your balance at a glance</h2></div><Package size={22}/></div><PaymentSummary orders={clientOrders} title="Your overall balance" className="client-payment-overview"/><ClientOverviewCharts orders={clientOrders}/><div className="dashboard-overview-actions"><button type="button" className="button dark" onClick={() => setClientTab('orders')}>View orders and payments <ArrowRight size={14}/></button><button type="button" className="button outline" onClick={() => setClientTab('statements')}>Email a statement <ArrowRight size={14}/></button></div></section>}
@@ -5040,6 +5197,7 @@ function App() {
         {clientTab === 'failed-transactions' && <ClientTransactionsTab orders={clientOrders} kind="failed"/>}
         {clientTab === 'refunds' && <ClientTransactionsTab orders={clientOrders} kind="refunds"/>}
         {clientTab === 'statements' && <section className="dash-panel client-statement-panel"><div className="panel-heading"><div><span className="eyebrow">ACCOUNT RECORDS</span><h2>Statements</h2><p>Review your account activity like a bank statement, or download and email a PDF copy.</p></div><Package size={22}/></div>{user?.profile && <ClientStatements profile={user.profile} orders={clientOrders} token={user.token}/>}</section>}
+        {clientTab === 'sessions' && <SessionManagerPanel token={user.token} role="client"/>}
         {clientTab === 'documents' && user?.profile && <ClientDocumentsTab profile={user.profile} token={user.token} onViewDocument={setPreviewDocument}/>}
         {clientTab === 'messages' && <CommunicationsPanel token={user.token} role="client" profile={user?.profile}/>}
         {clientTab === 'profile' && (user?.profile ? <div className="dash-panel client-profile-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR ACCOUNT</span><h2>Profile details</h2></div><div className="panel-heading-actions"><button type="button" className="button outline" onClick={() => setClientTab('documents')}>Open documents &amp; updates <ArrowUpRight size={14}/></button><Package size={22}/></div></div><ClientProfileDetails profile={user.profile} token={user.token} onViewDocument={setPreviewDocument} onSaved={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))}/><div className="account-delete-box"><div><strong>Delete your profile</strong><p>Your profile, submitted documents, and active orders will be moved to the agency admin’s recovery bin for 30 days.</p></div><button className="button danger" type="button" disabled={deletingProfile || clientOrders.some(order => Date.parse(order.paymentEditLockedUntil || '') > Date.now())} onClick={deleteClientProfile}>{deletingProfile ? <LoadingAction label="Deleting profile…"/> : 'Delete my profile'}</button></div></div> : <div className="dash-panel"><div className="panel-heading"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>Shop profile</h2></div><Package size={22}/></div><div className="empty-state"><div className="empty-icon"><Sparkles/></div><h3>No registered profile linked yet.</h3><p>Submit an order request with your shop details, then sign in with its email, phone, or GST number to manage your profile.</p><button className="text-button underline" onClick={() => go('orders')}>Create an order <ArrowRight size={14}/></button></div></div>)}
@@ -5059,6 +5217,7 @@ function App() {
         <DashboardTabBar tabs={adminDashboardTabs} active={adminTab} idPrefix="admin-dashboard" label="Admin dashboard sections" onChange={tab => { setAdminTab(tab); setExternalPortal(tab === 'courier' || tab === 'eway' ? tab : null) }}/>
         <div className="dashboard-tab-panel" id="admin-dashboard-panel" role="tabpanel" tabIndex={0} aria-labelledby={`admin-dashboard-${adminTab}-tab`}>
         {adminTab === 'overview' && <section className="admin-overview-tab"><div className="stats-grid profile-stats"><article><span>CUSTOMER PROFILES</span><strong>{profiles.length.toString().padStart(2,'0')}</strong><small>Unique GST numbers</small></article><article><span>AWAITING APPROVAL</span><strong>{orders.filter(o => ['Pending approval', 'In progress'].includes(o.status) && !o.approvedAt).length.toString().padStart(2,'0')}</strong><small>Orders need your review</small></article></div><PaymentSummary orders={orders} title="Overall payment totals" className="admin-payment-overview"/><AdminOverviewCharts orders={orders}/></section>}
+        {adminTab === 'sessions' && <SessionManagerPanel token={user.token} role="admin"/>}
         {adminTab === 'notices' && <AdminNotices token={user.token}/>}
         {adminTab === 'orders' && <section className="dash-panel admin-orders-tab"><div className="panel-heading"><div><span className="eyebrow">ORDER REGISTER</span><h2>All orders</h2><p>Review order status, items, dues, and cancellation eligibility.</p></div><span className="count-pill">{orders.length} orders</span></div>{orderNotice && <div className="admin-notice" role="alert">{orderNotice}</div>}<div className="profile-search-toolbar"><label className="profile-search-field"><span>Search orders</span><input type="search" value={adminOrderSearch} onChange={event => setAdminOrderSearch(event.target.value)} placeholder="Order number, shop, medicine, email, or mobile"/></label><small>{visibleAdminOrders.length} of {orders.length} orders</small></div>{visibleAdminOrders.length ? <div className="admin-global-orders">{visibleAdminOrders.map(order => { const cancelDisabledReason = getOrderCancellationDisabledReason(order, currentTime); const balance = order.status === 'Cancelled' ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0)); return <article className="admin-global-order" key={order.id}><div className="admin-global-order-heading"><div><strong>{order.id}</strong><span>{order.shopName} · {order.gstNumber}</span></div><span className={`order-status-badge status-${String(order.status).toLowerCase().replace(/[^a-z]+/g, '-')}`}>{order.status}</span><small>{formatTimestamp(order.date)}</small><button type="button" className="button outline compact-cancel" disabled={updatingOrder === order.id || Boolean(cancelDisabledReason)} title={cancelDisabledReason || undefined} onClick={() => cancelAdminOrder(order.id)}>{updatingOrder === order.id ? <LoadingAction label="Cancelling order…"/> : 'Cancel order'}</button>{cancelDisabledReason && <small className="cancel-order-locked-note">{cancelDisabledReason}</small>}</div><div className="admin-global-order-items">{(order.items || []).map((item, index) => <span key={`${order.id}-item-${index}`}>{item.name} · {item.quantity}</span>)}</div><div className="admin-global-order-balance"><span>Total {formatMoney(order.amountDue)}</span><span>Paid {formatMoney(order.amountPaid)}</span><strong>Outstanding {formatMoney(balance)}</strong></div></article>})}</div> : <div className="profile-search-empty">No orders match that search.</div>}</section>}
         {adminTab === 'sales' && <SalesAnalysis orders={orders} profiles={profiles}/>}
@@ -5210,6 +5369,7 @@ function App() {
       </div>}
       {page === 'admin' && externalPortal && <AdminExternalPortalDialog portalKey={externalPortal} onCancel={() => setExternalPortal(null)} onAgree={() => window.location.assign(ADMIN_EXTERNAL_PORTALS[externalPortal].url)}/>}
       {previewDocument && <DocumentPreview document={previewDocument} onClose={() => setPreviewDocument(null)}/>}
+      {sessionRevocation && <div className="client-session-revocation-backdrop" role="presentation"><section className="client-session-revocation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="session-ended-title" aria-describedby="session-ended-reason"><span className="session-revocation-icon"><LockKeyhole size={23}/></span><span className="eyebrow">ACCOUNT SECURITY</span><h2 id="session-ended-title">This device session is closing</h2><p id="session-ended-reason">{sessionRevocation.reason}</p><strong>You will be signed out in {sessionRevocation.seconds} seconds.</strong></section></div>}
     </div>
     {preloaderVisible && <PagePreloader leaving={preloaderLeaving}/>}
     <ActionToast/>

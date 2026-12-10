@@ -830,13 +830,37 @@ const clientSessions = new Map()
 const rovaProfileUpdateAuthorizations = new Map()
 const CLIENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const clientSessionRecordId = token => createHash('sha256').update(String(token)).digest('hex')
-async function createClientSession(token, profileId) {
-  const expiresAt = new Date(Date.now() + CLIENT_SESSION_TTL_MS)
+function clientDeviceName(userAgent = '') {
+  const agent = String(userAgent).slice(0, 500)
+  const browser = /Edg\//i.test(agent) ? 'Microsoft Edge' : /OPR\//i.test(agent) ? 'Opera' : /Firefox\//i.test(agent) ? 'Firefox' : /Chrome\//i.test(agent) ? 'Chrome' : /Safari\//i.test(agent) ? 'Safari' : 'Unknown browser'
+  const platform = /Android/i.test(agent) ? 'Android' : /iPhone|iPad|iPod/i.test(agent) ? 'iOS' : /Windows/i.test(agent) ? 'Windows' : /Macintosh|Mac OS/i.test(agent) ? 'macOS' : /Linux/i.test(agent) ? 'Linux' : 'Unknown device'
+  return `${browser} on ${platform}`
+}
+function clientSessionRequestDetails(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  const ipAddress = (forwarded || String(req.socket.remoteAddress || 'Unavailable')).slice(0, 80)
+  const userAgent = String(req.headers['user-agent'] || '').slice(0, 500)
+  return { ipAddress, userAgent, deviceName: clientDeviceName(userAgent) }
+}
+async function createClientSession(token, profileId, req) {
+  const now = new Date()
+  const expiresAt = new Date(now.getTime() + CLIENT_SESSION_TTL_MS)
+  const requestDetails = clientSessionRequestDetails(req)
+  const sessionId = clientSessionRecordId(token)
   await clientSessionRecords.updateOne(
-    { _id: clientSessionRecordId(token) },
-    { $set: { profileId, expiresAt } },
+    { _id: sessionId },
+    { $set: { profileId, expiresAt, createdAt: now, lastSeenAt: now, ...requestDetails, flagged: false, flagReason: '', flaggedAt: null, revokedAt: null, revokedReason: '', revokedBy: '' } },
     { upsert: true }
   )
+  try {
+    await clientSessionRecords.updateMany(
+      { profileId, _id: { $ne: sessionId }, expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } },
+      { $set: { revokedAt: now, revokedReason: 'A new sign-in was detected for your account. For your security, this older device session has been closed.', revokedBy: 'new-sign-in' } }
+    )
+  } catch (error) {
+    await clientSessionRecords.deleteOne({ _id: sessionId }).catch(() => {})
+    throw error
+  }
   setBoundedMap(clientSessions, token, profileId, 5000)
 }
 async function restoreClientSession(token) {
@@ -844,9 +868,13 @@ async function restoreClientSession(token) {
   const now = Date.now()
   const record = await clientSessionRecords.findOne(
     { _id: clientSessionRecordId(token), expiresAt: { $gt: new Date(now) } },
-    { projection: { profileId: 1, expiresAt: 1 } }
+    { projection: { profileId: 1, expiresAt: 1, lastSeenAt: 1, revokedAt: 1, active: 1 } }
   )
   if (!record || typeof record.profileId !== 'string') {
+    clientSessions.delete(token)
+    return null
+  }
+  if (record.revokedAt || record.active === false) {
     clientSessions.delete(token)
     return null
   }
@@ -858,17 +886,23 @@ async function restoreClientSession(token) {
     return null
   }
   const profileId = record.profileId
+  const updates = {}
   if (expiresAt - now <= CLIENT_SESSION_TTL_MS / 2) {
     const nextExpiry = new Date(now + CLIENT_SESSION_TTL_MS)
+    updates.expiresAt = nextExpiry
+    expiresAt = nextExpiry.getTime()
+  }
+  const lastSeenAt = new Date(record.lastSeenAt || 0).getTime()
+  if (!Number.isFinite(lastSeenAt) || now - lastSeenAt >= 60_000) updates.lastSeenAt = new Date(now)
+  if (Object.keys(updates).length) {
     const update = await clientSessionRecords.updateOne(
-      { _id: clientSessionRecordId(token), profileId, expiresAt: { $gt: new Date(now) } },
-      { $set: { expiresAt: nextExpiry } }
+      { _id: clientSessionRecordId(token), profileId, expiresAt: { $gt: new Date(now) }, revokedAt: { $in: [null, ''] } },
+      { $set: updates }
     )
     if (update.matchedCount !== 1) {
       clientSessions.delete(token)
       return null
     }
-    expiresAt = nextExpiry.getTime()
   }
   setBoundedMap(clientSessions, token, profileId, 5000)
   return profileId
@@ -3914,7 +3948,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 503, { error: 'Visitor count could not be updated right now.' })
     }
   }
-  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
+  const doesNotNeedPortalRefresh = ['/api/login', '/api/client/google-login', '/api/google/client-config', '/api/client/login-captcha', '/api/client/session-status', '/api/health', '/api/gst/verify'].includes(url.pathname) || /^\/api\/(?:client\/sessions(?:\/end-others|\/[a-f0-9]{64}\/end)?|admin\/client-sessions(?:\/[a-f0-9]{64})?)$/i.test(url.pathname) || /^\/api\/(?:pincode\/\d{6}|ifsc\/[A-Z]{4}0[A-Z0-9]{6}|holidays\/\d{4}\/[A-Z]{2})$/i.test(url.pathname)
   if (url.pathname.startsWith('/api/') && !doesNotNeedPortalRefresh) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (['/api/orders', '/api/client/orders'].includes(url.pathname)) {
@@ -3938,6 +3972,76 @@ const server = http.createServer(async (req, res) => {
       console.error('Could not restore the client session from MongoDB Atlas:', error.message)
       return json(res, 503, { error: 'Client sign-in is temporarily unavailable. Please retry shortly.' })
     }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/client/session-status') {
+    if (!requestToken?.startsWith('c_')) return json(res, 401, { status: 'ended' })
+    const record = await clientSessionRecords.findOne(
+      { _id: clientSessionRecordId(requestToken) },
+      { projection: { expiresAt: 1, revokedAt: 1, revokedReason: 1, flagged: 1, flagReason: 1, flaggedAt: 1 } }
+    )
+    if (!record) return json(res, 200, { status: 'ended', reason: 'This sign-in session is no longer active.' })
+    if (record.revokedAt || record.active === false) return json(res, 200, { status: 'revoked', reason: String(record.revokedReason || 'An administrator ended this sign-in session.') })
+    if (new Date(record.expiresAt).getTime() <= Date.now() || !clientSessions.has(requestToken)) return json(res, 200, { status: 'ended', reason: 'This sign-in session has expired. Please sign in again.' })
+    return json(res, 200, { status: 'active', flagged: Boolean(record.flagged), flagReason: String(record.flagReason || ''), flaggedAt: record.flaggedAt || null })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/client/sessions') {
+    const profileId = requestToken ? clientSessions.get(requestToken) : null
+    if (!profileId) return json(res, 401, { error: 'Client sign-in required.' })
+    const now = new Date()
+    const records = await clientSessionRecords.find({ profileId, expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } }).sort({ lastSeenAt: -1, createdAt: -1 }).toArray()
+    return json(res, 200, { sessions: records.map(record => ({ id: record._id, deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(record.flagged), flagReason: String(record.flagReason || ''), flaggedAt: record.flaggedAt || null, current: record._id === clientSessionRecordId(requestToken) })) })
+  }
+  if (req.method === 'POST' && url.pathname === '/api/client/sessions/end-others') {
+    const profileId = requestToken ? clientSessions.get(requestToken) : null
+    if (!profileId) return json(res, 401, { error: 'Client sign-in required.' })
+    const now = new Date()
+    const result = await clientSessionRecords.updateMany(
+      { profileId, _id: { $ne: clientSessionRecordId(requestToken) }, expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } },
+      { $set: { revokedAt: now, revokedReason: 'You signed out other devices from your Gouri Agency account.', revokedBy: 'client' } }
+    )
+    return json(res, 200, { endedCount: result.modifiedCount || 0 })
+  }
+  const clientSessionAction = /^\/api\/client\/sessions\/([a-f0-9]{64})\/end$/.exec(url.pathname)
+  if (req.method === 'POST' && clientSessionAction) {
+    const profileId = requestToken ? clientSessions.get(requestToken) : null
+    if (!profileId) return json(res, 401, { error: 'Client sign-in required.' })
+    const sessionId = clientSessionAction[1]
+    const result = await clientSessionRecords.updateOne(
+      { _id: sessionId, profileId, expiresAt: { $gt: new Date() }, revokedAt: { $in: [null, ''] } },
+      { $set: { revokedAt: new Date(), revokedReason: 'This device session was signed out from your Gouri Agency account security page.', revokedBy: 'client' } }
+    )
+    if (!result.matchedCount) return json(res, 404, { error: 'This active device session could not be found. Refresh the session list.' })
+    return json(res, 200, { ok: true, current: sessionId === clientSessionRecordId(requestToken) })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/admin/client-sessions') {
+    if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
+    const now = new Date()
+    const records = await clientSessionRecords.find({ expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } }).sort({ lastSeenAt: -1, createdAt: -1 }).toArray()
+    const profileById = new Map([...profilesByGst.values()].map(profile => [profile.id, profile]))
+    const sessions = records.map(record => {
+      const profile = profileById.get(record.profileId)
+      if (!profile) return null
+      return { id: record._id, profileId: record.profileId, shopName: profile.shopName || 'Client profile', ownerName: profile.ownerName || profile.partnerOne || '', email: profile.email || '', mobile: profile.mobile || '', deviceName: record.deviceName || 'Device details unavailable', ipAddress: record.ipAddress || 'Not recorded', userAgent: record.userAgent || '', createdAt: record.createdAt || null, lastSeenAt: record.lastSeenAt || null, flagged: Boolean(record.flagged), flagReason: String(record.flagReason || ''), flaggedAt: record.flaggedAt || null }
+    }).filter(Boolean)
+    return json(res, 200, { sessions })
+  }
+  const adminClientSessionAction = /^\/api\/admin\/client-sessions\/([a-f0-9]{64})$/.exec(url.pathname)
+  if (req.method === 'PATCH' && adminClientSessionAction) {
+    if (!requestToken || !adminSessions.has(requestToken)) return json(res, 401, { error: 'Admin sign-in required.' })
+    const body = await readJson(req, res, 2048)
+    if (!body) return
+    const action = String(body.action || '')
+    if (!['flag', 'clear-flag', 'revoke'].includes(action)) return json(res, 400, { error: 'Choose flag, clear flag, or end session.' })
+    const reason = String(body.reason || '').trim().slice(0, 500)
+    if (['flag', 'revoke'].includes(action) && !reason) return json(res, 400, { error: 'Enter a reason so the client can understand this session action.' })
+    const filter = { _id: adminClientSessionAction[1], expiresAt: { $gt: new Date() }, revokedAt: { $in: [null, ''] } }
+    let update
+    if (action === 'flag') update = { $set: { flagged: true, flagReason: reason, flaggedAt: new Date(), flaggedBy: 'admin' } }
+    else if (action === 'clear-flag') update = { $set: { flagged: false, flagReason: '', flaggedAt: null, flaggedBy: '' } }
+    else update = { $set: { revokedAt: new Date(), revokedReason: reason, revokedBy: 'admin' } }
+    const result = await clientSessionRecords.updateOne(filter, update)
+    if (!result.matchedCount) return json(res, 404, { error: 'This active client session could not be found. Refresh the session list.' })
+    return json(res, 200, { ok: true })
   }
   if (req.method === 'POST' && url.pathname === '/api/client/google-link') {
     const profileId = requestToken ? clientSessions.get(requestToken) : null
@@ -4713,7 +4817,7 @@ const server = http.createServer(async (req, res) => {
       profile.googleSubject = googleIdentity.subject
     }
     const token = `c_${randomUUID()}`
-    try { await createClientSession(token, profile.id) }
+    try { await createClientSession(token, profile.id, req) }
     catch (error) {
       console.error('Could not save the client Google session:', error.message)
       return json(res, 503, { error: 'Client sign-in could not be saved. Please try again.' })
@@ -4755,7 +4859,7 @@ const server = http.createServer(async (req, res) => {
       await persistPortalState().catch(error => console.error('Could not save the admin last-login timestamp:', error.message))
     }
     else {
-      try { await createClientSession(token, profile.id) }
+      try { await createClientSession(token, profile.id, req) }
       catch (error) {
         console.error('Could not save the client session:', error.message)
         return json(res, 503, { error: 'Client sign-in could not be saved. Please try again.' })
@@ -6813,6 +6917,8 @@ const server = http.createServer(async (req, res) => {
 })
 await mongoDb.collection('home_slider_assets.files').createIndex({ 'metadata.assetId': 1 }, { unique: true, partialFilterExpression: { 'metadata.kind': 'home-slider' } })
 await clientSessionRecords.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+await clientSessionRecords.createIndex({ profileId: 1, revokedAt: 1, expiresAt: 1, lastSeenAt: -1 })
+await clientSessionRecords.createIndex({ revokedAt: 1, expiresAt: 1, lastSeenAt: -1 })
 await migrateLegacyHomeSliderAssets()
 if (hasLegacyStateToImport || !currentPortalSnapshotId || adminCredentialsMigrated || releasedDeliveredEmailAttachments > 0) await persistPortalState()
 if (releasedDeliveredEmailAttachments > 0) console.log('Released stored attachments from ' + releasedDeliveredEmailAttachments + ' already-sent transactional emails.')

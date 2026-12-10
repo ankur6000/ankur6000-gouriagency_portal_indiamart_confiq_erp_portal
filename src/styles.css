@@ -2856,3 +2856,61 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
   .founder-settings-preview{width:58px;height:58px;font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){.founder-card-inner{transition:none}}
+
+.active-sessions-panel{overflow:hidden}
+.session-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid #e5ebe4;background:#fbfcfa}
+.session-count{display:grid;gap:3px;color:#748077;font-size:11px}
+.session-count strong{color:#315b47;font:700 25px 'Manrope',sans-serif;line-height:1}
+.session-toolbar-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.session-toolbar-actions input{width:min(280px,48vw);min-height:38px;padding:8px 11px;border:1px solid #d8e3d7;border-radius:7px;background:#fff;color:#26352d;font:500 12px 'Manrope',sans-serif}
+.session-list{display:grid;gap:12px;padding:18px 22px}
+.session-card{display:grid;gap:13px;padding:16px;border:1px solid #dce7da;border-radius:11px;background:linear-gradient(145deg,#fff,#f8fbf7);box-shadow:0 6px 18px #213b2808}
+.session-card.is-flagged{border-color:#e6c78f;background:linear-gradient(145deg,#fffdf6,#fffaf0)}
+.session-card-main{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.session-device-icon{display:grid;flex:0 0 40px;width:40px;height:40px;place-items:center;border:1px solid #d8e6d5;border-radius:10px;background:#edf4ea;color:#376b55}
+.session-card-identity{display:grid;flex:1;gap:4px;min-width:0;color:#6e7d71;font-size:11px;overflow-wrap:anywhere}
+.session-card-identity>strong:first-child{color:#26372d;font-size:14px}
+.session-card-identity .session-device-name{color:#315b47;font-size:12px}
+.session-card-state{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.session-current-badge,.session-flag-badge{display:inline-flex;align-items:center;min-height:23px;padding:3px 8px;border-radius:999px;background:#e8f3e8;color:#35634b;font-size:9px;font-weight:700;white-space:nowrap}
+.session-flag-badge{background:#fff0cc;color:#8b5a00}
+.session-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:11px 12px;border-radius:8px;background:#f4f7f2;color:#35463a;font-size:10px}
+.session-times span{display:grid;gap:4px;overflow-wrap:anywhere}
+.session-times small{color:#829085;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.session-flag-reason{display:grid;gap:5px;padding:11px 12px;border-left:3px solid #cf9b39;border-radius:0 7px 7px 0;background:#fff6df;color:#6c4b12;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.session-flag-reason small{color:#927a4e;font-size:9px}
+.session-admin-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;padding-top:4px}
+.session-admin-actions label{display:grid;gap:6px;color:#66766a;font-size:10px;font-weight:700}
+.session-admin-actions textarea{width:100%;min-height:58px;padding:9px 10px;resize:vertical;border:1px solid #d8e3d7;border-radius:7px;background:#fff;color:#28382e;font:500 11px/1.5 'Manrope',sans-serif}
+.session-admin-actions>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.session-message,.session-error{display:flex;align-items:flex-start;gap:8px;margin:15px 22px 0;padding:11px 13px;border:1px solid #d5e5d4;border-radius:8px;background:#f0f7ee;color:#315b47;font-size:11px;line-height:1.5}
+.session-error{border-color:#efc6bf;background:#fff4f2;color:#a43f31}
+.session-empty{padding:34px 20px;text-align:center;color:#778379;font-size:12px}
+.session-retention-note{margin:0;padding:0 22px 18px;color:#89948a;font-size:9px;line-height:1.5}
+.client-session-security-notice{display:flex;align-items:center;gap:11px;margin:0 0 15px;padding:12px 15px;border:1px solid #e9d4a9;border-radius:9px;background:#fff8e8;color:#684d1b;font-size:11px;line-height:1.5}
+.client-session-security-notice>span{display:grid;flex:1;gap:3px;min-width:0}
+.client-session-security-notice>span strong{color:#4f3e1e;font-size:12px}
+.client-session-security-notice>span small{color:#8c774f;font-size:9px}
+.client-session-revocation-backdrop{position:fixed;z-index:30000;inset:0;display:grid;place-items:center;padding:20px;background:#0c1713b8;backdrop-filter:blur(5px)}
+.client-session-revocation-dialog{display:grid;justify-items:center;gap:12px;width:min(440px,100%);padding:30px 28px;border:1px solid #dce7da;border-radius:17px;background:linear-gradient(145deg,#fff,#f5f8f3);box-shadow:0 25px 80px #0004;text-align:center}
+.session-revocation-icon{display:grid;width:54px;height:54px;place-items:center;border:1px solid #ead3cf;border-radius:16px;background:#fff1ef;color:#a33f31}
+.client-session-revocation-dialog h2{margin:0;color:#24342b;font:700 22px 'Manrope',sans-serif}
+.client-session-revocation-dialog p{margin:0;color:#67766b;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.client-session-revocation-dialog>strong{color:#a33f31;font-size:12px}
+@media(max-width:700px){
+  .session-toolbar{align-items:flex-start;flex-direction:column;padding:15px}
+  .session-toolbar-actions{justify-content:flex-start;width:100%}
+  .session-toolbar-actions input{width:100%;max-width:none}
+  .session-toolbar-actions .button{flex:1 1 auto;justify-content:center}
+  .session-list{padding:14px}
+  .session-admin-actions{grid-template-columns:minmax(0,1fr)}
+  .session-admin-actions>div{justify-content:flex-start}
+  .session-admin-actions>div .button{flex:1;justify-content:center}
+  .session-message,.session-error{margin:12px 14px 0}
+  .session-retention-note{padding:0 14px 15px}
+  .client-session-security-notice{align-items:flex-start;flex-wrap:wrap;margin:0 0 13px}
+  .client-session-security-notice>span{flex-basis:calc(100% - 34px)}
+  .client-session-security-notice .button{margin-left:28px}
+  .client-session-revocation-dialog{padding:24px 19px}
+}
+@media(prefers-reduced-motion:reduce){.client-session-revocation-backdrop{backdrop-filter:none}}
