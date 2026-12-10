@@ -276,16 +276,13 @@ const EMAIL_ALLOWED_FROM_ADDRESSES = new Set([
   configuredFromAddress,
   ...(BREVO_API_KEY ? BREVO_ALLOWED_FROM_ADDRESSES : [normalizeEmailAddress(GMAIL_USER), ...String(process.env.GMAIL_ALLOWED_FROM_ADDRESSES || '').split(/[\s,;]+/).map(normalizeEmailAddress)])
 ].filter(address => emailAddressPattern.test(address)))
-const defaultEmailCc = ['upadhyayjagneswar@gmail.com', 'dbachchu@gmail.com']
 const defaultEmailFromName = configuredFromMatch ? EMAIL_FROM.slice(0, configuredFromMatch.index).replace(/^['"]|['"]$/g, '').trim() || 'Gouri Agency' : 'Gouri Agency'
 const EMAIL_REPLY_TO = normalizeEmailAddress(process.env.EMAIL_REPLY_TO || configuredFromAddress)
 function normalizeEmailSettings(settings) {
   const requestedFrom = normalizeEmailAddress(settings?.fromAddress)
   const fromAddress = EMAIL_ALLOWED_FROM_ADDRESSES.has(requestedFrom) ? requestedFrom : configuredFromAddress
-  const rawCc = Array.isArray(settings?.ccEmails) ? settings.ccEmails : defaultEmailCc
-  const ccEmails = [...new Set(rawCc.map(normalizeEmailAddress).filter(address => emailAddressPattern.test(address)))].slice(0, 20)
   const fromName = typeof settings?.fromName === 'string' ? settings.fromName.replace(/[<>\r\n\x00-\x1f]/g, '').trim().slice(0, 80) : ''
-  return { fromName: fromName || defaultEmailFromName, fromAddress, ccEmails }
+  return { fromName: fromName || defaultEmailFromName, fromAddress }
 }
 const GMAIL_FALLBACK_CONFIGURED = Boolean(GMAIL_SMTP_HOST && GMAIL_SMTP_PORT > 0 && GMAIL_USER && GMAIL_APP_PASSWORD && EMAIL_FROM)
 const EMAIL_CONFIGURED = Boolean(BREVO_API_KEY || GMAIL_FALLBACK_CONFIGURED)
@@ -1753,13 +1750,12 @@ function standardizeQueuedEmail(html, greeting) {
   return standardized.replace(/(<p style="margin:20px 0 0;color:#26342b;font:12px\/1\.7 Arial,sans-serif">Warm Regards,)/i,
     '<p style="margin:17px 0 0;padding:10px 12px;border:1px solid #e6eae4;background:#f8faf7;color:#68746c;font:11px/1.6 Arial,sans-serif">This is a system-generated email. Please do not reply to this message.</p>$1')
 }
-function enqueueTransactionalEmail({ idempotencyKey, to, ccEmails, subject, html, attachments, orderId, paymentId, profileId, emailType, persist = true, startProcessing = true }) {
+function enqueueTransactionalEmail({ idempotencyKey, to, subject, html, attachments, orderId, paymentId, profileId, emailType, persist = true, startProcessing = true }) {
   const existing = emailOutbox.find(job => job.idempotencyKey === idempotencyKey)
   if (existing) return existing
   const serial = reserveEmailSerial()
   const job = {
     id: randomUUID(), idempotencyKey, serial, to,
-    ccEmails: Array.isArray(ccEmails) ? [...new Set(ccEmails.map(normalizeEmailAddress).filter(address => emailAddressPattern.test(address)))].slice(0, 20) : [],
     subject: `${subject} | SR No. ${serial}`,
     html: html.replaceAll('{{EMAIL_SERIAL}}', serial), attachments,
     orderId: orderId || null, paymentId: paymentId || null, profileId: profileId || null, emailType: emailType || null,
@@ -1789,14 +1785,12 @@ async function processEmailOutbox() {
         }
       }
       try {
-        const ccEmails = [...new Set([...(job.ccEmails || []), ...emailSettings.ccEmails].map(normalizeEmailAddress).filter(address => address && address !== normalizeEmailAddress(job.to)))].slice(0, 20)
         let providerId = ''
         if (BREVO_API_KEY) {
           const recipientProfile = [...profilesByGst.values()].find(profile => profile.id === job.profileId)
           const payload = {
             sender: { name: emailSettings.fromName, email: emailSettings.fromAddress },
             to: [{ email: job.to, ...(recipientProfile?.ownerName || recipientProfile?.shopName ? { name: recipientProfile.ownerName || recipientProfile.shopName } : {}) }],
-            ...(ccEmails.length ? { cc: ccEmails.map(email => ({ email })) } : {}),
             replyTo: { name: emailSettings.fromName, email: EMAIL_REPLY_TO || emailSettings.fromAddress },
             subject: job.subject,
             htmlContent: job.html,
@@ -1824,7 +1818,6 @@ async function processEmailOutbox() {
           const result = await mailTransport.sendMail({
             from: { name: emailSettings.fromName, address: emailSettings.fromAddress },
             to: job.to,
-            cc: ccEmails,
             replyTo: { name: emailSettings.fromName, address: EMAIL_REPLY_TO || emailSettings.fromAddress },
             subject: job.subject,
             html: job.html,
@@ -1869,7 +1862,7 @@ function communicationThreadForProfile(profileId) {
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
     .map(communicationMessageForDashboard)
 }
-function queueCommunicationMessage({ profile, senderRole, senderName, senderEmail, to, ccEmails = [], subject, body, upload }) {
+function queueCommunicationMessage({ profile, senderRole, senderName, senderEmail, to, subject, body, upload }) {
   const id = randomUUID()
   const attachment = upload ? {
     filename: safeFileName(upload.name),
@@ -1879,7 +1872,7 @@ function queueCommunicationMessage({ profile, senderRole, senderName, senderEmai
   } : null
   const message = {
     id, profileId: profile.id, senderRole, senderName, senderEmail, to,
-    ccEmails, subject, body,
+    subject, body,
     attachment: attachment ? { filename: attachment.filename, contentType: attachment.contentType } : null,
     emailJobId: '', createdAt: new Date().toISOString(), deliveryStatus: EMAIL_CONFIGURED ? 'pending' : 'needs_configuration'
   }
@@ -1901,7 +1894,6 @@ function queueCommunicationMessage({ profile, senderRole, senderName, senderEmai
   const emailJob = enqueueTransactionalEmail({
     idempotencyKey: `communication/${id}`,
     to,
-    ccEmails,
     subject: `Gouri Agency | ${subject}`,
     html,
     attachments: attachment ? [attachment] : [],
@@ -4661,7 +4653,6 @@ const server = http.createServer(async (req, res) => {
       senderName: profile.ownerName || profile.shopName,
       senderEmail: profile.email,
       to: 'gouriagency185@gmail.com',
-      ccEmails: ['upadhyayjagneswar@gmail.com'],
       subject: fields.subject,
       body: fields.body,
       upload: fields.upload
@@ -5585,10 +5576,7 @@ const server = http.createServer(async (req, res) => {
     if (!fromName || fromName.length > 80 || /[<>\r\n\x00-\x1f]/.test(fromName)) return json(res, 400, { error: 'Enter a sender name up to 80 characters without line breaks or angle brackets.' })
     if (!emailAddressPattern.test(fromAddress)) return json(res, 400, { error: 'Enter a valid sender email address.' })
     if (!EMAIL_ALLOWED_FROM_ADDRESSES.has(fromAddress)) return json(res, 400, { error: 'This sender is not authorized. Verify it in Brevo and add it to BREVO_ALLOWED_FROM_ADDRESSES in the server environment.' })
-    if (!Array.isArray(body.ccEmails) || body.ccEmails.length > 20 || body.ccEmails.some(address => typeof address !== 'string' || !emailAddressPattern.test(normalizeEmailAddress(address)))) {
-      return json(res, 400, { error: 'Enter up to 20 valid CC email addresses.' })
-    }
-    emailSettings = normalizeEmailSettings({ fromName, fromAddress, ccEmails: body.ccEmails })
+    emailSettings = normalizeEmailSettings({ fromName, fromAddress })
     persistPortalState()
     return json(res, 200, { emailSettings, allowedFromAddresses: [...EMAIL_ALLOWED_FROM_ADDRESSES].sort(), emailProvider: EMAIL_PROVIDER, emailConfigured: EMAIL_CONFIGURED })
   }
