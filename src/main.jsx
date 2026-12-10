@@ -3850,6 +3850,7 @@ function App() {
   const [pendingGoogleCredential, setPendingGoogleCredential] = useState('')
   const [user, setUser] = useState(null)
   const [sessionRevocation, setSessionRevocation] = useState(null)
+  const [previousSessionNotice, setPreviousSessionNotice] = useState(null)
   const [clientSessionFlag, setClientSessionFlag] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [orders, setOrders] = useState([])
@@ -4110,6 +4111,14 @@ function App() {
     }, 1000)
     return () => window.clearTimeout(timer)
   }, [sessionRevocation])
+  useEffect(() => {
+    if (!previousSessionNotice) return undefined
+    const timer = window.setTimeout(() => {
+      if (previousSessionNotice.seconds <= 1) setPreviousSessionNotice(null)
+      else setPreviousSessionNotice(current => current ? { ...current, seconds: current.seconds - 1 } : null)
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [previousSessionNotice])
   const go = (next) => {
     if (next === 'orders') setOrderDisclaimerAccepted(false)
     if (next === 'orders' && user?.profile) {
@@ -4406,7 +4415,7 @@ function App() {
       const response = await fetch(`${API}/client/google-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential, termsAccepted: true }), signal: AbortSignal.timeout(15000) })
       const data = await readApiJson(response)
       if (!response.ok) throw new Error(data.error || 'Google sign-in failed.')
-      setUser(data.user); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); go('client'); notifyActionSuccess('You are signed in successfully with Google.')
+      setUser(data.user); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); setPreviousSessionNotice(data.previousSessionClosed ? { seconds: 5 } : null); go('client'); notifyActionSuccess('You are signed in successfully with Google.')
     } catch (error) {
       setNotice(error.message || 'Google sign-in could not be completed. Please try again.')
       setNoticeIsError(true)
@@ -4455,7 +4464,7 @@ function App() {
         throw new Error(`The sign-in service returned an invalid response (HTTP ${response.status}). Please restart the portal server and try again.`)
       }
       if (!response.ok) throw new Error(data.error || 'Sign-in failed.')
-      setUser(data.user); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); go(data.user.role === 'admin' ? 'admin' : 'client'); notifyActionSuccess('You are signed in successfully.')
+      setUser(data.user); setClientTab('overview'); setAdminTab('overview'); setPaymentSuccess(null); setPreviousSessionNotice(data.user.role === 'client' && data.previousSessionClosed ? { seconds: 5 } : null); go(data.user.role === 'admin' ? 'admin' : 'client'); notifyActionSuccess('You are signed in successfully.')
     } catch (err) {
       const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError'
       const unreachable = err instanceof TypeError
@@ -5370,6 +5379,7 @@ function App() {
       {page === 'admin' && externalPortal && <AdminExternalPortalDialog portalKey={externalPortal} onCancel={() => setExternalPortal(null)} onAgree={() => window.location.assign(ADMIN_EXTERNAL_PORTALS[externalPortal].url)}/>}
       {previewDocument && <DocumentPreview document={previewDocument} onClose={() => setPreviewDocument(null)}/>}
       {sessionRevocation && <div className="client-session-revocation-backdrop" role="presentation"><section className="client-session-revocation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="session-ended-title" aria-describedby="session-ended-reason"><span className="session-revocation-icon"><LockKeyhole size={23}/></span><span className="eyebrow">ACCOUNT SECURITY</span><h2 id="session-ended-title">This device session is closing</h2><p id="session-ended-reason">{sessionRevocation.reason}</p><strong>You will be signed out in {sessionRevocation.seconds} seconds.</strong></section></div>}
+      {previousSessionNotice && <div className="client-session-revocation-backdrop previous-session-notice-backdrop" role="presentation"><section className="client-session-revocation-dialog previous-session-notice-dialog" role="alertdialog" aria-modal="true" aria-labelledby="previous-session-title"><span className="session-revocation-icon"><LockKeyhole size={23}/></span><span className="eyebrow">ACCOUNT SECURITY</span><h2 id="previous-session-title">Previous sign-in detected</h2><p>You were already signed in on another device or browser tab. We are closing that session now.</p><strong>Your workspace will continue in {previousSessionNotice.seconds} seconds.</strong></section></div>}
     </div>
     {preloaderVisible && <PagePreloader leaving={preloaderLeaving}/>}
     <ActionToast/>

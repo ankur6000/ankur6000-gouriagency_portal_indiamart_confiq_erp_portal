@@ -853,16 +853,19 @@ async function createClientSession(token, profileId, req) {
     { $set: { profileId, expiresAt, createdAt: now, lastSeenAt: now, ...requestDetails, flagged: false, flagReason: '', flaggedAt: null, revokedAt: null, revokedReason: '', revokedBy: '' } },
     { upsert: true }
   )
+  let previousSessionClosed = false
   try {
-    await clientSessionRecords.updateMany(
+    const revokedSessions = await clientSessionRecords.updateMany(
       { profileId, _id: { $ne: sessionId }, expiresAt: { $gt: now }, revokedAt: { $in: [null, ''] } },
       { $set: { revokedAt: now, revokedReason: 'A new sign-in was detected for your account. For your security, this older device session has been closed.', revokedBy: 'new-sign-in' } }
     )
+    previousSessionClosed = Number(revokedSessions.modifiedCount || 0) > 0
   } catch (error) {
     await clientSessionRecords.deleteOne({ _id: sessionId }).catch(() => {})
     throw error
   }
   setBoundedMap(clientSessions, token, profileId, 5000)
+  return { previousSessionClosed }
 }
 async function restoreClientSession(token) {
   if (!token.startsWith('c_')) return null
@@ -4820,7 +4823,8 @@ const server = http.createServer(async (req, res) => {
       profile.googleSubject = googleIdentity.subject
     }
     const token = `c_${randomUUID()}`
-    try { await createClientSession(token, profile.id, req) }
+    let sessionResult
+    try { sessionResult = await createClientSession(token, profile.id, req) }
     catch (error) {
       console.error('Could not save the client Google session:', error.message)
       return json(res, 503, { error: 'Client sign-in could not be saved. Please try again.' })
@@ -4828,7 +4832,7 @@ const server = http.createServer(async (req, res) => {
     profile.lastLoginAt = new Date().toISOString()
     profile.termsAcceptedAt = profile.lastLoginAt
     await persistPortalState().catch(error => console.error('Could not save the client Google sign-in:', error.message))
-    return json(res, 200, { user: { name: profile.ownerName || profile.shopName || profile.email.split('@')[0], email: profile.email, role: 'client', token, lastLoginAt: profile.lastLoginAt, profile: dashboardProfile(profile) } })
+    return json(res, 200, { user: { name: profile.ownerName || profile.shopName || profile.email.split('@')[0], email: profile.email, role: 'client', token, lastLoginAt: profile.lastLoginAt, profile: dashboardProfile(profile) }, previousSessionClosed: Boolean(sessionResult?.previousSessionClosed) })
   }
   if (req.method === 'POST' && url.pathname === '/api/login') {
     const body = await readJson(req, res)
@@ -4856,13 +4860,14 @@ const server = http.createServer(async (req, res) => {
     if (role === 'client' && !profile) return json(res, 401, { error: 'No registered profile matches that email, mobile number, or GST number.' })
     if (role === 'client' && profile?.accessBlocked) return json(res, 403, blockedClientAccessError())
     const token = isAdmin ? randomUUID() : `c_${randomUUID()}`
+    let sessionResult = null
     if (isAdmin) {
       addBoundedSet(adminSessions, token, 1000)
       adminLastLoginAt = new Date().toISOString()
       await persistPortalState().catch(error => console.error('Could not save the admin last-login timestamp:', error.message))
     }
     else {
-      try { await createClientSession(token, profile.id, req) }
+      try { sessionResult = await createClientSession(token, profile.id, req) }
       catch (error) {
         console.error('Could not save the client session:', error.message)
         return json(res, 503, { error: 'Client sign-in could not be saved. Please try again.' })
@@ -4872,7 +4877,7 @@ const server = http.createServer(async (req, res) => {
       await persistPortalState().catch(error => console.error('Could not save the client last-login timestamp:', error.message))
     }
     const email = profile?.email || identifier
-    return json(res, 200, { user: { name: isAdmin ? 'Gouri Admin' : (profile?.ownerName || profile?.shopName || email.split('@')[0]), email, role: isAdmin ? 'admin' : 'client', token, lastLoginAt: isAdmin ? adminLastLoginAt : profile?.lastLoginAt || '', profile: dashboardProfile(profile) } })
+    return json(res, 200, { user: { name: isAdmin ? 'Gouri Admin' : (profile?.ownerName || profile?.shopName || email.split('@')[0]), email, role: isAdmin ? 'admin' : 'client', token, lastLoginAt: isAdmin ? adminLastLoginAt : profile?.lastLoginAt || '', profile: dashboardProfile(profile) }, previousSessionClosed: Boolean(!isAdmin && sessionResult?.previousSessionClosed) })
   }
   const profileUpdateLetterPath = /^\/api\/profiles\/([^/]+)\/update-letters\/([A-Za-z0-9-]+)$/.exec(url.pathname)
   if (req.method === 'GET' && profileUpdateLetterPath) {

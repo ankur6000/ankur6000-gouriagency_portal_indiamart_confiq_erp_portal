@@ -2901,6 +2901,7 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
 .client-session-revocation-dialog h2{margin:0;color:#24342b;font:700 22px 'Manrope',sans-serif}
 .client-session-revocation-dialog p{margin:0;color:#67766b;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .client-session-revocation-dialog>strong{color:#a33f31;font-size:12px}
+.previous-session-notice-dialog .session-revocation-icon{border-color:#d5e6d9;background:#edf6ef;color:#356b51}.previous-session-notice-dialog>strong{color:#356b51}
 @media(max-width:700px){
   .session-toolbar{align-items:flex-start;flex-direction:column;padding:15px}
   .session-toolbar-actions{justify-content:flex-start;width:100%}
