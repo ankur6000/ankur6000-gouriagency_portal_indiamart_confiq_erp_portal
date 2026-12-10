@@ -4477,9 +4477,11 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && founderImageMatch) {
     const [assetId, extension] = founderImageMatch[1].split('.')
     try {
+      const founder = founders.find(item => item.photoId === assetId)
       const file = await mongoDb.collection('founder_photos.files').findOne({ 'metadata.assetId': assetId, 'metadata.kind': 'founder-photo' })
-      if (!file || (extension === 'jpg' ? file.contentType !== 'image/jpeg' : file.contentType !== 'image/png')) return json(res, 404, { error: 'Founder photo not found.' })
-      res.writeHead(200, { 'Content-Type': file.contentType, 'Content-Length': file.length, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' })
+      const contentType = founder?.photoType
+      if (!founder || !file || (extension === 'jpg' ? contentType !== 'image/jpeg' : contentType !== 'image/png')) return json(res, 404, { error: 'Founder photo not found.' })
+      res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': file.length, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' })
       const stream = founderPhotoBucket.openDownloadStream(file._id)
       stream.once('error', () => { if (!res.headersSent) json(res, 404, { error: 'Founder photo not found.' }); else res.destroy() })
       return stream.pipe(res)
@@ -5987,7 +5989,7 @@ const server = http.createServer(async (req, res) => {
         photoType = supplied.photoUpload.type
         photoName = supplied.photoUpload.name.split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_').slice(0, 100) || (defaultFounder.id + '.' + extension)
         try {
-          await uploadGridFsBuffer(founderPhotoBucket, 'founder-' + photoId + '.' + extension, bytes, { kind: 'founder-photo', assetId: photoId, name: photoName }, photoType)
+          await uploadGridFsBuffer(founderPhotoBucket, 'founder-' + photoId + '.' + extension, bytes, { kind: 'founder-photo', assetId: photoId, name: photoName, type: photoType }, photoType)
           stagedAssetIds.push(photoId)
         } catch {
           for (const id of stagedAssetIds) {
