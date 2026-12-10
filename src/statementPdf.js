@@ -293,73 +293,57 @@ export function createStatementPdf({ profile, orders = [], fromDate, toDate, gen
   text(MARGIN + 82, periodTop + 89, `Credits  ${pdfMoney(ledgerSummary.totalCredits)}  (${creditShare.toFixed(1)}%)`, 8, 'F1', creditColor)
   cursor += 112
 
-  sectionTitle(`Orders placed during period (${ordersInPeriod.length})`)
-  const orderColumns = [
-    { x: MARGIN + 6, label: 'DATE / TIME' }, { x: 103, label: 'ORDER' }, { x: 158, label: 'SHOP / ITEMS' },
-    { x: 366, label: 'DUE' }, { x: 425, label: 'PAID' }, { x: 482, label: 'BALANCE' }
-  ]
-  tableHeader(cursor, orderColumns)
-  cursor += 22
-  if (!ordersInPeriod.length) {
-    text(MARGIN + 6, cursor + 9, 'No orders were placed during this statement period.', 8, 'F1', [0.44, 0.49, 0.45])
+  const statementRows = ledgerSummary.periodEntries
+  ensureSpace(65)
+  sectionTitle('Account ledger activity (' + statementRows.length + ')')
+  const drawLedgerHeader = () => {
+    fillRect(MARGIN, cursor, PAGE_WIDTH - MARGIN * 2, 22, [0.93, 0.95, 0.92])
+    text(MARGIN + 5, cursor + 7, 'DATE / TIME', 6.5, 'F2', [0.32, 0.39, 0.33])
+    text(123, cursor + 7, 'PARTICULARS', 6.5, 'F2', [0.32, 0.39, 0.33])
+    text(234, cursor + 7, 'MEDICINE / ITEMS', 6.5, 'F2', [0.32, 0.39, 0.33])
+    text(342, cursor + 7, 'ORDER ID', 6.5, 'F2', [0.32, 0.39, 0.33])
+    rightText(435, cursor + 7, 'DEBIT', 6.5, 'F2', debitColor)
+    rightText(486, cursor + 7, 'CREDIT', 6.5, 'F2', creditColor)
+    rightText(PAGE_WIDTH - MARGIN - 5, cursor + 7, 'BALANCE', 6.5, 'F2', [0.32, 0.39, 0.33])
+    cursor += 22
+  }
+  drawLedgerHeader()
+  if (!statementRows.length) {
+    text(MARGIN + 6, cursor + 9, 'No account activity was recorded during this statement period.', 8, 'F1', [0.44, 0.49, 0.45])
     cursor += 30
   } else {
-    for (const order of ordersInPeriod) {
-      const itemNames = (order.items || []).slice(0, 3).map(item => `${item.name} - ${item.quantity}`).join(', ')
-      const moreItems = (order.items || []).length > 3 ? `, +${order.items.length - 3} more` : ''
-      const details = `${order.shopName || 'Shop'} - ${itemNames || 'Order items'}${moreItems} - ${order.status || 'Submitted'}`
-      const detailLines = wrappedLines(details, 39, 3)
-      const rowHeight = Math.max(31, detailLines.length * 10 + 12)
-      ensureSpace(rowHeight + 1)
-      text(MARGIN + 5, cursor + 5, pdfDate(dateKeyFromValue(order.date)), 6, 'F1')
-      text(MARGIN + 5, cursor + 16, `${pdfTime(order.date)} IST`, 6, 'F1', [0.44, 0.49, 0.45])
-      text(103, cursor + 8, order.id, 7, 'F2')
-      detailLines.forEach((item, index) => text(158, cursor + 6 + index * 10, item, 7, 'F1', [0.30, 0.36, 0.31]))
-      rightText(416, cursor + 8, pdfMoney(order.amountDue), 7, 'F1')
-      rightText(473, cursor + 8, pdfMoney(order.amountPaid), 7, 'F1')
-      rightText(547, cursor + 8, pdfMoney(order.status === 'Cancelled' ? 0 : Math.max(0, Number(order.amountDue || 0) - Number(order.amountPaid || 0))), 7, 'F2')
+    for (const entry of statementRows) {
+      const date = dateKeyFromValue(entry.date)
+      const particulars = wrappedLines(entry.description || 'Account activity', 27, 2)
+      const statusDetail = wrappedLines([entry.status, entry.detail].filter(Boolean).join(' - '), 31, 1)
+      const medicineItems = wrappedLines(entry.medicineItems || '-', 36, 2)
+      const contentLines = Math.max(2, particulars.length + statusDetail.length, medicineItems.length)
+      const rowHeight = Math.max(32, contentLines * 8 + 12)
+      if (cursor + rowHeight + 1 > PAGE_HEIGHT - 84) {
+        startPage(false)
+        sectionTitle('Account ledger activity (continued)')
+        drawLedgerHeader()
+      }
+
+      text(MARGIN + 5, cursor + 5, pdfDate(date), 6, 'F1')
+      text(MARGIN + 5, cursor + 16, pdfTime(entry.date) + ' IST', 6, 'F1', [0.44, 0.49, 0.45])
+      particulars.forEach((lineText, index) => text(123, cursor + 5 + index * 8, lineText, 6.4, 'F2', [0.23, 0.30, 0.25]))
+      statusDetail.forEach((lineText, index) => text(123, cursor + 7 + (particulars.length + index) * 8, lineText, 5.6, 'F1', [0.45, 0.50, 0.46]))
+      medicineItems.forEach((lineText, index) => text(234, cursor + 5 + index * 8, lineText, 6, 'F1', [0.30, 0.36, 0.31]))
+      text(342, cursor + 8, entry.orderId || '-', 6.2, 'F2', [0.25, 0.38, 0.29])
+
+      const debit = Number(entry.debit || 0)
+      const credit = Number(entry.credit || 0)
+      const balance = Number(entry.balance || 0)
+      rightText(435, cursor + 8, debit > 0 ? pdfMoney(debit) : '-', 6.2, debit > 0 ? 'F2' : 'F1', debit > 0 ? debitColor : [0.48, 0.52, 0.49])
+      rightText(486, cursor + 8, credit > 0 ? pdfMoney(credit) : '-', 6.2, credit > 0 ? 'F2' : 'F1', credit > 0 ? creditColor : [0.48, 0.52, 0.49])
+      rightText(PAGE_WIDTH - MARGIN - 5, cursor + 8, pdfMoney(balance), 6.2, 'F2', balance < 0 ? debitColor : [0.16, 0.25, 0.18])
+
       cursor += rowHeight
       line(MARGIN, cursor, PAGE_WIDTH - MARGIN, cursor, [0.91, 0.93, 0.91], 0.45)
     }
     cursor += 10
   }
-
-  sectionTitle(`Payment activity and references (${paymentsInPeriod.length})`)
-  const paymentColumns = [
-    { x: MARGIN + 6, label: 'DATE / TIME' }, { x: 108, label: 'ORDER' }, { x: 163, label: 'PROVIDER / REFERENCE' },
-    { x: 437, label: 'AMOUNT' }, { x: 495, label: 'STATUS' }
-  ]
-  tableHeader(cursor, paymentColumns)
-  cursor += 22
-  if (!paymentsInPeriod.length) {
-    text(MARGIN + 6, cursor + 9, 'No payment activity was recorded during this statement period.', 8, 'F1', [0.44, 0.49, 0.45])
-    cursor += 30
-  } else {
-    for (const row of paymentsInPeriod) {
-      const { order, payment, refund, kind, date } = row
-      const isRefund = kind === 'refund'
-      const carrySummary = (payment.allocations || []).filter(allocation => allocation.role === 'carry-forward').map(allocation => `${allocation.orderId} ${pdfMoney(allocation.amount)}`).join(', ')
-      const detail = isRefund
-        ? `${payment.originalProvider || payment.provider || 'Payment'} refund - ${refund.id || refund.receipt || 'Reference pending'}`
-        : `${payment.provider || 'Payment'} - ${payment.reference || payment.razorpayPaymentId || payment.razorpayOrderId || payment.cashfreePaymentId || payment.cashfreeOrderId || payment.payuPaymentId || payment.payuTxnId || 'No reference'}${payment.allocationKind === 'carry-forward' ? ` · Credit from ${payment.sourceOrderId || 'earlier order'}` : carrySummary ? ` · Carried to ${carrySummary}` : ''}`
-      const detailLines = wrappedLines(detail, 47, 2)
-      const rowHeight = Math.max(30, detailLines.length * 10 + 11)
-      ensureSpace(rowHeight + 1)
-      text(MARGIN + 5, cursor + 5, pdfDate(dateKeyFromValue(date)), 6, 'F1')
-      text(MARGIN + 5, cursor + 16, `${pdfTime(date)} IST`, 6, 'F1', [0.44, 0.49, 0.45])
-      text(108, cursor + 8, order.id, 7, 'F2')
-      detailLines.forEach((item, index) => text(163, cursor + 6 + index * 10, item, 7, 'F1', isRefund ? [0.52, 0.35, 0.31] : [0.30, 0.36, 0.31]))
-      const amount = isRefund && refund.status === 'processed' ? -Number(refund.amount || 0) : isRefund ? Number(refund.amount || 0) : Number(payment.amountApplied ?? payment.amount ?? 0)
-      rightText(484, cursor + 8, amount < 0 ? `-INR ${Math.abs(amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : pdfMoney(amount), 7, 'F1')
-      const status = isRefund ? `Refund ${refund.status === 'manual_review' ? 'agency review' : refund.status || 'pending'}` : payment.status || 'Unknown'
-      const statusColor = isRefund && refund.status === 'processed' ? [0.24, 0.43, 0.28] : isRefund && refund.status === 'failed' ? [0.60, 0.25, 0.20] : [0.32, 0.39, 0.33]
-      text(495, cursor + 8, status, 6.5, 'F2', statusColor)
-      cursor += rowHeight
-      line(MARGIN, cursor, PAGE_WIDTH - MARGIN, cursor, [0.91, 0.93, 0.91], 0.45)
-    }
-    cursor += 10
-  }
-
   ensureSpace(40)
   cursor = paragraph('Statement notes: All timestamps are shown in India Standard Time (IST). Total dues and paid amounts show the current saved values for this client. Order rows are filtered by order date; payment and refund activity is filtered by the recorded transaction date. Processed refunds are shown as negative amounts; pending or failed refund requests remain listed with their status.', MARGIN, cursor, 104, 7, 10, 'F1', [0.43, 0.48, 0.44], 4) + 8
   ensureSpace(36)
