@@ -2918,3 +2918,36 @@ button.founder-card-front:focus-visible,.founder-card-back button:focus-visible,
   .client-session-revocation-dialog{padding:24px 19px}
 }
 @media(prefers-reduced-motion:reduce){.client-session-revocation-backdrop{backdrop-filter:none}}
+
+/* Admin workspace palette: indigo and violet accents, with clear status colors. */
+.dashboard.admin-dashboard{--dashboard-ink:#292b50;--dashboard-green:#41477f;--dashboard-teal:#7665a7;--dashboard-edge:#dedff0;--dashboard-muted:#6c7085;color:#292b50}
+.dashboard.admin-dashboard .dash-head{border-color:#dedff0;background:radial-gradient(ellipse at 100% 0%,#7865ac18,transparent 42%),linear-gradient(125deg,#fff 0%,#f7f6fc 100%);box-shadow:0 12px 30px #34336312}
+.dashboard.admin-dashboard .dash-head .inner-title{color:#282b50}
+.dashboard.admin-dashboard .dashboard-tabs{border-color:#dedff0;background:linear-gradient(110deg,#f2f1fa,#f8f7fc)}
+.dashboard.admin-dashboard .dashboard-tabs button{color:#686b82}
+.dashboard.admin-dashboard .dashboard-tabs button:hover,.dashboard.admin-dashboard .dashboard-tabs button:focus-visible{color:#353663;background:linear-gradient(180deg,#eeecf8,#f8f7fc);box-shadow:0 5px 14px #554d8c18}
+.dashboard.admin-dashboard .dashboard-tabs button.selected,.dashboard.admin-dashboard .dashboard-tabs button.selected:hover,.dashboard.admin-dashboard .dashboard-tabs button.selected:focus-visible{border-bottom-color:#6959a0;background:linear-gradient(115deg,#34396f,#7160a6);color:#fff;box-shadow:0 5px 15px #51488430}
+.dashboard.admin-dashboard .dash-panel{border-color:#dedff0;background:linear-gradient(145deg,#fff,#fcfbff);box-shadow:0 10px 28px #3433630d}
+.dashboard.admin-dashboard .panel-heading{border-bottom-color:#e5e4f2;background:radial-gradient(ellipse at 0% 0%,#7765a51a,transparent 48%),linear-gradient(120deg,#fbfaff,#f5f4fb)}
+.dashboard.admin-dashboard .panel-heading h2,.dashboard.admin-dashboard .admin-overview-chart-heading h3{color:#292b50}
+.dashboard.admin-dashboard .panel-heading p,.dashboard.admin-dashboard .admin-overview-chart-heading .eyebrow{color:#71758b}
+.dashboard.admin-dashboard .panel-heading>svg,.dashboard.admin-dashboard .panel-heading-actions>svg{color:#6b5ba3;filter:drop-shadow(0 0 7px #8e7bc532)}
+.dashboard.admin-dashboard .count-pill{border-color:#dfdcf0;background:#f1effa;color:#574a8f}
+.dashboard.admin-dashboard .button.dark:not(.danger){background:linear-gradient(115deg,#30366d 0%,#6e5ca3 100%);box-shadow:0 7px 18px #49407826}
+.dashboard.admin-dashboard .button.dark:not(.danger):hover{background:linear-gradient(115deg,#272d62 0%,#5e4d92 100%);box-shadow:0 10px 22px #49407838}
+.dashboard.admin-dashboard .button.outline:hover,.dashboard.admin-dashboard .button.outline:focus-visible{border-color:#9488c4;background:#f5f3fc;color:#49417f;box-shadow:0 0 0 3px #7565aa1a}
+.dashboard.admin-dashboard :is(input,select,textarea):focus{border-color:#8172b4;box-shadow:0 0 0 3px #8172b426;outline:0}
+.dashboard.admin-dashboard input[type=checkbox],.dashboard.admin-dashboard input[type=radio]{accent-color:#66559d}
+.dashboard.admin-dashboard .stats-grid article,.dashboard.admin-dashboard .payment-overview-grid article,.dashboard.admin-dashboard .admin-overview-chart,.dashboard.admin-dashboard .admin-global-order,.dashboard.admin-dashboard .profile-card,.dashboard.admin-dashboard .gateway-settings-panel,.dashboard.admin-dashboard .bank-settings-panel,.dashboard.admin-dashboard .promo-code-settings-panel,.dashboard.admin-dashboard .home-slider-settings,.dashboard.admin-dashboard .email-delivery-settings,.dashboard.admin-dashboard .admin-access-settings,.dashboard.admin-dashboard .order-intake-settings,.dashboard.admin-dashboard .due-reminder-settings,.dashboard.admin-dashboard .payment-charge-settings{border-color:#e0dfef;background-color:#fff;background-image:radial-gradient(ellipse at 8% 8%,#7462a814,transparent 43%),radial-gradient(ellipse at 92% 94%,#8d79b310,transparent 46%),linear-gradient(145deg,#fff,#faf9fd);box-shadow:0 8px 22px #3433630d}
+.dashboard.admin-dashboard .stats-grid article>span,.dashboard.admin-dashboard .payment-overview-grid article>span,.dashboard.admin-dashboard .admin-overview-chart-heading .eyebrow{color:#6e7088}
+.dashboard.admin-dashboard .stats-grid article>strong,.dashboard.admin-dashboard .payment-overview-grid article>strong,.dashboard.admin-dashboard .admin-overview-chart-heading h3{color:#292b50}
+.dashboard.admin-dashboard .admin-profile-identity .profile-info>strong,.dashboard.admin-dashboard .admin-global-order-heading>div strong{color:#302f61}
+.dashboard.admin-dashboard .profile-search-toolbar,.dashboard.admin-dashboard .profile-order-search{border-color:#e5e3f1;background:linear-gradient(110deg,#f8f7fc,#f2f1fa)}
+.dashboard.admin-dashboard .profile-search-field,.dashboard.admin-dashboard .gateway-fee-grid label{color:#5f5b7e}
+.dashboard.admin-dashboard .profile-search-field input,.dashboard.admin-dashboard .gateway-fee-grid input,.dashboard.admin-dashboard .gateway-fee-grid select{border-color:#dedcef;background:#fff;color:#292b50}
+.dashboard.admin-dashboard .admin-global-order-items span{border-color:#e2def1;background:#f6f4fb;color:#514b7a}
+.dashboard.admin-dashboard .client-payment-list .client-payment-order{border-color:#e0dfef;background:linear-gradient(135deg,#fff,#f9f8fd)}
+.dashboard.admin-dashboard .client-pay-area,.dashboard.admin-dashboard .admin-payment-controls{border-color:#e2def1;background:linear-gradient(130deg,#f8f7fc,#f0eff8)}
+.dashboard.admin-dashboard .admin-daily-bar-track i,.dashboard.admin-dashboard .monthly-finance-track>i,.dashboard.admin-dashboard .sales-trend-bars span{background:linear-gradient(180deg,#8c7abd,#514782);box-shadow:0 2px 8px #51478230}
+.dashboard.admin-dashboard .payment-overview-grid .outstanding-total{border-color:#cbc5e4;background:#f2f0fa}
+.dashboard.admin-dashboard .payment-overview-grid .outstanding-total strong,.dashboard.admin-dashboard .admin-overview-chart-heading>strong{color:#55478f}

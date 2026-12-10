@@ -5212,7 +5212,7 @@ function App() {
         }} onProfileUpdated={profile => setUser(current => ({ ...current, profile, email: profile.email, name: profile.ownerName || profile.shopName }))} onOrderUpdated={updated => setClientOrders(previous => previous.map(order => order.id === updated.id ? updated : order))}/>
       </main>}
 
-      {page === 'admin' && <main className="inner-page dashboard">
+      {page === 'admin' && <main className="inner-page dashboard admin-dashboard">
         <div className="dash-head"><div><div className="eyebrow"><span className="live-dot"/> ADMIN PANEL</div><h1 className="inner-title">Order<br /><em>requests.</em></h1><p className="inner-lede">Review shop details, medicines, and uploaded documents.</p>{user?.lastLoginAt && <p className="client-last-login">Last login <time dateTime={user.lastLoginAt}>{formatTimestamp(user.lastLoginAt)} IST</time></p>}</div><div className="dashboard-head-tools"><button type="button" className="button outline dashboard-back-button" onClick={() => adminTab === 'overview' ? go('home') : setAdminTab('overview')}><ArrowLeft size={15}/>{adminTab === 'overview' ? 'Back to home' : 'Back to overview'}</button><DashboardClock/><button className="button outline" onClick={logout}>Sign out</button></div></div>
         <DashboardTabBar tabs={adminDashboardTabs} active={adminTab} idPrefix="admin-dashboard" label="Admin dashboard sections" onChange={tab => { setAdminTab(tab); setExternalPortal(tab === 'courier' || tab === 'eway' ? tab : null) }}/>
         <div className="dashboard-tab-panel" id="admin-dashboard-panel" role="tabpanel" tabIndex={0} aria-labelledby={`admin-dashboard-${adminTab}-tab`}>
